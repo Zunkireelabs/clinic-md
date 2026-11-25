@@ -2857,6 +2857,20 @@ BEGIN
   -- numbering logic on the fixtures (formula only, not the calendar)
   PERFORM pg_temp.mo_chk('fiscal year formula: month 3 day 31 and month 4 day 1 are different years (fixture days)', fiscal_year(date '1999-07-15') = '2998/99' AND fiscal_year(date '1999-07-16') = '2999/00' AND fiscal_year(date '1999-04-14') = '2998/99', fiscal_year(date '1999-07-15') || ' / ' || fiscal_year(date '1999-07-16'));
   PERFORM pg_temp.mo_chk('fiscal year outside the table raises BS_OUT_OF_RANGE (never guesses)', pg_temp.mo_owner('SELECT fiscal_year(date ''1800-01-01'')') LIKE 'raised:BS_OUT_OF_RANGE%', pg_temp.mo_owner('SELECT fiscal_year(date ''1800-01-01'')'));
+  -- The 12 AD<->BS pairs Sadin checks against the official Nepal calendar (docs/briefs/money-data-design.md section 4). Values come from
+  -- nepali-date-converter 3.4.2, NOT yet confirmed against the official calendar: needs-verification until Sadin signs off.
+  PERFORM pg_temp.mo_chk('BS calendar: 12 official pairs (needs-verification, Sadin checks)',
+    (SELECT count(*) FROM (VALUES
+      ('2024-04-13'::date, '2081-01-01'), ('2025-04-14', '2082-01-01'), ('2026-04-14', '2083-01-01'),
+      ('2024-07-15', '2081-03-31'), ('2024-07-16', '2081-04-01'), ('2025-07-16', '2082-03-32'), ('2025-07-17', '2082-04-01'),
+      ('2026-07-16', '2083-03-32'), ('2026-07-17', '2083-04-01'), ('2025-04-13', '2081-12-31'), ('2026-04-13', '2082-12-30'),
+      ('2018-04-14', '2075-01-01')) v(d, bs) WHERE bs_date_text(v.d) = v.bs) = 12
+    AND bs_date_text(date '2034-04-13') = '2090-12-30'
+    AND fiscal_year(date '2024-07-15') <> fiscal_year(date '2024-07-16') AND fiscal_year(date '2025-07-16') <> fiscal_year(date '2025-07-17')
+    AND fiscal_year(date '2026-07-16') <> fiscal_year(date '2026-07-17') AND fiscal_year(date '2026-07-17') = '2083/84',
+    'a pair differs from the library value');
+  PERFORM pg_temp.mo_chk('BS calendar: past both edges raises BS_OUT_OF_RANGE', pg_temp.mo_owner('SELECT fiscal_year(date ''2018-04-13'')') LIKE 'raised:BS_OUT_OF_RANGE%'
+    AND pg_temp.mo_owner('SELECT fiscal_year(date ''2034-04-14'')') LIKE 'raised:BS_OUT_OF_RANGE%', 'edges');
   PERFORM pg_temp.mo_chk('number formats: receipt, refund note, PAN bill, credit note', money_format_number('receipt', '2083/84', 1189) = '2083/84-1189' AND money_format_number('refund_note', '2083/84', 7) = '2083/84-7'
      AND money_format_number('pan_bill', '2083/84', 1189) = '1189' AND money_format_number('credit_note', '2083/84', 14) = 'CN-14' AND money_format_number('receipt', '2083/84', 1) = '2083/84-1' AND money_format_number('pan_bill', '2084/85', 5) = money_format_number('pan_bill', '2083/84', 5), 'formats (same cases as src/utils/moneyNumber.test.js)');
   PERFORM pg_temp.mo_owner(format('SELECT public._money_next_number(%L, ''receipt'', ''2998/99'')', ob));

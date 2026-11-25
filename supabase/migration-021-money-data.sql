@@ -3,8 +3,8 @@
 -- Needs 011-018 applied first (does not need 019 or 020). Design: docs/briefs/money-data-design.md (approved 9.3/10, round 3).
 --
 -- Nothing here rewires the client: payments, refunds and closings made by the current screens behave as before
--- (the day lock and the immutability of receipt-linked payments are the only new refusals). BS calendar ROWS are not in
--- this file yet: they come from a checked-in generated file once the converter is approved (CMD-115, needs-verification).
+-- (the day lock and the immutability of receipt-linked payments are the only new refusals). BS calendar rows (2075-2090) are in
+-- section 2, generated from nepali-date-converter 3.4.2; needs-verification until Sadin checks the 12 pairs.
 --
 -- Who may do what (compare 014): writes are only through act_* wrappers (012 pattern). Inner functions have no grants.
 --   can_write_money(): staff, manager, admin   | refunds, bill cancel, close: manager, admin | reopen, billing mode: admin
@@ -47,6 +47,37 @@ ALTER TABLE public.bs_calendar ENABLE ROW LEVEL SECURITY;
 CREATE POLICY bs_calendar_read ON public.bs_calendar FOR SELECT TO authenticated USING (auth.uid() IS NOT NULL);   -- reference data, no tenant column
 REVOKE ALL ON public.bs_calendar FROM PUBLIC, anon;
 GRANT SELECT ON public.bs_calendar TO authenticated;
+
+-- Rows: month lengths from npm nepali-date-converter 3.4.2 (MIT), BS 2075-2090 (the library stops at 2090/12/30 = AD 2034-04-13; the
+-- design said 2100, the data does not exist there). Day 1 of BS 2075 is AD 2018-04-14. NEEDS-VERIFICATION against the official
+-- Nepal calendar: the 12 pair tests in test:rls (section 3j) are the check; Sadin signs them off.
+INSERT INTO public.bs_calendar (ad_date, bs_year, bs_month, bs_day)
+SELECT DATE '2018-04-14' + (row_number() OVER (ORDER BY t.yr, mo, dy) - 1)::int, t.yr, mo, dy
+FROM (VALUES
+    (2075, ARRAY[31,31,32,31,31,31,30,29,30,29,30,30]),
+    (2076, ARRAY[31,32,31,32,31,30,30,30,29,29,30,30]),
+    (2077, ARRAY[31,32,31,32,31,30,30,30,29,30,29,31]),
+    (2078, ARRAY[31,31,31,32,31,31,30,29,30,29,30,30]),
+    (2079, ARRAY[31,31,32,31,31,31,30,29,30,29,30,30]),
+    (2080, ARRAY[31,32,31,32,31,30,30,30,29,29,30,30]),
+    (2081, ARRAY[31,32,31,32,31,30,30,30,29,30,29,31]),
+    (2082, ARRAY[31,31,32,31,31,31,30,29,30,29,30,30]),
+    (2083, ARRAY[31,31,32,31,31,31,30,29,30,29,30,30]),
+    (2084, ARRAY[31,31,32,31,31,30,30,30,29,30,30,30]),
+    (2085, ARRAY[31,32,31,32,30,31,30,30,29,30,30,30]),
+    (2086, ARRAY[30,32,31,32,31,30,30,30,29,30,30,30]),
+    (2087, ARRAY[31,31,32,31,31,31,30,30,29,30,30,30]),
+    (2088, ARRAY[30,31,32,32,30,31,30,30,29,30,30,30]),
+    (2089, ARRAY[30,32,31,32,31,30,30,30,29,30,30,30]),
+    (2090, ARRAY[30,32,31,32,31,30,30,30,29,30,30,30])
+) AS t(yr, lens)
+CROSS JOIN LATERAL generate_series(1, 12) AS mo
+CROSS JOIN LATERAL generate_series(1, t.lens[mo]) AS dy;
+DO $$ BEGIN
+  IF (SELECT max(ad_date) FROM public.bs_calendar) <> DATE '2034-04-13' OR (SELECT count(*) FROM public.bs_calendar) <> DATE '2034-04-13' - DATE '2018-04-14' + 1 THEN
+    RAISE EXCEPTION 'bs_calendar rows do not end at BS 2090-12-30 = AD 2034-04-13 with no gaps';
+  END IF;
+END $$;
 
 CREATE OR REPLACE FUNCTION public.bs_date(p_ad date) RETURNS TABLE (bs_year integer, bs_month integer, bs_day integer)
   LANGUAGE plpgsql STABLE SET search_path = public AS $$

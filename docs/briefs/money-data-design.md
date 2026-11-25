@@ -76,20 +76,20 @@ All are SECURITY DEFINER, `search_path = public`; each starts with the 014 check
 Practitioners and agents: no grant. `admin_viewer`: reads only. Sales register: `security_invoker` view `money_sales_register`.
 
 ## 4. BS calendar source (R3)
-Source: npm `nepali-date-converter` 3.4.2 (MIT, github subeshb1/Nepali-Date). **Not installed**: Sadin's approval must be typed in this session. When it is: install in the scratchpad only (not `package.json`), read its range, generate BS 2075-2100 rows, check both range edges, check-in the generated rows in the migration with the version in a comment.
+Source: npm `nepali-date-converter` 3.4.2 (MIT, github subeshb1/Nepali-Date). Installed in the scratchpad only (2026-11-25), not in package.json; rows 2075-2090 are in the migration (the library has no data past BS 2090/12/30 = AD 2034-04-13, not 2100). Corrections after reading the library data: 2081 Asar has 31 days, 2082 and 2083 Asar have 32, 2081 Chaitra has 31 (rows 4, 6, 8, 10 above are fixed). Original wording: install in the scratchpad only (not `package.json`), read its range, generate BS 2075-2100 rows, check both range edges, check-in the generated rows in the migration with the version in a comment.
 Test pairs: 12, to be checked **by Sadin** against the official source named. AD values below are what I expect and are **UNVERIFIED** (from general knowledge, not from the library or the calendar); the test file marks them the same way until Sadin signs off.
 | # | BS date | Expected AD | Why | Official source to check |
 |---|---|---|---|---|
 | 1 | 2081-01-01 | 2024-04-13 | new year | Nepal govt calendar (Ministry of Home Affairs), BS 2081 |
 | 2 | 2082-01-01 | 2025-04-14 | new year | MoHA calendar BS 2082 |
 | 3 | 2083-01-01 | 2026-04-14 | new year | MoHA calendar BS 2083 |
-| 4 | 2081-03-32 | 2024-07-15 | day before 1 Shrawan | MoHA calendar BS 2081 (page: Asar) |
+| 4 | 2081-03-31 | 2024-07-15 | day before 1 Shrawan | MoHA calendar BS 2081 (page: Asar) |
 | 5 | 2081-04-01 | 2024-07-16 | 1 Shrawan (FY turn) | MoHA calendar BS 2081 |
-| 6 | 2082-03-31 | 2025-07-16 | day before 1 Shrawan | MoHA calendar BS 2082 |
+| 6 | 2082-03-32 | 2025-07-16 | day before 1 Shrawan | MoHA calendar BS 2082 |
 | 7 | 2082-04-01 | 2025-07-17 | 1 Shrawan (FY turn) | MoHA calendar BS 2082 |
-| 8 | 2083-03-31 | 2026-07-16 | day before 1 Shrawan | MoHA calendar BS 2083 |
+| 8 | 2083-03-32 | 2026-07-16 | day before 1 Shrawan | MoHA calendar BS 2083 |
 | 9 | 2083-04-01 | 2026-07-17 | 1 Shrawan (FY turn) | MoHA calendar BS 2083 |
-| 10 | 2081-12-30 | 2025-04-13 | last day of Chaitra, before new year | MoHA calendar BS 2081 (Chaitra) |
+| 10 | 2081-12-31 | 2025-04-13 | last day of Chaitra, before new year | MoHA calendar BS 2081 (Chaitra) |
 | 11 | 2082-12-30 | 2026-04-13 | last day of Chaitra | MoHA calendar BS 2082 |
 | 12 | 2075-01-01 | 2018-04-14 | start of the table (edge) | MoHA calendar BS 2075 |
 Rows 4, 6, 8, 10, 11 depend on the true month lengths (29-32 days), which is exactly what the check is for; if the calendar disagrees I fix the expected value, not the data, and tell the lead. Fiscal-year assertions: `fiscal_year(day before 1 Shrawan)` ≠ `fiscal_year(1 Shrawan)`.
@@ -187,4 +187,4 @@ Added after the build, for the lead's QC. Each is a decision I made; say if you 
 9. **`act_day_submit_count` returns `{"submitted": true}` only**; the audit row keeps the branch (not in the returned data).
 10. **action.log inputs** hold ids only (booking ids, document id, branch, date), never amounts.
 11. **Session package tender**: one booking per call; the tender amount is what the caller says (the client's old "residual" is the caller's job now).
-12. The migration has **no bs_calendar rows**. `fiscal_year()` raises `BS_OUT_OF_RANGE` until they are added, so no real document can be issued yet. The tests use throwaway rows with `bs_year` 2999 (lead's conditions).
+12. bs_calendar rows (BS 2075-2090) are now in the migration, generated from nepali-date-converter 3.4.2 and **unverified against the official calendar** until Sadin signs off the 12 pairs. `fiscal_year()` raises `BS_OUT_OF_RANGE` after AD 2034-04-13. The tests use throwaway rows with `bs_year` 2999 (lead's conditions).
