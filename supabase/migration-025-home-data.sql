@@ -173,7 +173,7 @@ CREATE FUNCTION public.home_needs_you(p_branch uuid DEFAULT NULL)
   RETURNS TABLE (kind text, urgent boolean, created_at timestamptz, ref jsonb, payload jsonb) LANGUAGE plpgsql STABLE SET search_path = public AS $$
 DECLARE
   v_scope uuid[] := public._home_scope(p_branch); v_role text := public.get_user_role()::text; v_org uuid := public.get_user_org_id();
-  v_today date := public._home_today(); v_dentist uuid := public.get_user_dentist_id(); v_pause jsonb := public._home_pause(public.get_user_org_id()); v_bud jsonb;
+  v_today date := public._home_today(); v_dentist uuid := public.get_user_dentist_id(); v_pause jsonb := public._home_pause(public.get_user_org_id()); v_bud jsonb := public._home_budget(public.get_user_org_id());
 BEGIN
   RETURN QUERY
   SELECT x.kind, x.urgent, x.created_at, x.ref, x.payload FROM (
@@ -231,6 +231,17 @@ BEGIN
      WHERE v_role = 'practitioner' AND c.org_id = v_org AND c.ai_drafted_at IS NOT NULL AND c.signed_at IS NULL AND (c.branch_id IS NULL OR c.branch_id = ANY (v_scope))
        AND public.is_my_booking(c.booking_id)
     UNION ALL
+    -- the owner's budget card (warn or used up); the amounts come through the DEFINER helper, which only answers an owner (v_bud is NULL for everyone else)
+    SELECT 'budget', (v_bud ->> 'state') = 'used_up', COALESCE((v_pause ->> 'since')::timestamptz, now()), 0,
+           jsonb_build_object('month', v_bud ->> 'month'),
+           v_bud || jsonb_build_object(
+             'days_left', ((((v_bud ->> 'month')::date + interval '1 month')::date) - v_today),
+             'top_spenders', COALESCE((SELECT jsonb_agg(jsonb_build_object('agent', s.agent, 'branch_id', s.branch_id, 'cost_npr', s.cost) ORDER BY s.cost DESC)
+                                         FROM (SELECT sp.agent, sp.branch_id, sum(sp.cost_npr) AS cost FROM public.ai_spend sp
+                                                WHERE sp.org_id = v_org AND sp.created_at >= (((v_bud ->> 'month')::date)::timestamp AT TIME ZONE 'Asia/Kathmandu')
+                                                GROUP BY sp.agent, sp.branch_id ORDER BY sum(sp.cost_npr) DESC LIMIT 3) s), '[]'::jsonb))
+     WHERE v_role IN ('admin', 'admin_viewer') AND v_bud IS NOT NULL AND v_bud ->> 'state' IN ('warn', 'used_up')
+    UNION ALL
     -- only while agents are paused: how many conversations wait for a person (everyone who sees Needs you except the practitioner)
     SELECT 'waiting_for_person', false, COALESCE((v_pause ->> 'since')::timestamptz, now()), 0,
            jsonb_build_object('paused', v_pause ->> 'paused'),
@@ -238,21 +249,6 @@ BEGIN
       FROM (SELECT count(*) AS n FROM public.conversations c WHERE c.org_id = v_org AND c.state = 'needs_person' AND c.branch_id = ANY (v_scope)) w
      WHERE v_role IN ('staff', 'manager', 'admin', 'admin_viewer') AND (v_pause ->> 'paused') IS NOT NULL AND w.n > 0
   ) x ORDER BY x.grp, x.urgent DESC, CASE WHEN x.grp = 1 THEN x.created_at END ASC, x.created_at DESC;
-
-  -- the owner's budget card (warn or used up); the amounts come through the DEFINER helper, which only answers an owner
-  IF v_role IN ('admin', 'admin_viewer') THEN
-    v_bud := public._home_budget(v_org);
-    IF v_bud IS NOT NULL AND v_bud ->> 'state' IN ('warn', 'used_up') THEN
-      RETURN QUERY SELECT 'budget'::text, (v_bud ->> 'state') = 'used_up', COALESCE((v_pause ->> 'since')::timestamptz, now()),
-        jsonb_build_object('month', v_bud ->> 'month'),
-        v_bud || jsonb_build_object(
-          'days_left', ((((v_bud ->> 'month')::date + interval '1 month')::date) - v_today),
-          'top_spenders', COALESCE((SELECT jsonb_agg(jsonb_build_object('agent', s.agent, 'branch_id', s.branch_id, 'cost_npr', s.cost) ORDER BY s.cost DESC)
-                                      FROM (SELECT sp.agent, sp.branch_id, sum(sp.cost_npr) AS cost FROM public.ai_spend sp
-                                             WHERE sp.org_id = v_org AND sp.created_at >= (((v_bud ->> 'month')::date)::timestamp AT TIME ZONE 'Asia/Kathmandu')
-                                             GROUP BY sp.agent, sp.branch_id ORDER BY sum(sp.cost_npr) DESC LIMIT 3) s), '[]'::jsonb));
-    END IF;
-  END IF;
 END $$;
 
 -- 6. Today ----------------------------------------------------------------------------------------------------------------------------

@@ -3897,6 +3897,464 @@ BEGIN
     AND (SELECT cardinality(audio_paths) = 1 AND jsonb_array_length(transcript_pieces) = 1 AND transcript = 'echo words' FROM consultations WHERE id = c), r::text);
 END $dr$;
 
+-- ───────────────────────────── 3o. HOME DATA (migration 025, CMD-150) ─────────────────────────────
+-- The Home reads: home_counts / home_number / home_needs_you / home_today / home_done_by_agents / home_agents_status / home_mark_seen. Seeds its own branches
+-- (h1 and h2 in org A, h3 empty), users, bookings, conversations, flags and log rows with the expected numbers written below; the whole script is rolled back.
+-- Roles: staff and manager of h1 (not h2), practitioner 1 and 2 in the SAME branch, the existing admin / admin_viewer / admin_of_OTHER_org / anon / a login with no staff row.
+CREATE FUNCTION pg_temp.h_chk(p_label text, p_ok boolean, p_detail text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO t_res VALUES ('HOME', '-', p_label, CASE WHEN COALESCE(p_ok, false) THEN 'PASS' ELSE 'FAIL' END, p_detail);
+  IF NOT COALESCE(p_ok, false) THEN RAISE NOTICE 'FAILED CHECK: % -- %', p_label, left(p_detail, 400); END IF;
+END $$;
+
+DO $hm$
+DECLARE
+  oa uuid; ob uuid; h1 uuid := gen_random_uuid(); h2 uuid := gen_random_uuid(); h3 uuid := gen_random_uuid(); sfx text := substr(replace(gen_random_uuid()::text, '-', ''), 1, 8);
+  u_hs uuid := gen_random_uuid(); u_hm uuid := gen_random_uuid(); u_p1 uuid := gen_random_uuid(); u_p2 uuid := gen_random_uuid(); u_admin uuid; u_viewer uuid;
+  dh1 uuid; dh2 uuid; dh_own uuid; tr60 uuid; ch_a uuid; ch_b uuid; ch_h2 uuid;
+  k1 uuid; k2 uuid; kp uuid; k4 uuid; k5 uuid; k6 uuid; kq uuid; k7 uuid; k8 uuid; k_own uuid;
+  x1 uuid; x2 uuid; y1 uuid; y2 uuid; z1 uuid; z2 uuid; w1 uuid; t1 uuid; t2 uuid; t3 uuid; t4 uuid; t5 uuid; t6 uuid; q1 uuid; q2 uuid; b_own uuid;
+  p1b uuid; p2b uuid; p3b uuid; p4b uuid; p5b uuid; p6b uuid;
+  c1 uuid; c2 uuid; c3 uuid; c4 uuid; c5 uuid; c6 uuid; c7 uuid; c8 uuid; n1 uuid; n2 uuid; n3 uuid; n4 uuid; n5 uuid; n6 uuid;
+  v_today date; v_six timestamptz; v_ms timestamptz; r jsonb; j jsonb; k int; txt text; w uuid; v_ai_was boolean;
+BEGIN
+  IF to_regprocedure('public.home_counts(uuid)') IS NULL THEN
+    INSERT INTO t_res VALUES ('HOME', '-', 'migration-025 checks', 'INFO', 'skipped: 025 not applied'); RETURN;
+  END IF;
+  EXECUTE 'RESET ROLE';
+  SELECT org INTO oa FROM t_actor WHERE name = 'admin'; SELECT org INTO ob FROM t_actor WHERE name = 'admin_of_OTHER_org';
+  SELECT uid INTO u_admin FROM t_actor WHERE name = 'admin'; SELECT uid INTO u_viewer FROM t_actor WHERE name = 'admin_viewer';
+  v_today := (now() AT TIME ZONE 'Asia/Kathmandu')::date;
+  v_six := ((((now() AT TIME ZONE 'Asia/Kathmandu')::date - 1)::timestamp + time '18:00') AT TIME ZONE 'Asia/Kathmandu');
+  v_ms := date_trunc('month', now() AT TIME ZONE 'Asia/Kathmandu') AT TIME ZONE 'Asia/Kathmandu';
+  -- earlier sections leave a budget, spend and the AI switch of org A in their own state: start from "AI on, no budget" and put the switch back at the end
+  SELECT ai_consultation_enabled INTO v_ai_was FROM organizations WHERE id = oa;
+  UPDATE organizations SET ai_consultation_enabled = true WHERE id = oa;
+  DELETE FROM ai_spend WHERE org_id = oa; DELETE FROM ai_budgets WHERE org_id = oa;
+
+  -- branches: h1 has two chairs and hours 09:00-18:00 (540 min); h2 is another branch of the same clinic; h3 is empty
+  INSERT INTO branches (id, name, org_id, open_time, close_time) VALUES (h1, 'H1 ' || sfx, oa, '09:00', '18:00'), (h2, 'H2 ' || sfx, oa, '09:00', '18:00'), (h3, 'H3 ' || sfx, oa, '09:00', '18:00');
+  INSERT INTO chairs (branch_id, name) VALUES (h1, 'Chair HA') RETURNING id INTO ch_a;
+  INSERT INTO chairs (branch_id, name) VALUES (h1, 'Chair HB') RETURNING id INTO ch_b;
+  INSERT INTO chairs (branch_id, name) VALUES (h2, 'Chair H2') RETURNING id INTO ch_h2;
+  INSERT INTO treatments (name, duration_minutes, price_npr, org_id) VALUES ('Home 60', 60, 1000, oa) RETURNING id INTO tr60;
+  -- users: staff and manager of h1, two practitioners in h1 (each linked to their own dentist)
+  INSERT INTO auth.users (id, instance_id, aud, role, email, created_at, updated_at) VALUES
+    (u_hs, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'home-hs-' || sfx || '@test.invalid', now(), now()),
+    (u_hm, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'home-hm-' || sfx || '@test.invalid', now(), now()),
+    (u_p1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'home-p1-' || sfx || '@test.invalid', now(), now()),
+    (u_p2, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'home-p2-' || sfx || '@test.invalid', now(), now());
+  INSERT INTO public.users (id, email, full_name, role, branch_id, org_id, is_active) VALUES
+    (u_hs, 'home-hs-' || sfx || '@test.invalid', 'Home Staff H1', 'staff', h1, oa, true), (u_hm, 'home-hm-' || sfx || '@test.invalid', 'Home Manager H1', 'manager', h1, oa, true),
+    (u_p1, 'home-p1-' || sfx || '@test.invalid', 'Home Practitioner 1', 'practitioner', h1, oa, true), (u_p2, 'home-p2-' || sfx || '@test.invalid', 'Home Practitioner 2', 'practitioner', h1, oa, true);
+  INSERT INTO dentists (branch_id, name, gender, org_id) VALUES (h1, 'Dr Home 1', 'Male', oa) RETURNING id INTO dh1;
+  INSERT INTO dentists (branch_id, name, gender, org_id) VALUES (h1, 'Dr Home 2', 'Female', oa) RETURNING id INTO dh2;
+  INSERT INTO dentists (branch_id, name, gender, org_id) VALUES (h3, 'Dr Home Owner', 'Male', oa) RETURNING id INTO dh_own;
+  UPDATE users SET dentist_id = dh1 WHERE id = u_p1; UPDATE users SET dentist_id = dh2 WHERE id = u_p2;
+  INSERT INTO t_actor VALUES ('h_staff', u_hs, oa, 'authenticated'), ('h_mgr', u_hm, oa, 'authenticated'), ('h_p1', u_p1, oa, 'authenticated'), ('h_p2', u_p2, oa, 'authenticated');
+
+  -- customers
+  INSERT INTO customers (branch_id, full_name, org_id, phone) VALUES (h1, 'Kiran One', oa, '+9779800000001') RETURNING id INTO k1;
+  INSERT INTO customers (branch_id, full_name, org_id, phone) VALUES (h1, 'Kiran Two', oa, '+9779800000002') RETURNING id INTO k2;
+  INSERT INTO customers (branch_id, full_name, org_id) VALUES (h1, 'Past Patient', oa) RETURNING id INTO kp;
+  INSERT INTO customers (branch_id, full_name, org_id) VALUES (h1, 'Kiran Four', oa) RETURNING id INTO k4;
+  INSERT INTO customers (branch_id, full_name, org_id) VALUES (h1, 'Kiran Five', oa) RETURNING id INTO k5;
+  INSERT INTO customers (branch_id, full_name, org_id) VALUES (h1, 'Kiran Six', oa) RETURNING id INTO k6;
+  INSERT INTO customers (branch_id, full_name, org_id) VALUES (h1, 'Other Dentist Patient', oa) RETURNING id INTO kq;
+  INSERT INTO customers (branch_id, full_name, org_id) VALUES (h2, 'H2 Patient One', oa) RETURNING id INTO k7;
+  INSERT INTO customers (branch_id, full_name, org_id) VALUES (h2, 'H2 Patient Two', oa) RETURNING id INTO k8;
+  INSERT INTO customers (branch_id, full_name, org_id) VALUES (h3, 'Owner Own Patient', oa) RETURNING id INTO k_own;
+  INSERT INTO patient_alerts (org_id, customer_id, type, text, severity, source) VALUES (oa, k1, 'allergy', 'penicillin', 'danger', 'front_desk'), (oa, k1, 'condition', 'removed one', 'note', 'front_desk');
+  UPDATE patient_alerts SET removed_at = now() WHERE customer_id = k1 AND text = 'removed one';
+  INSERT INTO patient_alerts (org_id, customer_id, type, text, severity, source) VALUES (oa, k_own, 'allergy', 'latex', 'caution', 'front_desk');
+
+  -- TODAY in h1 (60 minutes each; every amount 1000): W1 09:00 HB k1 dh2 Confirmed | X1 10:00 HA k1 dh1 Confirmed | X2 10:30 HA k2 dh2 Pending (overlaps X1) | Z1 12:00 HA k5 dh1 CANCELLED
+  --   Z2 12:30 HA k6 dh1 No Show | Y1 14:00 HB kp dh1 Completed | Y2 15:00 HB k4 dh2 In-Progress (back to back with Y1: no double booking).
+  --   non-cancelled = 6 bookings, 5 patients (k1 twice), confirmed (Confirmed, In-Progress, Completed) = 4, booked 360 min of 2 chairs x 540 = 1080 -> 33 %.
+  INSERT INTO bookings (branch_id, treatment_id, customer_id, customer_name, date, start_time, end_time, status, base_amount, final_amount, dentist_id, chair_id)
+    VALUES (h1, tr60, k1, 'Kiran One', v_today, '09:00', '10:00', 'Confirmed', 1000, 1000, dh2, ch_b) RETURNING id INTO w1;
+  INSERT INTO bookings (branch_id, treatment_id, customer_id, customer_name, date, start_time, end_time, status, base_amount, final_amount, dentist_id, chair_id)
+    VALUES (h1, tr60, k1, 'Kiran One', v_today, '10:00', '11:00', 'Confirmed', 1000, 1000, dh1, ch_a) RETURNING id INTO x1;
+  -- the database refuses an overlap on one chair at insert (check_chair_capacity: CHAIR_AT_CAPACITY), so the overlapping bookings are written with triggers off and explicit times
+  SET LOCAL session_replication_role = replica;
+  INSERT INTO bookings (branch_id, treatment_id, customer_id, customer_name, date, start_time, end_time, start_datetime, end_datetime, status, base_amount, final_amount, dentist_id, chair_id)
+    VALUES (h1, tr60, k2, 'Kiran Two', v_today, '10:30', '11:30', (v_today + time '10:30') AT TIME ZONE 'Asia/Kathmandu', (v_today + time '11:30') AT TIME ZONE 'Asia/Kathmandu', 'Pending', 1000, 1000, dh2, ch_a) RETURNING id INTO x2;
+  SET LOCAL session_replication_role = origin;
+  INSERT INTO bookings (branch_id, treatment_id, customer_id, customer_name, date, start_time, end_time, status, base_amount, final_amount, dentist_id, chair_id)
+    VALUES (h1, tr60, k5, 'Kiran Five', v_today, '12:00', '13:00', 'Cancelled', 1000, 1000, dh1, ch_a) RETURNING id INTO z1;
+  INSERT INTO bookings (branch_id, treatment_id, customer_id, customer_name, date, start_time, end_time, status, base_amount, final_amount, dentist_id, chair_id)
+    VALUES (h1, tr60, k6, 'Kiran Six', v_today, '12:30', '13:30', 'No Show', 1000, 1000, dh1, ch_a) RETURNING id INTO z2;
+  INSERT INTO bookings (branch_id, treatment_id, customer_id, customer_name, date, start_time, end_time, status, base_amount, final_amount, dentist_id, chair_id)
+    VALUES (h1, tr60, kp, 'Past Patient', v_today, '14:00', '15:00', 'Completed', 1000, 1000, dh1, ch_b) RETURNING id INTO y1;
+  INSERT INTO bookings (branch_id, treatment_id, customer_id, customer_name, date, start_time, end_time, status, base_amount, final_amount, dentist_id, chair_id)
+    VALUES (h1, tr60, k4, 'Kiran Four', v_today, '15:00', '16:00', 'In-Progress', 1000, 1000, dh2, ch_b) RETURNING id INTO y2;
+  -- TOMORROW (+2 days) in h1: T1 Pending flagged, T2 Pending flagged, T3 Confirmed with a CLEARED flag, T5 Cancelled flagged, T4 Pending flagged on +2 days; T6 in h2 flagged
+  INSERT INTO bookings (branch_id, treatment_id, customer_id, customer_name, date, start_time, end_time, status, base_amount, final_amount, dentist_id, chair_id)
+    VALUES (h1, tr60, k1, 'Kiran One', v_today + 1, '10:00', '11:00', 'Pending', 1000, 1000, dh1, ch_a) RETURNING id INTO t1;
+  INSERT INTO bookings (branch_id, treatment_id, customer_id, customer_name, date, start_time, end_time, status, base_amount, final_amount, dentist_id, chair_id)
+    VALUES (h1, tr60, k2, 'Kiran Two', v_today + 1, '09:30', '10:30', 'Pending', 1000, 1000, dh2, ch_b) RETURNING id INTO t2;
+  INSERT INTO bookings (branch_id, treatment_id, customer_id, customer_name, date, start_time, end_time, status, base_amount, final_amount, dentist_id, chair_id)
+    VALUES (h1, tr60, k4, 'Kiran Four', v_today + 1, '14:00', '15:00', 'Confirmed', 1000, 1000, dh1, ch_a) RETURNING id INTO t3;
+  INSERT INTO bookings (branch_id, treatment_id, customer_id, customer_name, date, start_time, end_time, status, base_amount, final_amount, dentist_id, chair_id)
+    VALUES (h1, tr60, k6, 'Kiran Six', v_today + 2, '11:00', '12:00', 'Pending', 1000, 1000, dh1, ch_a) RETURNING id INTO t4;
+  INSERT INTO bookings (branch_id, treatment_id, customer_id, customer_name, date, start_time, end_time, status, base_amount, final_amount, dentist_id, chair_id)
+    VALUES (h1, tr60, k5, 'Kiran Five', v_today + 1, '16:00', '17:00', 'Cancelled', 1000, 1000, dh1, ch_b) RETURNING id INTO t5;
+  INSERT INTO bookings (branch_id, treatment_id, customer_id, customer_name, date, start_time, end_time, status, base_amount, final_amount, chair_id)
+    VALUES (h2, tr60, k7, 'H2 Patient One', v_today + 1, '10:00', '11:00', 'Pending', 1000, 1000, ch_h2) RETURNING id INTO t6;
+  -- a back-to-back pair is NOT a double booking (Y1 / Y2 above); a pair beyond today + 7 is not looked at
+  INSERT INTO bookings (branch_id, treatment_id, customer_id, customer_name, date, start_time, end_time, status, base_amount, final_amount, dentist_id, chair_id)
+    VALUES (h1, tr60, k1, 'Kiran One', v_today + 9, '10:00', '11:00', 'Pending', 1000, 1000, dh1, ch_a) RETURNING id INTO q1;
+  SET LOCAL session_replication_role = replica;
+  INSERT INTO bookings (branch_id, treatment_id, customer_id, customer_name, date, start_time, end_time, start_datetime, end_datetime, status, base_amount, final_amount, dentist_id, chair_id)
+    VALUES (h1, tr60, k2, 'Kiran Two', v_today + 9, '10:30', '11:30', ((v_today + 9) + time '10:30') AT TIME ZONE 'Asia/Kathmandu', ((v_today + 9) + time '11:30') AT TIME ZONE 'Asia/Kathmandu', 'Pending', 1000, 1000, dh2, ch_a) RETURNING id INTO q2;
+  SET LOCAL session_replication_role = origin;
+  -- h2 today: two bookings; h3 (empty branch, the owner's own dentist profile): one booking
+  INSERT INTO bookings (branch_id, treatment_id, customer_id, customer_name, date, start_time, end_time, status, base_amount, final_amount, chair_id)
+    VALUES (h2, tr60, k7, 'H2 Patient One', v_today, '10:00', '11:00', 'Confirmed', 1000, 1000, ch_h2), (h2, tr60, k8, 'H2 Patient Two', v_today, '11:00', '12:00', 'Pending', 1000, 1000, ch_h2);
+  INSERT INTO bookings (branch_id, treatment_id, customer_id, customer_name, date, start_time, end_time, status, base_amount, final_amount, dentist_id)
+    VALUES (h3, tr60, k_own, 'Owner Own Patient', v_today, '11:00', '12:00', 'Confirmed', 1000, 1000, dh_own) RETURNING id INTO b_own;
+  -- not-confirmed flags: X2 (today), T1 + T2 (tomorrow), T4 (+2 days) count; T3 (cleared), T5 (cancelled booking), T6 (other branch) do not
+  INSERT INTO booking_flags (org_id, branch_id, booking_id, kind, reason) VALUES (oa, h1, x2, 'not_confirmed', 'two reminders'), (oa, h1, t1, 'not_confirmed', 'two reminders'), (oa, h1, t2, 'not_confirmed', 'two reminders'),
+    (oa, h1, t4, 'not_confirmed', 'two reminders'), (oa, h1, t3, 'not_confirmed', 'cleared'), (oa, h1, t5, 'not_confirmed', 'cancelled'), (oa, h2, t6, 'not_confirmed', 'other branch');
+  UPDATE booking_flags SET cleared_at = now() WHERE booking_id = t3;
+  -- money: today 2000 + 500 on h1 bookings; an older payment (yesterday) does not count; one payment in h2
+  INSERT INTO payments (booking_id, amount, payment_mode, recorded_by) VALUES (x1, 2000, 'cash', u_hm), (y1, 500, 'cash', u_hm), (w1, 1000, 'cash', u_hm);
+  UPDATE payments SET created_at = now() - interval '1 day' WHERE booking_id = w1;
+  INSERT INTO payments (booking_id, amount, payment_mode, recorded_by) SELECT b.id, 700, 'cash', u_hm FROM bookings b WHERE b.branch_id = h2 AND b.date = v_today LIMIT 1;
+  -- attendance for the manager's staff list
+  INSERT INTO dentist_attendance (branch_id, dentist_id, date, status, check_in_time) VALUES (h1, dh1, v_today, 'Present', now());
+  INSERT INTO attendance (user_id, branch_id, date, check_in) VALUES (u_hs, h1, v_today, now());
+
+  -- ================= home_counts =================
+  r := pg_temp.act_run('h_staff', 'SELECT public.home_counts()', 0);
+  PERFORM pg_temp.h_chk('counts, staff of h1: 5 patients (k1 twice) and 6 bookings today; Cancelled left out', (r ->> 'patients_today') = '5' AND (r ->> 'bookings_today') = '6' AND NOT r ? 'my_patients_today' AND NOT r ? 'notes_to_sign' AND NOT r ? 'branches', r::text);
+  r := pg_temp.act_run('h_mgr', format('SELECT public.home_counts(%L)', h1), 0);
+  PERFORM pg_temp.h_chk('counts, manager of h1 with h1: the same 5 / 6', (r ->> 'patients_today') = '5' AND (r ->> 'bookings_today') = '6', r::text);
+  r := pg_temp.act_run('h_staff', format('SELECT public.home_counts(%L)', h2), 0);
+  PERFORM pg_temp.h_chk('counts: staff of h1 asking for branch h2 gets 42501 (branch outside scope)', pg_temp.act_code(r) = 'raised:42501', r::text);
+  r := pg_temp.act_run('h_mgr', format('SELECT public.home_counts(%L)', h2), 0);
+  PERFORM pg_temp.h_chk('counts: manager of h1 asking for branch h2 gets 42501', pg_temp.act_code(r) = 'raised:42501', r::text);
+  r := pg_temp.act_run('admin', format('SELECT public.home_counts(%L)', h1), 0);
+  PERFORM pg_temp.h_chk('counts, owner with h1: 5 / 6 and branches = 1', (r ->> 'patients_today') = '5' AND (r ->> 'bookings_today') = '6' AND (r ->> 'branches') = '1', r::text);
+  r := pg_temp.act_run('admin', 'SELECT public.home_counts()', 0);
+  PERFORM pg_temp.h_chk('counts, owner with All branches (NULL): sees h1 + h2 + h3 (>= 6 + 2 + 1 bookings) and more than 2 branches', (r ->> 'bookings_today')::int >= 9 AND (r ->> 'branches')::int >= 3, r::text);
+  r := pg_temp.act_run('admin_of_OTHER_org', format('SELECT public.home_counts(%L)', h1), 0);
+  PERFORM pg_temp.h_chk('counts: the admin of ANOTHER clinic asking for h1 gets 42501', pg_temp.act_code(r) = 'raised:42501', r::text);
+  r := pg_temp.act_run('admin_of_OTHER_org', 'SELECT public.home_counts()', 0);
+  PERFORM pg_temp.h_chk('counts: the admin of another clinic sees 0 of this clinic''s bookings today', (r ->> 'bookings_today')::int = 0 AND (r ->> 'patients_today')::int = 0, r::text);
+  r := pg_temp.act_run('h_p1', 'SELECT public.home_counts()', 0);
+  PERFORM pg_temp.h_chk('counts, practitioner 1: own 3 patients / 3 bookings, 1 seen (Y1); nothing of practitioner 2', (r ->> 'patients_today') = '3' AND (r ->> 'bookings_today') = '3' AND (r ->> 'my_patients_today') = '3' AND (r ->> 'my_seen_today') = '1', r::text);
+  r := pg_temp.act_run('h_p2', 'SELECT public.home_counts()', 0);
+  PERFORM pg_temp.h_chk('counts, practitioner 2: own 3 patients (k2, k4, k1) / 3 bookings, 0 seen', (r ->> 'patients_today') = '3' AND (r ->> 'bookings_today') = '3' AND (r ->> 'my_seen_today') = '0', r::text);
+  r := pg_temp.act_run('anon', 'SELECT public.home_counts()', 0);
+  PERFORM pg_temp.h_chk('counts: anon is denied (42501)', pg_temp.act_code(r) = 'raised:42501', r::text);
+  r := pg_temp.act_run('customer_no_staff_row', 'SELECT public.home_counts()', 0);
+  PERFORM pg_temp.h_chk('counts: a signed-in login with no staff row is refused (42501)', pg_temp.act_code(r) = 'raised:42501', r::text);
+
+  -- ================= home_number: agent share =================
+  -- window = the last 7 days. h1: c1 (never needed), c2 (handoff), c3 (take over), c4 (never needed) are active -> (4 - 2) / 4 = 50 %.
+  -- previous 7 days: c5 (its handoff came LATER, 3 days ago: not needed then), c6 (handoff 9.5 days ago: needed), c7 -> (3 - 1) / 3 = 67 %. h2: c8 (never needed) = 100 %. h3: nothing = NULL.
+  FOR k IN 1..8 LOOP
+    INSERT INTO conversations (org_id, branch_id, channel, address, state) VALUES (oa, CASE WHEN k = 8 THEN h2 ELSE h1 END, 'sms', 'share-' || k || '-' || sfx, 'agent') RETURNING id INTO w;
+    IF k = 1 THEN c1 := w; ELSIF k = 2 THEN c2 := w; ELSIF k = 3 THEN c3 := w; ELSIF k = 4 THEN c4 := w; ELSIF k = 5 THEN c5 := w; ELSIF k = 6 THEN c6 := w; ELSIF k = 7 THEN c7 := w; ELSE c8 := w; END IF;
+    INSERT INTO messages (org_id, conversation_id, direction, kind, body, author_kind, status, sent_at, created_at)
+      VALUES (oa, w, 'out', 'message', 'hello', 'system', 'sent', now(), CASE WHEN k BETWEEN 5 AND 7 THEN now() - interval '10 days' ELSE now() - interval '1 hour' END);
+  END LOOP;
+  INSERT INTO action_log (org_id, branch_id, action, actor_kind, actor_agent, ok, target_table, target_id, created_at) VALUES
+    (oa, h1, 'conversation.handoff', 'agent', 'front_desk', true, 'conversations', c2, now() - interval '5 days'),
+    (oa, h1, 'conversation.handoff', 'agent', 'front_desk', true, 'conversations', c5, now() - interval '3 days'),
+    (oa, h1, 'conversation.handoff', 'agent', 'front_desk', true, 'conversations', c6, now() - interval '9 days 12 hours'),
+    (oa, h1, 'conversation.handoff', 'agent', 'front_desk', false, 'conversations', c4, now() - interval '5 days');   -- a FAILED hand-off does not count
+  INSERT INTO action_log (org_id, branch_id, action, actor_kind, actor_user_id, ok, target_table, target_id, created_at) VALUES
+    (oa, h1, 'conversation.take_over', 'person', u_hm, true, 'conversations', c3, now() - interval '5 days');
+  r := pg_temp.act_run('h_staff', 'SELECT public.home_number()', 0);
+  PERFORM pg_temp.h_chk('number, staff of h1: agent_share 50 now, 67 the 7 days before (a later hand-off does not rewrite the past; a failed one never counts)', r ->> 'kind' = 'agent_share' AND (r ->> 'value') = '50' AND (r ->> 'previous') = '67' AND NOT r ? 'by_branch', r::text);
+  r := pg_temp.act_run('h_mgr', 'SELECT public.home_number()', 0);
+  PERFORM pg_temp.h_chk('number, manager of h1: 50 / 67 too (a take over counts as needing a person)', (r ->> 'value') = '50' AND (r ->> 'previous') = '67', r::text);
+  r := pg_temp.act_run('admin', format('SELECT public.home_number(%L)', h2), 0);
+  PERFORM pg_temp.h_chk('number, owner with h2: 100, previous NULL', (r ->> 'value') = '100' AND jsonb_typeof(r -> 'previous') = 'null', r::text);
+  r := pg_temp.act_run('admin', format('SELECT public.home_number(%L)', h3), 0);
+  PERFORM pg_temp.h_chk('number, owner with the empty branch h3: NULL value (never 0 for "no data")', jsonb_typeof(r -> 'value') = 'null' AND jsonb_typeof(r -> 'previous') = 'null', r::text);
+  r := pg_temp.act_run('admin', 'SELECT public.home_number()', 0);
+  PERFORM pg_temp.h_chk('number, owner with All branches: by_branch lists h1 = 50, h2 = 100, h3 = NULL',
+    r ? 'by_branch' AND (SELECT e ->> 'value' FROM jsonb_array_elements(r -> 'by_branch') e WHERE e ->> 'branch_id' = h1::text) = '50'
+    AND (SELECT e ->> 'value' FROM jsonb_array_elements(r -> 'by_branch') e WHERE e ->> 'branch_id' = h2::text) = '100'
+    AND (SELECT jsonb_typeof(e -> 'value') FROM jsonb_array_elements(r -> 'by_branch') e WHERE e ->> 'branch_id' = h3::text) = 'null', r::text);
+  r := pg_temp.act_run('h_staff', format('SELECT public.home_number(%L)', h2), 0);
+  PERFORM pg_temp.h_chk('number: staff of h1 asking for h2 gets 42501', pg_temp.act_code(r) = 'raised:42501', r::text);
+  r := pg_temp.act_run('admin_of_OTHER_org', 'SELECT public.home_number()', 0);
+  PERFORM pg_temp.h_chk('number: another clinic''s admin sees no value from this clinic''s conversations (NULL)', jsonb_typeof(r -> 'value') = 'null', r::text);
+  r := pg_temp.act_run('anon', 'SELECT public.home_number()', 0);
+  PERFORM pg_temp.h_chk('number: anon denied', pg_temp.act_code(r) = 'raised:42501', r::text);
+
+  -- ================= home_number: notes signed the same day (practitioner) =================
+  -- p1 (kp / dh1): P1 yesterday signed yesterday (same day), P2 three days ago signed two days ago (late), P3 five days ago unsigned -> 1 of 3 = 33 %.
+  -- the 7 days before: P4 (9 days ago) signed that day, P5 (10 days ago) unsigned -> 50 %. p2: P6 yesterday signed that day (100 %) and invisible to p1.
+  INSERT INTO bookings (branch_id, treatment_id, customer_id, customer_name, date, start_time, end_time, status, base_amount, final_amount, dentist_id) VALUES
+    (h1, tr60, kp, 'Past Patient', v_today - 1, '10:00', '11:00', 'Completed', 1000, 1000, dh1) RETURNING id INTO p1b;
+  INSERT INTO bookings (branch_id, treatment_id, customer_id, customer_name, date, start_time, end_time, status, base_amount, final_amount, dentist_id) VALUES
+    (h1, tr60, kp, 'Past Patient', v_today - 3, '10:00', '11:00', 'Completed', 1000, 1000, dh1) RETURNING id INTO p2b;
+  INSERT INTO bookings (branch_id, treatment_id, customer_id, customer_name, date, start_time, end_time, status, base_amount, final_amount, dentist_id) VALUES
+    (h1, tr60, kp, 'Past Patient', v_today - 5, '10:00', '11:00', 'Completed', 1000, 1000, dh1) RETURNING id INTO p3b;
+  INSERT INTO bookings (branch_id, treatment_id, customer_id, customer_name, date, start_time, end_time, status, base_amount, final_amount, dentist_id) VALUES
+    (h1, tr60, kp, 'Past Patient', v_today - 9, '10:00', '11:00', 'Completed', 1000, 1000, dh1) RETURNING id INTO p4b;
+  INSERT INTO bookings (branch_id, treatment_id, customer_id, customer_name, date, start_time, end_time, status, base_amount, final_amount, dentist_id) VALUES
+    (h1, tr60, kp, 'Past Patient', v_today - 10, '10:00', '11:00', 'Completed', 1000, 1000, dh1) RETURNING id INTO p5b;
+  INSERT INTO bookings (branch_id, treatment_id, customer_id, customer_name, date, start_time, end_time, status, base_amount, final_amount, dentist_id) VALUES
+    (h1, tr60, kq, 'Other Dentist Patient', v_today - 1, '12:00', '13:00', 'Completed', 1000, 1000, dh2) RETURNING id INTO p6b;
+  INSERT INTO consultations (org_id, branch_id, booking_id, patient_name, status) SELECT oa, h1, b, 'Past Patient', 'draft' FROM unnest(ARRAY[p1b, p2b, p3b, p4b, p5b]) b;
+  INSERT INTO consultations (org_id, branch_id, booking_id, patient_name, status) VALUES (oa, h1, p6b, 'Other Dentist Patient', 'draft');
+  UPDATE consultations SET status = 'completed', signed_at = ((v_today - 1)::timestamp + time '15:00') AT TIME ZONE 'Asia/Kathmandu' WHERE booking_id IN (p1b, p6b);
+  UPDATE consultations SET status = 'completed', signed_at = ((v_today - 2)::timestamp + time '15:00') AT TIME ZONE 'Asia/Kathmandu' WHERE booking_id = p2b;
+  UPDATE consultations SET status = 'completed', signed_at = ((v_today - 9)::timestamp + time '15:00') AT TIME ZONE 'Asia/Kathmandu' WHERE booking_id = p4b;
+  r := pg_temp.act_run('h_p1', 'SELECT public.home_number()', 0);
+  PERFORM pg_temp.h_chk('number, practitioner 1: same_day_notes 33 (1 of 3), 50 the 7 days before; practitioner 2''s note does not count', r ->> 'kind' = 'same_day_notes' AND (r ->> 'value') = '33' AND (r ->> 'previous') = '50', r::text);
+  r := pg_temp.act_run('h_p2', 'SELECT public.home_number()', 0);
+  PERFORM pg_temp.h_chk('number, practitioner 2: 100 (1 of 1), previous NULL', (r ->> 'value') = '100' AND jsonb_typeof(r -> 'previous') = 'null', r::text);
+  r := pg_temp.act_run('practitioner', 'SELECT public.home_number()', 0);
+  PERFORM pg_temp.h_chk('number, a practitioner with no visits in the window: NULL, not 0', r ->> 'kind' = 'same_day_notes' AND jsonb_typeof(r -> 'value') = 'null', r::text);
+
+  -- ================= home_today =================
+  r := pg_temp.act_run('h_staff', 'SELECT public.home_today()', 0);
+  PERFORM pg_temp.h_chk('today, front desk: 6 rows in time order (Cancelled left out), the open flag on X2 shown, no money',
+    r ->> 'view' = 'front_desk' AND jsonb_array_length(r -> 'rows') = 6 AND (r -> 'rows' -> 0 ->> 'patient') = 'Kiran One' AND (r -> 'rows' -> 0 ->> 'time') = '09:00:00'
+    AND (SELECT (e ->> 'not_confirmed_flag') FROM jsonb_array_elements(r -> 'rows') e WHERE e ->> 'booking_id' = x2::text) = 'true'
+    AND (SELECT (e ->> 'not_confirmed_flag') FROM jsonb_array_elements(r -> 'rows') e WHERE e ->> 'booking_id' = x1::text) = 'false' AND NOT r ? 'tiles', r::text);
+  PERFORM pg_temp.h_chk('today, front desk evening numbers: seen 1, no-show 1, tomorrow 3 of which 1 confirmed, first at 09:30',
+    (r ->> 'seen_today') = '1' AND (r ->> 'no_shows_today') = '1' AND (r ->> 'tomorrow_total') = '3' AND (r ->> 'tomorrow_confirmed') = '1' AND (r ->> 'tomorrow_first') = '09:30:00', r::text);
+  PERFORM pg_temp.h_chk('today, front desk: nothing of branch h2 is in the schedule', NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r -> 'rows') e WHERE e ->> 'branch_id' <> h1::text), r::text);
+  r := pg_temp.act_run('h_mgr', 'SELECT public.home_today()', 0);
+  PERFORM pg_temp.h_chk('today, manager tiles: bookings 6, confirmed 4, chairs in use 33 %, 2 chairs, not confirmed 1, collected 2500 of 6000 expected',
+    r ->> 'view' = 'manager' AND (r #>> '{tiles,bookings}') = '6' AND (r #>> '{tiles,confirmed}') = '4' AND (r #>> '{tiles,chairs_in_use_pct}') = '33' AND (r #>> '{tiles,chairs}') = '2'
+    AND (r #>> '{tiles,not_confirmed}') = '1' AND (r #>> '{tiles,collected}')::numeric = 2500 AND (r #>> '{tiles,expected}')::numeric = 6000, r::text);
+  PERFORM pg_temp.h_chk('today, manager staff list: 2 dentists (3 bookings each, chair of the first booking) + front desk and manager; dh1 checked in; no due time or lateness',
+    jsonb_array_length(r -> 'staff') = 4 AND (SELECT (e ->> 'bookings_today') FROM jsonb_array_elements(r -> 'staff') e WHERE e ->> 'name' = 'Dr Home 1') = '3'
+    AND (SELECT (e ->> 'bookings_today') FROM jsonb_array_elements(r -> 'staff') e WHERE e ->> 'name' = 'Dr Home 2') = '3'
+    AND (SELECT (e ->> 'chair') FROM jsonb_array_elements(r -> 'staff') e WHERE e ->> 'name' = 'Dr Home 1') = 'Chair HA'
+    AND (SELECT (e ->> 'attendance_status') FROM jsonb_array_elements(r -> 'staff') e WHERE e ->> 'name' = 'Dr Home 1') = 'Present'
+    AND (SELECT (e ->> 'attendance_status') FROM jsonb_array_elements(r -> 'staff') e WHERE e ->> 'name' = 'Home Staff H1') = 'Checked in'
+    AND (SELECT jsonb_typeof(e -> 'attendance_status') FROM jsonb_array_elements(r -> 'staff') e WHERE e ->> 'name' = 'Home Manager H1') = 'null'
+    AND NOT (r::text ILIKE '%late%' OR r::text ILIKE '%due_time%' OR r::text ILIKE '%walk%'), r::text);
+  r := pg_temp.act_run('manager_2_branches', format('SELECT public.home_today(%L)', (SELECT branch_id FROM users WHERE id = (SELECT uid FROM t_actor WHERE name = 'manager_2_branches'))), 0);
+  PERFORM pg_temp.h_chk('today, manager with a branch that has hours = a real number or NULL, never an error', r ->> 'view' = 'manager', r::text);
+  r := pg_temp.act_run('h_p1', 'SELECT public.home_today()', 0);
+  PERFORM pg_temp.h_chk('today, practitioner 1: own column of 3 (X1 10:00, Z2 12:30, Y1 14:00), the penicillin chip on X1, the removed alert not shown, new_patient false for X1 (k1 had W1 earlier today) and Y1 (earlier visits) and true for Z2, no money',
+    r ->> 'view' = 'practitioner' AND jsonb_array_length(r -> 'rows') = 3 AND (r -> 'rows' -> 0 ->> 'booking_id') = x1::text AND (r -> 'rows' -> 1 ->> 'booking_id') = z2::text AND (r -> 'rows' -> 2 ->> 'booking_id') = y1::text
+    AND jsonb_array_length(r -> 'rows' -> 0 -> 'alerts') = 1 AND (r -> 'rows' -> 0 -> 'alerts' -> 0 ->> 'text') = 'penicillin' AND (r -> 'rows' -> 0 ->> 'new_patient') = 'false' AND (r -> 'rows' -> 1 ->> 'new_patient') = 'true' AND (r -> 'rows' -> 2 ->> 'new_patient') = 'false'
+    AND NOT r ? 'tiles' AND NOT r::text LIKE '%collected%' AND NOT r::text LIKE '%expected%', r::text);
+  PERFORM pg_temp.h_chk('today, practitioner 1: nothing of practitioner 2''s bookings (W1, X2, Y2) in the column', NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r -> 'rows') e WHERE e ->> 'booking_id' IN (w1::text, x2::text, y2::text)), r::text);
+  r := pg_temp.act_run('h_p2', 'SELECT public.home_today()', 0);
+  PERFORM pg_temp.h_chk('today, practitioner 2: own 3 (W1, X2, Y2) and none of practitioner 1''s', jsonb_array_length(r -> 'rows') = 3 AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r -> 'rows') e WHERE e ->> 'booking_id' IN (x1::text, z2::text, y1::text)), r::text);
+  r := pg_temp.act_run('admin_viewer', format('SELECT public.home_today(%L)', h1), 0);
+  PERFORM pg_temp.h_chk('today, owner (read-only admin) with h1: one branch row: 6 bookings, 4 confirmed, 2500 collected, agent share 50; no My patients without a dentist profile',
+    r ->> 'view' = 'owner' AND jsonb_array_length(r -> 'branches') = 1 AND (r -> 'branches' -> 0 ->> 'bookings') = '6' AND (r -> 'branches' -> 0 ->> 'confirmed') = '4'
+    AND (r -> 'branches' -> 0 ->> 'collected')::numeric = 2500 AND (r -> 'branches' -> 0 ->> 'agent_share') = '50' AND NOT r ? 'my_patients', r::text);
+  PERFORM pg_temp.h_chk('today, owner All branches: h1, h2 and h3 each have a row, h2 has 2 bookings and 700 collected (no leak between rows)',
+    (SELECT (e ->> 'bookings') FROM jsonb_array_elements(pg_temp.act_run('admin', 'SELECT public.home_today()', 0) -> 'branches') e WHERE e ->> 'branch_id' = h2::text) = '2'
+    AND (SELECT (e ->> 'collected')::numeric FROM jsonb_array_elements(pg_temp.act_run('admin', 'SELECT public.home_today()', 0) -> 'branches') e WHERE e ->> 'branch_id' = h2::text) = 700
+    AND (SELECT (e ->> 'bookings') FROM jsonb_array_elements(pg_temp.act_run('admin', 'SELECT public.home_today()', 0) -> 'branches') e WHERE e ->> 'branch_id' = h1::text) = '6', NULL);
+  -- the owner carries a dentist profile (set_user_access allows it on an admin, 011): My patients = the next 4 of their own, with chips
+  UPDATE users SET dentist_id = dh_own WHERE id = u_admin;
+  r := pg_temp.act_run('admin', format('SELECT public.home_today(%L)', h3), 0);
+  PERFORM pg_temp.h_chk('today, owner with a dentist profile: My patients total 1, one row with the latex chip', (r #>> '{my_patients,total}') = '1' AND jsonb_array_length(r #> '{my_patients,rows}') = 1
+    AND (r #>> '{my_patients,rows,0,alerts,0,text}') = 'latex', r::text);
+  UPDATE users SET dentist_id = NULL WHERE id = u_admin;
+  r := pg_temp.act_run('admin_of_OTHER_org', 'SELECT public.home_today()', 0);
+  PERFORM pg_temp.h_chk('today, another clinic''s admin: none of this clinic''s branches', NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r -> 'branches') e WHERE e ->> 'branch_id' IN (h1::text, h2::text, h3::text)), r::text);
+  r := pg_temp.act_run('anon', 'SELECT public.home_today()', 0);
+  PERFORM pg_temp.h_chk('today: anon denied', pg_temp.act_code(r) = 'raised:42501', r::text);
+
+  -- ================= home_needs_you =================
+  -- hand-offs: n1 urgent other, n2 discount assigned to the manager, n3 clinical for dh1 (patient k1), n4 clinical for dh2 (patient k2), n6 clinical for dh2 but about k1 (p1''s patient too), n5 in h2
+  FOR k IN 1..6 LOOP
+    INSERT INTO conversations (org_id, branch_id, channel, address, customer_id, state, urgent, handoff_reason, handoff_summary, practitioner_id, assigned_to, needs_person_since)
+      VALUES (oa, CASE WHEN k = 5 THEN h2 ELSE h1 END, 'whatsapp', 'need-' || k || '-' || sfx, CASE k WHEN 1 THEN k5 WHEN 2 THEN k6 WHEN 3 THEN k1 WHEN 4 THEN k2 WHEN 5 THEN k7 ELSE k1 END, 'needs_person', k IN (1, 5),
+              CASE k WHEN 2 THEN 'discount' WHEN 3 THEN 'clinical' WHEN 4 THEN 'clinical' WHEN 6 THEN 'clinical' ELSE 'other' END, 'summary ' || k,
+              CASE k WHEN 3 THEN dh1 WHEN 4 THEN dh2 WHEN 6 THEN dh2 END, CASE k WHEN 2 THEN u_hm END, now() - (k || ' minutes')::interval) RETURNING id INTO w;
+    IF k = 1 THEN n1 := w; ELSIF k = 2 THEN n2 := w; ELSIF k = 3 THEN n3 := w; ELSIF k = 4 THEN n4 := w; ELSIF k = 5 THEN n5 := w; ELSE n6 := w; END IF;
+  END LOOP;
+  INSERT INTO action_log (org_id, branch_id, action, actor_kind, actor_agent, ok, target_table, target_id, created_at) VALUES (oa, h1, 'conversation.handoff', 'agent', 'front_desk', true, 'conversations', n1, now() - interval '3 days');
+  -- agent drafts: w1 open (counts), expired, already approved, and one in h2
+  INSERT INTO agent_work_items (org_id, branch_id, agent, kind, title, summary, proposed_action, customer_id) VALUES (oa, h1, 'follow_up', 'approval', 'Recall draft', 'I drafted a recall message', 'act_message_send', k4);
+  INSERT INTO agent_work_items (org_id, branch_id, agent, kind, title, summary, proposed_action, expires_at) VALUES (oa, h1, 'follow_up', 'approval', 'Expired draft', 'too late', 'act_message_send', now() - interval '1 hour');
+  INSERT INTO agent_work_items (org_id, branch_id, agent, kind, title, summary, proposed_action, status, decided_by, decided_at) VALUES (oa, h1, 'follow_up', 'approval', 'Done draft', 'approved', 'act_message_send', 'approved', u_hm, now());
+  INSERT INTO agent_work_items (org_id, branch_id, agent, kind, title, summary, proposed_action) VALUES (oa, h2, 'follow_up', 'approval', 'H2 draft', 'other branch', 'act_message_send');
+  -- notes to sign: n_1 on X1 (drafted 2 days ago) and n_2 on Y1 (1 day ago) are p1''s; n_4 on X2 is p2''s; Z2''s note is signed
+  INSERT INTO consultations (org_id, branch_id, booking_id, patient_name, status, ai_drafted_at, ai_draft, recording_duration_seconds) VALUES
+    (oa, h1, x1, 'Kiran One', 'draft', now() - interval '2 days', '{"plan": "p1 first"}', 360), (oa, h1, y1, 'Past Patient', 'draft', now() - interval '1 day', '{"plan": "p1 second"}', 120),
+    (oa, h1, x2, 'Kiran Two', 'draft', now() - interval '1 day', '{"plan": "p2 only"}', 60), (oa, h1, z2, 'Kiran Six', 'draft', now() - interval '1 day', '{"plan": "signed"}', 60);
+  UPDATE consultations SET status = 'completed', signed_at = now() WHERE booking_id = z2;
+
+  r := pg_temp.act_run('h_staff', 'SELECT coalesce(jsonb_agg(to_jsonb(n)), ''[]''::jsonb) FROM public.home_needs_you() n', 0);
+  PERFORM pg_temp.h_chk('needs you, front desk: urgent n1 FIRST, then n2 (discount); the clinical ones for a practitioner, h2''s, are not shown',
+    (r -> 0 ->> 'kind') = 'handoff' AND (r -> 0 ->> 'urgent') = 'true' AND (r -> 0 #>> '{ref,conversation_id}') = n1::text AND (r -> 0 #>> '{payload,agent}') = 'front_desk'
+    AND (r -> 0 #>> '{payload,patient_name}') = 'Kiran Five' AND EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e #>> '{ref,conversation_id}' = n2::text)
+    AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e #>> '{ref,conversation_id}' IN (n3::text, n4::text, n5::text, n6::text)), r::text);
+  PERFORM pg_temp.h_chk('needs you, front desk: the one open draft (not the expired, the approved, or h2''s), with its title and patient',
+    (SELECT count(*) FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'approval') = 1
+    AND (SELECT e #>> '{payload,title}' FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'approval') = 'Recall draft'
+    AND (SELECT e #>> '{payload,patient_name}' FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'approval') = 'Kiran Four', r::text);
+  PERFORM pg_temp.h_chk('needs you, front desk: not confirmed = one row per date: today 1 (X2), tomorrow 2 (T1, T2), +2 days 1 (T4); not the cleared, cancelled or h2 flags',
+    (SELECT count(*) FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'not_confirmed') = 3
+    AND (SELECT (e #>> '{payload,count}') FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'not_confirmed' AND e #>> '{payload,date}' = v_today::text) = '1'
+    AND (SELECT (e #>> '{payload,count}') FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'not_confirmed' AND e #>> '{payload,date}' = (v_today + 1)::text) = '2'
+    AND (SELECT (e #>> '{payload,count}') FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'not_confirmed' AND e #>> '{payload,date}' = (v_today + 2)::text) = '1', r::text);
+  PERFORM pg_temp.h_chk('needs you, front desk: no note_to_sign, no double_booking, no budget (those are other roles'' cards); 6 rows in all', NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'kind' IN ('note_to_sign', 'double_booking', 'budget', 'waiting_for_person'))
+    AND jsonb_array_length(r) = 6, r::text);
+  r := pg_temp.act_run('h_mgr', 'SELECT coalesce(jsonb_agg(to_jsonb(n)), ''[]''::jsonb) FROM public.home_needs_you() n', 0);
+  PERFORM pg_temp.h_chk('needs you, manager: only the hand-off assigned to them (n2) with who assigned it, the one draft, and exactly ONE double booking (X1 / X2 on Chair HA)',
+    (SELECT count(*) FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'handoff') = 1 AND (SELECT e #>> '{ref,conversation_id}' FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'handoff') = n2::text
+    AND (SELECT count(*) FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'approval') = 1
+    AND (SELECT count(*) FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'double_booking') = 1
+    AND (SELECT e #>> '{payload,chair}' FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'double_booking') = 'Chair HA'
+    AND (SELECT e #> '{ref,booking_ids}' FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'double_booking') @> to_jsonb(ARRAY[x1::text, x2::text])
+    AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'kind' IN ('not_confirmed', 'note_to_sign', 'budget')), r::text);
+  PERFORM pg_temp.h_chk('needs you, manager: back-to-back (Y1 / Y2), a cancelled overlap (Z1 / Z2) and a pair beyond today + 7 are NOT double bookings', (SELECT count(*) FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'double_booking') = 1
+    AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'double_booking' AND (e #> '{ref,booking_ids}') ?| ARRAY[y1::text, y2::text, z1::text, z2::text, q1::text, q2::text]), r::text);
+  r := pg_temp.act_run('h_p1', 'SELECT coalesce(jsonb_agg(to_jsonb(n)), ''[]''::jsonb) FROM public.home_needs_you() n', 0);
+  PERFORM pg_temp.h_chk('needs you, practitioner 1: the clinical hand-off routed to dh1 (n3) only; NOT n6 (about their patient but routed to dh2) and not n4',
+    (SELECT count(*) FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'handoff') = 1 AND (SELECT e #>> '{ref,conversation_id}' FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'handoff') = n3::text, r::text);
+  PERFORM pg_temp.h_chk('needs you, practitioner 1: 2 notes to sign, OLDEST first (X1 drafted 2 days ago, then Y1), after the hand-off; not practitioner 2''s, not the signed one',
+    (SELECT count(*) FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'note_to_sign') = 2
+    AND (r -> 1 ->> 'kind') = 'note_to_sign' AND (r -> 1 #>> '{ref,booking_id}') = x1::text AND (r -> 2 #>> '{ref,booking_id}') = y1::text AND (r -> 1 #>> '{payload,ai_draft,plan}') = 'p1 first'
+    AND (r -> 1 #>> '{payload,recording_seconds}') = '360' AND jsonb_array_length(r) = 3, r::text);
+  r := pg_temp.act_run('h_p2', 'SELECT coalesce(jsonb_agg(to_jsonb(n)), ''[]''::jsonb) FROM public.home_needs_you() n', 0);
+  PERFORM pg_temp.h_chk('needs you, practitioner 2: hand-offs n4 and n6, one note (X2); nothing of practitioner 1''s',
+    (SELECT count(*) FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'handoff') = 2 AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e #>> '{ref,conversation_id}' = n3::text)
+    AND (SELECT count(*) FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'note_to_sign') = 1 AND (SELECT e #>> '{ref,booking_id}' FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'note_to_sign') = x2::text, r::text);
+  r := pg_temp.act_run('practitioner', 'SELECT coalesce(jsonb_agg(to_jsonb(n)), ''[]''::jsonb) FROM public.home_needs_you() n', 0);
+  PERFORM pg_temp.h_chk('needs you, a practitioner with nothing: an empty list, not an error', jsonb_array_length(r) = 0, r::text);
+  r := pg_temp.act_run('admin', format('SELECT coalesce(jsonb_agg(to_jsonb(n)), ''[]''::jsonb) FROM public.home_needs_you(%L) n', h1), 0);
+  PERFORM pg_temp.h_chk('needs you, owner with h1 (AI on, no budget yet): no hand-offs, drafts, flags or notes; nothing to show yet', jsonb_array_length(r) = 0, r::text);
+  r := pg_temp.act_run('h_staff', format('SELECT coalesce(jsonb_agg(to_jsonb(n)), ''[]''::jsonb) FROM public.home_needs_you(%L) n', h2), 0);
+  PERFORM pg_temp.h_chk('needs you: staff of h1 asking for h2 gets 42501', pg_temp.act_code(r) = 'raised:42501', r::text);
+  r := pg_temp.act_run('admin_of_OTHER_org', 'SELECT coalesce(jsonb_agg(to_jsonb(n)), ''[]''::jsonb) FROM public.home_needs_you() n', 0);
+  PERFORM pg_temp.h_chk('needs you: the admin of another clinic sees nothing of this clinic', NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e::text LIKE '%' || h1::text || '%' OR e::text LIKE '%' || h2::text || '%' OR e::text LIKE '%' || oa::text || '%'), left(r::text, 300));
+  r := pg_temp.act_run('anon', 'SELECT coalesce(jsonb_agg(to_jsonb(n)), ''[]''::jsonb) FROM public.home_needs_you() n', 0);
+  PERFORM pg_temp.h_chk('needs you: anon denied', pg_temp.act_code(r) = 'raised:42501', r::text);
+
+  -- ================= home_agents_status + the paused cards, in three steps: no budget, 82 % used, used up; then the AI switch =================
+  r := pg_temp.act_run('admin', format('SELECT public.home_agents_status(%L)', h1), 0);
+  PERFORM pg_temp.h_chk('status, owner, AI on and no budget set: not paused; the owner gets the budget block (state none)', jsonb_typeof(r -> 'paused') = 'null' AND r #>> '{budget,state}' = 'none', r::text);
+  r := pg_temp.act_run('h_mgr', 'SELECT public.home_agents_status()', 0);
+  PERFORM pg_temp.h_chk('status, manager: not paused and NO budget block', jsonb_typeof(r -> 'paused') = 'null' AND NOT r ? 'budget', r::text);
+  INSERT INTO ai_budgets (org_id, month, amount_npr, set_by) VALUES (oa, (v_ms AT TIME ZONE 'Asia/Kathmandu')::date, 8000, u_admin);
+  INSERT INTO ai_spend (org_id, branch_id, agent, job, provider, model, cost_npr, created_at) VALUES (oa, h1, 'front_desk', 'text', 'p', 'm', 6000, v_ms + interval '1 minute'), (oa, h2, 'follow_up', 'text', 'p', 'm', 560, v_ms + interval '1 minute');
+  r := pg_temp.act_run('admin', format('SELECT coalesce(jsonb_agg(to_jsonb(n)), ''[]''::jsonb) FROM public.home_needs_you(%L) n', h1), 0);
+  PERFORM pg_temp.h_chk('needs you, owner at 82 %: one budget card, state warn, not urgent, with spent / amount / days left and the top spender first',
+    jsonb_array_length(r) = 1 AND r -> 0 ->> 'kind' = 'budget' AND (r -> 0 ->> 'urgent') = 'false' AND r -> 0 #>> '{payload,state}' = 'warn' AND (r -> 0 #>> '{payload,spent}')::numeric = 6560 AND (r -> 0 #>> '{payload,amount}')::numeric = 8000
+    AND (r -> 0 #>> '{payload,days_left}')::int >= 0 AND (r -> 0 #>> '{payload,top_spenders,0,agent}') = 'front_desk' AND (r -> 0 #>> '{payload,pct}')::numeric = 82, r::text);
+  r := pg_temp.act_run('h_mgr', 'SELECT public.home_agents_status()', 0);
+  PERFORM pg_temp.h_chk('status, manager at 82 %: still not paused, still no budget amounts', jsonb_typeof(r -> 'paused') = 'null' AND NOT r ? 'budget', r::text);
+  r := pg_temp.act_run('h_mgr', 'SELECT coalesce(jsonb_agg(to_jsonb(n)), ''[]''::jsonb) FROM public.home_needs_you() n', 0);
+  PERFORM pg_temp.h_chk('needs you, manager at 82 %: no budget card', NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'budget'), r::text);
+  INSERT INTO ai_spend (org_id, branch_id, agent, job, provider, model, cost_npr, created_at) VALUES (oa, h1, 'front_desk', 'text', 'p', 'm', 1500, v_ms + interval '2 minutes');
+  r := pg_temp.act_run('admin', format('SELECT public.home_agents_status(%L)', h1), 0);
+  PERFORM pg_temp.h_chk('status, owner, budget used up: BUDGET_USED_UP since the moment the running total crossed 8000, with the amounts (spent 8060 of 8000)',
+    r ->> 'paused' = 'BUDGET_USED_UP' AND (r ->> 'since')::timestamptz = v_ms + interval '2 minutes' AND (r #>> '{budget,spent}')::numeric = 8060 AND (r #>> '{budget,amount}')::numeric = 8000 AND r #>> '{budget,state}' = 'used_up', r::text);
+  r := pg_temp.act_run('h_mgr', 'SELECT public.home_agents_status()', 0);
+  PERFORM pg_temp.h_chk('status, manager, budget used up: the reason and the time, but NEVER the amounts', r ->> 'paused' = 'BUDGET_USED_UP' AND (r ->> 'since')::timestamptz = v_ms + interval '2 minutes' AND NOT r ? 'budget' AND r::text NOT LIKE '%8060%' AND r::text NOT LIKE '%8000%', r::text);
+  r := pg_temp.act_run('h_p1', 'SELECT public.home_agents_status()', 0);
+  PERFORM pg_temp.h_chk('status, practitioner: the reason, no amounts', r ->> 'paused' = 'BUDGET_USED_UP' AND NOT r ? 'budget' AND r::text NOT LIKE '%8060%', r::text);
+  r := pg_temp.act_run('h_staff', 'SELECT public.home_agents_status()', 0);
+  PERFORM pg_temp.h_chk('status, front desk: the reason, no amounts', r ->> 'paused' = 'BUDGET_USED_UP' AND NOT r ? 'budget', r::text);
+  r := pg_temp.act_run('admin_of_OTHER_org', 'SELECT public.home_agents_status()', 0);
+  PERFORM pg_temp.h_chk('status: another clinic''s admin is not paused by THIS clinic''s budget (its own AI switch is off in this test) and sees none of its amounts', r ->> 'paused' IS DISTINCT FROM 'BUDGET_USED_UP' AND r::text NOT LIKE '%8060%', r::text);
+  r := pg_temp.act_run('anon', 'SELECT public.home_agents_status()', 0);
+  PERFORM pg_temp.h_chk('status: anon denied', pg_temp.act_code(r) = 'raised:42501', r::text);
+  r := pg_temp.act_run('h_staff', format('SELECT public.home_agents_status(%L)', h2), 0);
+  PERFORM pg_temp.h_chk('status: staff of h1 asking for h2 gets 42501', pg_temp.act_code(r) = 'raised:42501', r::text);
+  -- while paused: the waiting-for-a-person card (5 needs_person conversations in h1), the owner''s urgent budget card
+  r := pg_temp.act_run('h_staff', 'SELECT coalesce(jsonb_agg(to_jsonb(n)), ''[]''::jsonb) FROM public.home_needs_you() n', 0);
+  PERFORM pg_temp.h_chk('needs you, front desk while paused: the waiting_for_person card counts the 5 conversations of THEIR branch (not h2''s)',
+    (SELECT (e #>> '{payload,count}') FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'waiting_for_person') = '5' AND (SELECT e #>> '{payload,paused}' FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'waiting_for_person') = 'BUDGET_USED_UP', r::text);
+  r := pg_temp.act_run('h_p1', 'SELECT coalesce(jsonb_agg(to_jsonb(n)), ''[]''::jsonb) FROM public.home_needs_you() n', 0);
+  PERFORM pg_temp.h_chk('needs you, practitioner while paused: no waiting_for_person card (their board has none)', NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'waiting_for_person'), r::text);
+  r := pg_temp.act_run('admin', format('SELECT coalesce(jsonb_agg(to_jsonb(n)), ''[]''::jsonb) FROM public.home_needs_you(%L) n', h1), 0);
+  PERFORM pg_temp.h_chk('needs you, owner when used up: an URGENT budget card first, and the waiting card with 5',
+    (r -> 0 ->> 'kind') = 'budget' AND (r -> 0 ->> 'urgent') = 'true' AND r -> 0 #>> '{payload,state}' = 'used_up' AND (SELECT (e #>> '{payload,count}') FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'waiting_for_person') = '5', r::text);
+  -- the clinic AI switch off: AI_OFF since the logged switch-off
+  DELETE FROM ai_spend WHERE org_id = oa; DELETE FROM ai_budgets WHERE org_id = oa;
+  UPDATE organizations SET ai_consultation_enabled = false WHERE id = oa;
+  INSERT INTO action_log (org_id, branch_id, action, actor_kind, actor_user_id, ok, result, target_table, created_at) VALUES (oa, NULL, 'ai.set_enabled', 'person', u_admin, true, '{"enabled": false}', 'organizations', now() - interval '1 hour');
+  r := pg_temp.act_run('h_mgr', 'SELECT public.home_agents_status()', 0);
+  PERFORM pg_temp.h_chk('status, manager, AI switched off: AI_OFF since the logged switch-off, no amounts', r ->> 'paused' = 'AI_OFF' AND (r ->> 'since')::timestamptz = now() - interval '1 hour' AND NOT r ? 'budget', r::text);
+  UPDATE organizations SET ai_consultation_enabled = true WHERE id = oa;   -- back on for the rest of this section; put back to its earlier value at the very end
+
+  -- ================= home_done_by_agents =================
+  -- rows (hours after 6 pm yesterday): D10 +0.5 agent | D1 +1 agent, undo (flag, future) | D11 +1.5 rule, undo restore (admin) | D2 +2 agent, undo EXPIRED | D12 +2.5 rule, undo restore (manager)
+  --   D3 +3 rule | D4 +4 agent on X1 (p1''s booking), undo flag future | D5 +5 agent on X2 (p2''s). Not shown: a person''s action, a failed one, another branch, and one at 5 pm yesterday.
+  INSERT INTO action_log (org_id, branch_id, action, actor_kind, actor_agent, ok, target_table, target_id, undo, created_at) VALUES
+    (oa, h1, 'd10', 'agent', 'front_desk', true, NULL, NULL, NULL, v_six + interval '30 minutes'),
+    (oa, h1, 'd1',  'agent', 'follow_up', true, NULL, NULL, jsonb_build_object('kind', 'flag', 'expires_at', now() + interval '1 day'), v_six + interval '1 hour'),
+    (oa, h1, 'd11', 'rule', NULL, true, NULL, NULL, jsonb_build_object('kind', 'restore', 'min_role', 'admin', 'expires_at', now() + interval '1 day'), v_six + interval '90 minutes'),
+    (oa, h1, 'd2',  'agent', 'follow_up', true, NULL, NULL, jsonb_build_object('kind', 'flag', 'expires_at', now() - interval '1 hour'), v_six + interval '2 hours'),
+    (oa, h1, 'd12', 'rule', NULL, true, NULL, NULL, jsonb_build_object('kind', 'restore', 'min_role', 'manager', 'expires_at', now() + interval '1 day'), v_six + interval '150 minutes'),
+    (oa, h1, 'd3',  'rule', NULL, true, NULL, NULL, NULL, v_six + interval '3 hours'),
+    (oa, h1, 'd4',  'agent', 'front_desk', true, 'bookings', x1, jsonb_build_object('kind', 'flag', 'expires_at', now() + interval '1 day'), v_six + interval '4 hours'),
+    (oa, h1, 'd5',  'agent', 'front_desk', true, 'bookings', x2, NULL, v_six + interval '5 hours'),
+    (oa, h1, 'd7',  'agent', 'front_desk', false, NULL, NULL, NULL, v_six + interval '1 hour'),
+    (oa, h1, 'd9',  'agent', 'front_desk', true, NULL, NULL, NULL, v_six - interval '1 hour');
+  INSERT INTO action_log (org_id, branch_id, action, actor_kind, actor_agent, ok, created_at) VALUES (oa, h2, 'd8', 'agent', 'front_desk', true, v_six + interval '1 hour');
+  INSERT INTO action_log (org_id, branch_id, action, actor_kind, actor_user_id, ok, created_at) VALUES (oa, h1, 'd6', 'person', u_hm, true, v_six + interval '1 hour');
+  r := pg_temp.act_run('h_staff', 'SELECT public.home_done_by_agents()', 0);
+  PERFORM pg_temp.h_chk('done by agents, front desk, never looked: since = 6:00 pm yesterday; the 8 agent / rule rows of their branch, NEWEST first; no person''s action, no failed one, no other branch, none from 5 pm yesterday',
+    (r ->> 'since')::timestamptz = v_six AND jsonb_array_length(r -> 'rows') = 8 AND (SELECT string_agg(e ->> 'action', ',') FROM jsonb_array_elements(r -> 'rows') e) = 'd5,d4,d3,d12,d2,d11,d1,d10', r::text);
+  PERFORM pg_temp.h_chk('done by agents, front desk: undo_available only on d1 and d4 (not expired, a role that may undo it); never on the expired one, the settings "restore" ones or rows with no undo',
+    (SELECT string_agg(e ->> 'action', ',' ORDER BY e ->> 'action') FROM jsonb_array_elements(r -> 'rows') e WHERE (e ->> 'undo_available') = 'true') = 'd1,d4', r::text);
+  r := pg_temp.act_run('h_mgr', 'SELECT public.home_done_by_agents()', 0);
+  PERFORM pg_temp.h_chk('done by agents, manager: undo on d1, d4 and the manager-level restore d12, not d11 (admin only)',
+    (SELECT string_agg(e ->> 'action', ',' ORDER BY e ->> 'action') FROM jsonb_array_elements(r -> 'rows') e WHERE (e ->> 'undo_available') = 'true') = 'd1,d12,d4', r::text);
+  r := pg_temp.act_run('admin', format('SELECT public.home_done_by_agents(%L)', h1), 0);
+  PERFORM pg_temp.h_chk('done by agents, owner: undo on d1, d4, d11 and d12',
+    (SELECT string_agg(e ->> 'action', ',' ORDER BY e ->> 'action') FROM jsonb_array_elements(r -> 'rows') e WHERE (e ->> 'undo_available') = 'true') = 'd1,d11,d12,d4', r::text);
+  r := pg_temp.act_run('admin_viewer', format('SELECT public.home_done_by_agents(%L)', h1), 0);
+  PERFORM pg_temp.h_chk('done by agents, read-only owner: the rows, but undo on none', jsonb_array_length(r -> 'rows') = 8 AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r -> 'rows') e WHERE (e ->> 'undo_available') = 'true'), r::text);
+  r := pg_temp.act_run('h_p1', 'SELECT public.home_done_by_agents()', 0);
+  PERFORM pg_temp.h_chk('done by agents, practitioner 1: only the row about THEIR booking (d4), and no undo for a practitioner', jsonb_array_length(r -> 'rows') = 1 AND r -> 'rows' -> 0 ->> 'action' = 'd4' AND (r -> 'rows' -> 0 ->> 'undo_available') = 'false', r::text);
+  r := pg_temp.act_run('h_p2', 'SELECT public.home_done_by_agents()', 0);
+  PERFORM pg_temp.h_chk('done by agents, practitioner 2: only d5', jsonb_array_length(r -> 'rows') = 1 AND r -> 'rows' -> 0 ->> 'action' = 'd5', r::text);
+  r := pg_temp.act_run('admin_of_OTHER_org', 'SELECT public.home_done_by_agents()', 0);
+  PERFORM pg_temp.h_chk('done by agents: another clinic''s admin sees none of these rows', NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r -> 'rows') e WHERE e ->> 'action' ~ '^d[0-9]+$'), left(r::text, 200));
+  r := pg_temp.act_run('h_staff', format('SELECT public.home_done_by_agents(%L)', h2), 0);
+  PERFORM pg_temp.h_chk('done by agents: staff of h1 asking for h2 gets 42501', pg_temp.act_code(r) = 'raised:42501', r::text);
+  r := pg_temp.act_run('anon', 'SELECT public.home_done_by_agents()', 0);
+  PERFORM pg_temp.h_chk('done by agents: anon denied', pg_temp.act_code(r) = 'raised:42501', r::text);
+  -- the window: the later of the last view and 6 pm yesterday. p_since stands in for the previous view home_mark_seen returned
+  r := pg_temp.act_run('h_staff', format('SELECT public.home_done_by_agents(NULL, %L)', v_six + interval '210 minutes'), 0);
+  PERFORM pg_temp.h_chk('done by agents, since a previous view at +3.5 h: only d4 and d5', (r ->> 'since')::timestamptz = v_six + interval '210 minutes' AND (SELECT string_agg(e ->> 'action', ',') FROM jsonb_array_elements(r -> 'rows') e) = 'd5,d4', r::text);
+  r := pg_temp.act_run('h_staff', format('SELECT public.home_done_by_agents(NULL, %L)', v_six - interval '10 hours'), 0);
+  PERFORM pg_temp.h_chk('done by agents, a previous view LONGER ago than 6 pm yesterday: still starts at 6 pm yesterday', (r ->> 'since')::timestamptz = v_six AND jsonb_array_length(r -> 'rows') = 8, r::text);
+  -- home_mark_seen
+  r := pg_temp.act_run('h_staff', 'SELECT to_jsonb(public.home_mark_seen())', 0);
+  PERFORM pg_temp.h_chk('mark seen, the first time: returns NULL (there was no previous view)', r IS NULL, COALESCE(r::text, 'NULL'));
+  r := pg_temp.act_run('h_staff', 'SELECT public.home_done_by_agents()', 0);
+  PERFORM pg_temp.h_chk('done by agents after opening Home: since = the stored view (now), so the list is empty', jsonb_array_length(r -> 'rows') = 0 AND (r ->> 'since')::timestamptz >= now() - interval '1 minute', r::text);
+  r := pg_temp.act_run('h_mgr', 'SELECT public.home_done_by_agents()', 0);
+  PERFORM pg_temp.h_chk('done by agents: another person''s view does not move the manager''s window (still 6 pm yesterday)', (r ->> 'since')::timestamptz = v_six AND jsonb_array_length(r -> 'rows') = 8, r::text);
+  r := pg_temp.act_run('h_staff', 'SELECT to_jsonb(public.home_mark_seen())', 0);
+  PERFORM pg_temp.h_chk('mark seen, the second time: returns the previous view (not NULL)', r IS NOT NULL AND jsonb_typeof(r) = 'string', COALESCE(r::text, 'NULL'));
+  r := pg_temp.act_run('h_staff', 'SELECT jsonb_build_object(''n'', count(*)) FROM public.home_seen', 0);
+  PERFORM pg_temp.h_chk('home_seen: a person reads exactly their own row', (r ->> 'n') = '1', r::text);
+  r := pg_temp.act_run('h_mgr', 'SELECT jsonb_build_object(''n'', count(*)) FROM public.home_seen', 0);
+  PERFORM pg_temp.h_chk('home_seen: the manager has no row and sees nobody else''s', (r ->> 'n') = '0', r::text);
+  r := pg_temp.act_run('admin', 'SELECT jsonb_build_object(''n'', count(*)) FROM public.home_seen', 0);
+  PERFORM pg_temp.h_chk('home_seen: even an admin sees only their own row (0)', (r ->> 'n') = '0', r::text);
+  PERFORM pg_temp.h_chk('home_seen: no direct write for a signed-in user (INSERT / UPDATE / DELETE denied)',
+    pg_temp.fn_try('h_staff', format('INSERT INTO public.home_seen (user_id, org_id) VALUES (%L, %L)', u_hs, oa)) = 'denied'
+    AND pg_temp.fn_try('h_staff', 'UPDATE public.home_seen SET seen_at = now()') = 'denied' AND pg_temp.fn_try('h_staff', 'DELETE FROM public.home_seen') = 'denied', NULL);
+  PERFORM pg_temp.h_chk('home_seen: anon cannot read it', pg_temp.fn_try('anon', 'SELECT * FROM public.home_seen') = 'denied', NULL);
+  r := pg_temp.act_run('anon', 'SELECT to_jsonb(public.home_mark_seen())', 0);
+  PERFORM pg_temp.h_chk('mark seen: anon denied', pg_temp.act_code(r) = 'raised:42501', r::text);
+  r := pg_temp.act_run('customer_no_staff_row', 'SELECT to_jsonb(public.home_mark_seen())', 0);
+  PERFORM pg_temp.h_chk('mark seen: a login with no staff row is refused (42501)', pg_temp.act_code(r) = 'raised:42501', r::text);
+  UPDATE organizations SET ai_consultation_enabled = COALESCE(v_ai_was, false) WHERE id = oa;
+  PERFORM pg_temp.h_chk('the Home functions wrote nothing to action_log (UI state and reads are not actions)', NOT EXISTS (SELECT 1 FROM public.action_log WHERE action LIKE 'home%'), NULL);
+  PERFORM pg_temp.h_chk('no Home function is executable by anon or PUBLIC',
+    NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND (p.proname LIKE 'home\_%' OR p.proname LIKE '\_home\_%')
+                  AND (has_function_privilege('anon', p.oid, 'EXECUTE') OR EXISTS (SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE'))), NULL);
+END $hm$;
+
 -- ───────────────────────────── 4. REPORT ─────────────────────────────
 SELECT status || '|' || kind || '|' || caller || '|' || subject || '|' || detail
 FROM t_res WHERE kind <> 'OWN' AND NOT (kind = 'COVERAGE') AND NOT (status = 'PASS' AND :'verbose' = 'off') ORDER BY status, kind, caller, subject;
