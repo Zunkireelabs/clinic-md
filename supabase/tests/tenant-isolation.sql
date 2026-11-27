@@ -4348,6 +4348,22 @@ BEGIN
   PERFORM pg_temp.h_chk('mark seen: anon denied', pg_temp.act_code(r) = 'raised:42501', r::text);
   r := pg_temp.act_run('customer_no_staff_row', 'SELECT to_jsonb(public.home_mark_seen())', 0);
   PERFORM pg_temp.h_chk('mark seen: a login with no staff row is refused (42501)', pg_temp.act_code(r) = 'raised:42501', r::text);
+  -- the DEFINER helpers answer only for the caller's own scope and role, whatever they are asked
+  r := pg_temp.act_run('h_staff', format('SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public._home_share_by_branch(ARRAY[%L, %L]::uuid[], now() - interval ''7 days'', now()) t', h1, h2), 0);
+  PERFORM pg_temp.h_chk('helper _home_share_by_branch: staff of h1 asking for h1 AND h2 gets only h1 (4 active, 2 needed); a forged branch list never reaches h2',
+    jsonb_array_length(r) = 1 AND (r -> 0 ->> 'branch_id') = h1::text AND (r -> 0 ->> 'active') = '4' AND (r -> 0 ->> 'needed') = '2', r::text);
+  r := pg_temp.act_run('admin_of_OTHER_org', format('SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public._home_share_by_branch(ARRAY[%L, %L]::uuid[], now() - interval ''7 days'', now()) t', h1, h2), 0);
+  PERFORM pg_temp.h_chk('helper _home_share_by_branch: another clinic''s admin naming this clinic''s branches gets nothing', jsonb_array_length(r) = 0, r::text);
+  r := pg_temp.act_run('anon', format('SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public._home_share_by_branch(ARRAY[%L]::uuid[], now() - interval ''7 days'', now()) t', h1), 0);
+  PERFORM pg_temp.h_chk('helper _home_share_by_branch: anon denied', pg_temp.act_code(r) = 'raised:42501', r::text);
+  r := pg_temp.act_run('customer_no_staff_row', format('SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public._home_share_by_branch(ARRAY[%L]::uuid[], now() - interval ''7 days'', now()) t', h1), 0);
+  PERFORM pg_temp.h_chk('helper _home_share_by_branch: a login with no staff row is refused (42501)', pg_temp.act_code(r) = 'raised:42501', r::text);
+  r := pg_temp.act_run('h_mgr', format('SELECT to_jsonb(public._home_budget(%L))', oa), 0);
+  PERFORM pg_temp.h_chk('helper _home_budget: a manager gets NULL (the amounts are the owner''s)', r IS NULL, COALESCE(r::text, 'NULL'));
+  r := pg_temp.act_run('admin_of_OTHER_org', format('SELECT to_jsonb(public._home_budget(%L))', oa), 0);
+  PERFORM pg_temp.h_chk('helper _home_budget: another clinic''s admin asking for THIS clinic gets NULL', r IS NULL, COALESCE(r::text, 'NULL'));
+  r := pg_temp.act_run('admin_of_OTHER_org', format('SELECT public._home_pause(%L)', oa), 0);
+  PERFORM pg_temp.h_chk('helper _home_pause: another clinic''s admin asking for THIS clinic gets paused NULL', jsonb_typeof(r -> 'paused') = 'null', r::text);
   UPDATE organizations SET ai_consultation_enabled = COALESCE(v_ai_was, false) WHERE id = oa;
   PERFORM pg_temp.h_chk('the Home functions wrote nothing to action_log (UI state and reads are not actions)', NOT EXISTS (SELECT 1 FROM public.action_log WHERE action LIKE 'home%'), NULL);
   PERFORM pg_temp.h_chk('no Home function is executable by anon or PUBLIC',
