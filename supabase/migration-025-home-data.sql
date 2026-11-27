@@ -3,9 +3,11 @@
 --
 -- One function per Home section, so one failing section does not take the others down:
 --   home_counts, home_number, home_needs_you, home_today, home_done_by_agents, home_agents_status  (reads)    home_mark_seen  (the one write)
--- Reads are SECURITY INVOKER: RLS is the net AND every query scopes org and branch itself. Two DEFINER helpers exist only because the data is not
--- readable by RLS (ai_budget_status and the AI switch): _home_budget (owner only, role checked inside) and _home_pause (any staff role, no amounts).
--- home_agents_status is DEFINER for the same reason and checks the caller first. Times are Asia/Kathmandu (016 convention).
+-- Reads are SECURITY INVOKER: RLS is the net AND every query scopes org and branch itself. Three DEFINER helpers exist, each checking the caller first and returning
+-- aggregates only: _home_budget (owner only: ai_budget_status is service-only, and the spend policy made the top-spender query slow), _home_pause (any staff role, no amounts:
+-- the AI switch and the budget state) and _home_share_by_branch (conversation counts: the messages / action_log policies, evaluated row by row, made "handled by agents" take
+-- 1-2 s at 60k messages; it intersects the requested branches with the caller's own). home_agents_status is DEFINER for the same reason as the helpers it calls.
+-- Times are Asia/Kathmandu (016 convention).
 -- p_branch: NULL = every branch the caller may see; a branch outside the caller's scope raises 42501. Nothing here is executable by anon.
 -- Hidden on purpose (brief 2.2/2.3), so nothing here returns them: Collections batch, Scribe style suggestion, autonomy suggestion/request, morning briefing,
 -- pre-visit summaries, walk-ins, staff due time / running late, "AI service not responding", "cash/QR reconciled", the Setup checklist.
@@ -23,6 +25,10 @@ REVOKE ALL ON public.home_seen FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON public.home_seen TO authenticated;
 CREATE POLICY home_seen_own ON public.home_seen FOR SELECT TO authenticated
   USING (user_id = auth.uid() AND org_id = public.get_user_org_id());
+
+-- two small partial indexes for the reads below (EXPLAIN against 40k bookings / 100k log rows / 60k messages): the messages of the last 7 days, and the AI switch lookups in action_log
+CREATE INDEX idx_messages_org_created_msg ON public.messages (org_id, created_at) WHERE kind = 'message';
+CREATE INDEX idx_action_log_ai_switch ON public.action_log (org_id, created_at DESC) WHERE action = 'ai.set_enabled';
 
 -- 2. helpers (INVOKER ones are granted to authenticated because the INVOKER readers call them as the caller; none of them returns anything the caller could not read)
 CREATE FUNCTION public._home_today() RETURNS date LANGUAGE sql STABLE SET search_path = public
@@ -50,24 +56,43 @@ END $$;
 
 -- "handled by agents": of the conversations with a message in [p_from, p_to), the share that never needed a person, 0-100, NULL when none were active.
 -- Needed a person = a conversation.handoff, .take_over or .assign in action_log for it up to p_to. Conversations with no branch are not counted.
-CREATE FUNCTION public._home_agent_share(p_scope uuid[], p_from timestamptz, p_to timestamptz) RETURNS numeric LANGUAGE sql STABLE SET search_path = public AS $$
-  WITH active AS (
-    SELECT c.id FROM public.conversations c
-     WHERE c.org_id = public.get_user_org_id() AND c.branch_id = ANY (p_scope)
-       AND EXISTS (SELECT 1 FROM public.messages m WHERE m.conversation_id = c.id AND m.kind = 'message' AND m.created_at >= p_from AND m.created_at < p_to)
-  ), needed AS (
-    SELECT a.id FROM active a
-     WHERE EXISTS (SELECT 1 FROM public.action_log l WHERE l.target_table = 'conversations' AND l.target_id = a.id AND l.ok
-                      AND l.action IN ('conversation.handoff', 'conversation.take_over', 'conversation.assign') AND l.created_at < p_to)
+-- _home_share_by_branch returns COUNTS only. It is SECURITY DEFINER because evaluating the messages / action_log policies row by row made this the slowest read on
+-- Home (about 1-2 s at 60k messages, 100x slower than the aggregate itself); it re-checks the caller first: _home_scope(NULL) raises 42501 for anyone who is not signed-in
+-- staff, and the branches asked for are INTERSECTED with the caller's own, so a forged p_scope can never reach another branch or clinic.
+CREATE FUNCTION public._home_share_by_branch(p_scope uuid[], p_from timestamptz, p_to timestamptz)
+  RETURNS TABLE (branch_id uuid, active bigint, needed bigint) LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
+DECLARE v_org uuid := public.get_user_org_id(); v_allowed uuid[] := public._home_scope(NULL);
+BEGIN
+  RETURN QUERY
+  WITH act AS (
+    SELECT DISTINCT m.conversation_id AS cid FROM public.messages m
+     WHERE m.org_id = v_org AND m.kind = 'message' AND m.created_at >= p_from AND m.created_at < p_to
   )
-  SELECT CASE WHEN (SELECT count(*) FROM active) = 0 THEN NULL
-              ELSE round(((SELECT count(*) FROM active) - (SELECT count(*) FROM needed)) * 100.0 / (SELECT count(*) FROM active)) END $$;
+  SELECT c.branch_id, count(*)::bigint,
+         count(*) FILTER (WHERE EXISTS (SELECT 1 FROM public.action_log l
+                                         WHERE l.target_table = 'conversations' AND l.target_id = c.id AND l.ok
+                                           AND l.action IN ('conversation.handoff', 'conversation.take_over', 'conversation.assign') AND l.created_at < p_to))::bigint
+    FROM act JOIN public.conversations c ON c.id = act.cid
+   WHERE c.org_id = v_org AND c.branch_id = ANY (p_scope) AND c.branch_id = ANY (v_allowed)
+   GROUP BY c.branch_id;
+END $$;
+
+CREATE FUNCTION public._home_agent_share(p_scope uuid[], p_from timestamptz, p_to timestamptz) RETURNS numeric LANGUAGE sql STABLE SET search_path = public AS $$
+  SELECT CASE WHEN COALESCE(sum(t.active), 0) = 0 THEN NULL ELSE round((sum(t.active) - sum(t.needed)) * 100.0 / sum(t.active)) END
+    FROM public._home_share_by_branch(p_scope, p_from, p_to) t $$;
 
 -- the money the owner sees about AI: ai_budget_status() is service-only, so this checks the caller (admin / admin_viewer of that org) and passes it on; NULL for anyone else
 CREATE FUNCTION public._home_budget(p_org uuid) RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
+DECLARE s jsonb;
 BEGIN
   IF auth.uid() IS NULL OR p_org IS DISTINCT FROM public.get_user_org_id() OR public.get_user_role()::text NOT IN ('admin', 'admin_viewer') THEN RETURN NULL; END IF;
-  RETURN public.ai_budget_status(p_org);
+  s := public.ai_budget_status(p_org);
+  -- who spent the most this month (the budget card's "most of the rise is ..."): read here, past the per-row spend policy, which made it the slowest part of Needs you
+  RETURN s || jsonb_build_object('top_spenders', COALESCE((
+    SELECT jsonb_agg(jsonb_build_object('agent', t.agent, 'branch_id', t.branch_id, 'cost_npr', t.cost) ORDER BY t.cost DESC)
+      FROM (SELECT sp.agent, sp.branch_id, sum(sp.cost_npr) AS cost FROM public.ai_spend sp
+             WHERE sp.org_id = p_org AND sp.created_at >= (((s ->> 'month')::date)::timestamp AT TIME ZONE 'Asia/Kathmandu')
+             GROUP BY sp.agent, sp.branch_id ORDER BY sum(sp.cost_npr) DESC LIMIT 3) t), '[]'::jsonb));
 END $$;
 
 -- why agents are paused for the whole clinic, and since when; no amounts, so every staff role may read it. paused: NULL | AI_OFF | BUDGET_USED_UP.
@@ -115,7 +140,7 @@ CREATE FUNCTION public._home_my_rows(p_scope uuid[], p_date date, p_limit int, p
 -- 3. the count line ---------------------------------------------------------------------------------------------------------------
 -- patients_today = distinct customers among today's bookings that are not Cancelled; bookings_today = those bookings. owner: branches. practitioner (own only): my_* and notes_to_sign.
 CREATE FUNCTION public.home_counts(p_branch uuid DEFAULT NULL) RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path = public AS $$
-DECLARE v_scope uuid[] := public._home_scope(p_branch); v_role text := public.get_user_role()::text; v_today date := public._home_today(); r jsonb;
+DECLARE v_scope uuid[] := public._home_scope(p_branch); v_role text := public.get_user_role()::text; v_today date := public._home_today(); v_dentist uuid := public.get_user_dentist_id(); r jsonb;
 BEGIN
   r := jsonb_build_object(
     'patients_today', (SELECT count(DISTINCT b.customer_id) FROM public.bookings b
@@ -127,8 +152,9 @@ BEGIN
     r := r || jsonb_build_object(
       'my_patients_today', (SELECT count(DISTINCT b.customer_id) FROM public.bookings b WHERE b.branch_id = ANY (v_scope) AND b.date = v_today AND b.status <> 'Cancelled' AND public.is_my_booking(b.id)),
       'my_seen_today', (SELECT count(*) FROM public.bookings b WHERE b.branch_id = ANY (v_scope) AND b.date = v_today AND b.status = 'Completed' AND public.is_my_booking(b.id)),
-      'notes_to_sign', (SELECT count(*) FROM public.consultations c WHERE c.org_id = public.get_user_org_id() AND c.ai_drafted_at IS NOT NULL AND c.signed_at IS NULL
-                           AND (c.branch_id IS NULL OR c.branch_id = ANY (v_scope)) AND public.is_my_booking(c.booking_id)));
+      'notes_to_sign', (SELECT count(*) FROM public.consultations c JOIN public.bookings b ON b.id = c.booking_id
+                         WHERE c.org_id = public.get_user_org_id() AND c.ai_drafted_at IS NOT NULL AND c.signed_at IS NULL AND (c.branch_id IS NULL OR c.branch_id = ANY (v_scope))
+                           AND v_dentist IS NOT NULL AND (b.dentist_id = v_dentist OR EXISTS (SELECT 1 FROM public.booking_dentists bd WHERE bd.booking_id = b.id AND bd.dentist_id = v_dentist))));
   END IF;
   RETURN r;
 END $$;
@@ -138,7 +164,7 @@ END $$;
 -- same_day_notes (practitioner): own consultations whose visit date is in the 7 full days up to yesterday, against the 7 days before: the share signed on the visit's Kathmandu date.
 -- value / previous are 0-100 whole numbers, or NULL when there was nothing to measure (the screen hides the number; never 0% for "no data").
 CREATE FUNCTION public.home_number(p_branch uuid DEFAULT NULL) RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path = public AS $$
-DECLARE v_scope uuid[] := public._home_scope(p_branch); v_role text := public.get_user_role()::text; v_today date := public._home_today(); r jsonb; v_cur numeric; v_prev numeric; v_by jsonb;
+DECLARE v_scope uuid[] := public._home_scope(p_branch); v_role text := public.get_user_role()::text; v_today date := public._home_today(); v_dentist uuid := public.get_user_dentist_id(); r jsonb; v_cur numeric; v_prev numeric; v_by jsonb;
 BEGIN
   IF v_role = 'practitioner' THEN
     SELECT CASE WHEN count(*) FILTER (WHERE b.date BETWEEN v_today - 7 AND v_today - 1) = 0 THEN NULL
@@ -149,15 +175,16 @@ BEGIN
                                  / count(*) FILTER (WHERE b.date BETWEEN v_today - 14 AND v_today - 8)) END
       INTO v_cur, v_prev
       FROM public.consultations c JOIN public.bookings b ON b.id = c.booking_id
-     WHERE c.org_id = public.get_user_org_id() AND b.branch_id = ANY (v_scope) AND b.date BETWEEN v_today - 14 AND v_today - 1 AND public.is_my_booking(c.booking_id);
+     WHERE c.org_id = public.get_user_org_id() AND b.branch_id = ANY (v_scope) AND b.date BETWEEN v_today - 14 AND v_today - 1
+       AND v_dentist IS NOT NULL AND (b.dentist_id = v_dentist OR EXISTS (SELECT 1 FROM public.booking_dentists bd WHERE bd.booking_id = b.id AND bd.dentist_id = v_dentist));
     RETURN jsonb_build_object('kind', 'same_day_notes', 'value', v_cur, 'previous', v_prev);
   END IF;
   v_cur := public._home_agent_share(v_scope, now() - interval '7 days', now());
   v_prev := public._home_agent_share(v_scope, now() - interval '14 days', now() - interval '7 days');
   r := jsonb_build_object('kind', 'agent_share', 'value', v_cur, 'previous', v_prev);
   IF v_role IN ('admin', 'admin_viewer') AND p_branch IS NULL THEN
-    SELECT COALESCE(jsonb_agg(jsonb_build_object('branch_id', b.id, 'value', public._home_agent_share(ARRAY[b.id], now() - interval '7 days', now())) ORDER BY b.name), '[]'::jsonb)
-      INTO v_by FROM public.branches b WHERE b.id = ANY (v_scope);
+    SELECT COALESCE(jsonb_agg(jsonb_build_object('branch_id', b.id, 'value', CASE WHEN COALESCE(t.active, 0) > 0 THEN round((t.active - t.needed) * 100.0 / t.active) END) ORDER BY b.name), '[]'::jsonb)
+      INTO v_by FROM public.branches b LEFT JOIN public._home_share_by_branch(v_scope, now() - interval '7 days', now()) t ON t.branch_id = b.id WHERE b.id = ANY (v_scope);
     r := r || jsonb_build_object('by_branch', v_by);
   END IF;
   RETURN r;
@@ -229,17 +256,12 @@ BEGIN
                               'drafted_at', c.ai_drafted_at, 'ai_draft', c.ai_draft, 'note_template', c.note_template)
       FROM public.consultations c JOIN public.bookings b ON b.id = c.booking_id LEFT JOIN public.treatments t ON t.id = b.treatment_id
      WHERE v_role = 'practitioner' AND c.org_id = v_org AND c.ai_drafted_at IS NOT NULL AND c.signed_at IS NULL AND (c.branch_id IS NULL OR c.branch_id = ANY (v_scope))
-       AND public.is_my_booking(c.booking_id)
+       AND v_dentist IS NOT NULL AND (b.dentist_id = v_dentist OR EXISTS (SELECT 1 FROM public.booking_dentists bd WHERE bd.booking_id = b.id AND bd.dentist_id = v_dentist))
     UNION ALL
     -- the owner's budget card (warn or used up); the amounts come through the DEFINER helper, which only answers an owner (v_bud is NULL for everyone else)
     SELECT 'budget', (v_bud ->> 'state') = 'used_up', COALESCE((v_pause ->> 'since')::timestamptz, now()), 0,
            jsonb_build_object('month', v_bud ->> 'month'),
-           v_bud || jsonb_build_object(
-             'days_left', ((((v_bud ->> 'month')::date + interval '1 month')::date) - v_today),
-             'top_spenders', COALESCE((SELECT jsonb_agg(jsonb_build_object('agent', s.agent, 'branch_id', s.branch_id, 'cost_npr', s.cost) ORDER BY s.cost DESC)
-                                         FROM (SELECT sp.agent, sp.branch_id, sum(sp.cost_npr) AS cost FROM public.ai_spend sp
-                                                WHERE sp.org_id = v_org AND sp.created_at >= (((v_bud ->> 'month')::date)::timestamp AT TIME ZONE 'Asia/Kathmandu')
-                                                GROUP BY sp.agent, sp.branch_id ORDER BY sum(sp.cost_npr) DESC LIMIT 3) s), '[]'::jsonb))
+           v_bud || jsonb_build_object('days_left', ((((v_bud ->> 'month')::date + interval '1 month')::date) - v_today))
      WHERE v_role IN ('admin', 'admin_viewer') AND v_bud IS NOT NULL AND v_bud ->> 'state' IN ('warn', 'used_up')
     UNION ALL
     -- only while agents are paused: how many conversations wait for a person (everyone who sees Needs you except the practitioner)
@@ -258,7 +280,7 @@ CREATE FUNCTION public.home_today(p_branch uuid DEFAULT NULL) RETURNS jsonb LANG
 DECLARE
   v_scope uuid[] := public._home_scope(p_branch); v_role text := public.get_user_role()::text; v_org uuid := public.get_user_org_id(); v_today date := public._home_today();
   v_dentist uuid := public.get_user_dentist_id(); v_mine boolean := (v_role = 'practitioner'); v_money boolean := public.can_read_money();
-  r jsonb; v_booked numeric; v_cap numeric; v_unknown boolean; v_collected numeric; v_expected numeric;
+  r jsonb; v_booked numeric; v_cap numeric; v_unknown boolean; v_collected numeric; v_expected numeric; v_t0 timestamptz := (public._home_today()::timestamp AT TIME ZONE 'Asia/Kathmandu');
 BEGIN
   r := jsonb_build_object(
     'seen_today',     (SELECT count(*) FROM public.bookings b WHERE b.branch_id = ANY (v_scope) AND b.date = v_today AND b.status = 'Completed' AND (NOT v_mine OR public.is_my_booking(b.id))),
@@ -290,7 +312,7 @@ BEGIN
       INTO v_cap, v_unknown FROM public.branches br WHERE br.id = ANY (v_scope);
     IF v_money THEN
       SELECT COALESCE(sum(p.amount), 0) INTO v_collected FROM public.payments p JOIN public.bookings b ON b.id = p.booking_id
-       WHERE b.branch_id = ANY (v_scope) AND (p.created_at AT TIME ZONE 'Asia/Kathmandu')::date = v_today;
+       WHERE b.branch_id = ANY (v_scope) AND p.created_at >= v_t0 AND p.created_at < v_t0 + interval '1 day';
       SELECT COALESCE(sum(b.final_amount), 0) INTO v_expected FROM public.bookings b WHERE b.branch_id = ANY (v_scope) AND b.date = v_today AND b.status <> 'Cancelled';
     END IF;
     RETURN r || jsonb_build_object('view', 'manager',
@@ -327,11 +349,11 @@ BEGIN
     SELECT jsonb_agg(jsonb_build_object('branch_id', br.id, 'name', br.name,
         'bookings', (SELECT count(*) FROM public.bookings b WHERE b.branch_id = br.id AND b.date = v_today AND b.status <> 'Cancelled'),
         'confirmed', (SELECT count(*) FROM public.bookings b WHERE b.branch_id = br.id AND b.date = v_today AND b.status IN ('Confirmed', 'In-Progress', 'Completed')),
-        'agent_share', public._home_agent_share(ARRAY[br.id], now() - interval '7 days', now()))
+        'agent_share', CASE WHEN COALESCE(t.active, 0) > 0 THEN round((t.active - t.needed) * 100.0 / t.active) END)
         || CASE WHEN v_money THEN jsonb_build_object('collected', (SELECT COALESCE(sum(p.amount), 0) FROM public.payments p JOIN public.bookings b ON b.id = p.booking_id
-                                                                  WHERE b.branch_id = br.id AND (p.created_at AT TIME ZONE 'Asia/Kathmandu')::date = v_today)) ELSE '{}'::jsonb END
+                                                                  WHERE b.branch_id = br.id AND p.created_at >= v_t0 AND p.created_at < v_t0 + interval '1 day')) ELSE '{}'::jsonb END
         ORDER BY br.name)
-      FROM public.branches br WHERE br.id = ANY (v_scope)), '[]'::jsonb));
+      FROM public.branches br LEFT JOIN public._home_share_by_branch(v_scope, now() - interval '7 days', now()) t ON t.branch_id = br.id WHERE br.id = ANY (v_scope)), '[]'::jsonb));
   IF v_dentist IS NOT NULL THEN
     r := r || jsonb_build_object('my_patients', jsonb_build_object(
       'total', (SELECT count(*) FROM public.bookings b WHERE b.branch_id = ANY (v_scope) AND b.date = v_today AND b.status <> 'Cancelled' AND public.is_my_booking(b.id)),
@@ -372,7 +394,7 @@ CREATE FUNCTION public.home_agents_status(p_branch uuid DEFAULT NULL) RETURNS js
 DECLARE v_scope uuid[] := public._home_scope(p_branch); v_org uuid := public.get_user_org_id(); v_pause jsonb := public._home_pause(public.get_user_org_id()); v_bud jsonb := public._home_budget(public.get_user_org_id());
 BEGIN
   RETURN jsonb_build_object('paused', v_pause -> 'paused', 'since', v_pause -> 'since')
-         || CASE WHEN v_bud IS NOT NULL THEN jsonb_build_object('budget', v_bud) ELSE '{}'::jsonb END;
+         || CASE WHEN v_bud IS NOT NULL THEN jsonb_build_object('budget', v_bud - 'top_spenders') ELSE '{}'::jsonb END;
 END $$;
 
 -- 9. the one write: remember that Home was opened, return the previous time (NULL the first time) --------------------------------------------
@@ -388,10 +410,10 @@ BEGIN
 END $$;
 
 -- 10. grants: authenticated only, nothing for anon / PUBLIC ----------------------------------------------------------------------------------
-REVOKE ALL ON FUNCTION public._home_today(), public._home_scope(uuid), public._home_agent_share(uuid[], timestamptz, timestamptz), public._home_budget(uuid), public._home_pause(uuid),
+REVOKE ALL ON FUNCTION public._home_today(), public._home_scope(uuid), public._home_share_by_branch(uuid[], timestamptz, timestamptz), public._home_agent_share(uuid[], timestamptz, timestamptz), public._home_budget(uuid), public._home_pause(uuid),
   public._home_my_rows(uuid[], date, int, boolean), public.home_counts(uuid), public.home_number(uuid), public.home_needs_you(uuid), public.home_today(uuid),
   public.home_done_by_agents(uuid, timestamptz), public.home_agents_status(uuid), public.home_mark_seen() FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public._home_today(), public._home_scope(uuid), public._home_agent_share(uuid[], timestamptz, timestamptz), public._home_budget(uuid), public._home_pause(uuid),
+GRANT EXECUTE ON FUNCTION public._home_today(), public._home_scope(uuid), public._home_share_by_branch(uuid[], timestamptz, timestamptz), public._home_agent_share(uuid[], timestamptz, timestamptz), public._home_budget(uuid), public._home_pause(uuid),
   public._home_my_rows(uuid[], date, int, boolean), public.home_counts(uuid), public.home_number(uuid), public.home_needs_you(uuid), public.home_today(uuid),
   public.home_done_by_agents(uuid, timestamptz), public.home_agents_status(uuid), public.home_mark_seen() TO authenticated;
 
