@@ -46,13 +46,13 @@ export default function ApprovalCard({ item, onChanged }) {
     setBusy(true);
     const r = await runAction('approval.reject', { itemId: item.ref.work_item_id, reason });
     setBusy(false);
-    if (r.ok) { toast({ message: 'Rejected' }); onChanged(); } else toast({ message: r.error?.message || 'Could not reject', type: 'error' });
+    if (r.ok) { toast({ body: 'Rejected' }); onChanged(); } else toast({ body: r.error?.message || 'Could not reject', type: 'error' });
   };
   const undo = async () => {
     setBusy(true);
     const r = await runAction('undo', { actionId });
     setBusy(false);
-    if (r.ok) { toast({ message: 'Undone' }); onChanged(); } else toast({ message: r.error?.message || 'Could not undo', type: 'error' });
+    if (r.ok) { toast({ body: 'Undone' }); onChanged(); } else toast({ body: r.error?.message || 'Could not undo', type: 'error' });
   };
 
   if (mode === 'approved') {

@@ -17,7 +17,7 @@ import ActivityRow from './components/ActivityRow';
 import ApprovalCard from './components/ApprovalCard';
 import { NeedsCard, WhoActed, SmallButton, MainButton, useRun, timeOf } from './components/cards';
 import './home.css';
-import { homeRole, greetingWord, greetingName, countLine, numberLabel, activitySentence, sinceLabel, shortClock, agentLabel, dayWord, reasonLabel } from './homeCopy';
+import { homeRole, greetingWord, greetingName, countLine, numberLabel, activitySentence, sinceLabel, shortClock, agentLabel, dayWord, reasonLabel, channelLabel } from './homeCopy';
 
 // Banner copy (HomeFrontDeskPaused). AI_OFF is the clinic's own switch, per the lead; the outage reason has no data source yet.
 const PAUSE = {
@@ -30,11 +30,11 @@ function HandoffCard({ item, onChanged }) {
   const p = item.payload; const toast = useToast(); const [busy, run] = useRun();
   const take = () => run(async () => {
     const r = await runAction('conversation.take_over', { conversationId: item.ref.conversation_id });
-    if (r.ok) { toast({ message: 'You took over this conversation' }); onChanged(); } else toast({ message: r.error?.message || 'Could not take over', type: 'error' });
+    if (r.ok) { toast({ body: 'You took over this conversation' }); onChanged(); } else toast({ body: r.error?.message || 'Could not take over', type: 'error' });
   });
   return (
     <NeedsCard
-      chips={<>{item.urgent ? <Badge variant="red" label="Urgent" /> : null}<WhoActed kind="agent" label={`${agentLabel(p.agent)} handed off`} />{p.channel ? <Badge variant="neutral" label={p.channel} /> : null}</>}
+      chips={<>{item.urgent ? <Badge variant="red" label="Urgent" /> : null}<WhoActed kind="agent" label={`${agentLabel(p.agent)} handed off`} />{p.channel ? <Badge variant="neutral" label={channelLabel(p.channel)} /> : null}</>}
       time={timeOf(item.created_at)} title={p.patient_name ? `${p.patient_name}${reasonLabel(p.reason) ? ` · ${reasonLabel(p.reason)}` : ''}` : (reasonLabel(p.reason) || 'Conversation needs a person')}
       actions={<><MainButton label="Take over" isLoading={busy} onClick={take} />{p.patient_phone ? <SmallButton label="Call" href={`tel:${p.patient_phone}`} /> : null}</>}
     >{p.summary ? <Text color="secondary">{p.summary}</Text> : null}</NeedsCard>
@@ -87,7 +87,7 @@ function TodayRows({ rows }) {
       <div key={r.booking_id} style={{ display: 'grid', gridTemplateColumns: '44px minmax(0,1fr) auto', gap: 12, alignItems: 'center', padding: '12px 0', borderTop: i ? '1px solid var(--color-border-muted, var(--color-border))' : 'none' }}>
         <Text hasTabularNumbers weight="semibold" style={{ whiteSpace: 'nowrap' }}>{shortClock(r.time)}</Text>
         <VStack gap={0.5}><Text weight="semibold">{r.patient}</Text><Text type="caption" color="secondary">{[r.treatment, r.dentist, r.chair].filter(Boolean).join(' · ')}</Text></VStack>
-        <VStack gap={1} align="end">{r.new_patient ? <Badge variant="blue" label="New patient" /> : null}{(r.alerts || []).slice(0, 2).map((a, j) => <Badge key={j} variant={a.severity === 'danger' ? 'error' : 'warning'} label={a.text} />)}<Badge variant={r.status === 'Confirmed' || r.status === 'Completed' ? 'green' : r.status === 'Pending' || r.not_confirmed_flag ? 'orange' : 'neutral'} label={r.not_confirmed_flag ? 'Not confirmed' : r.status} /></VStack>
+        <VStack gap={1} align="end">{r.new_patient ? <Badge variant="blue" label="New patient" /> : null}{(r.alerts || []).slice(0, 2).map((a, j) => <Badge key={j} variant={a.severity === 'danger' ? 'error' : 'warning'} label={a.text} />)}<Badge variant={r.not_confirmed_flag || r.status === 'Pending' ? 'yellow' : r.status === 'Confirmed' || r.status === 'Completed' ? 'green' : 'neutral'} label={r.not_confirmed_flag ? 'Not confirmed' : r.status} /></VStack>
       </div>))}</VStack>
   );
 }
@@ -169,7 +169,7 @@ function Today({ section, role, branchName }) {
 
 function DoneByAgents({ section, onChanged }) {
   const toast = useToast(); const rows = section.data?.rows || [];
-  const undo = async (id) => { const r = await runAction('undo', { actionId: id }); if (r.ok) { toast({ message: 'Undone' }); onChanged(); } else toast({ message: r.error?.message || 'Could not undo', type: 'error' }); };
+  const undo = async (id) => { const r = await runAction('undo', { actionId: id }); if (r.ok) { toast({ body: 'Undone' }); onChanged(); } else toast({ body: r.error?.message || 'Could not undo', type: 'error' }); };
   return (
     <VStack gap={3}>
       <SectionHead title="Done by agents" right={section.data?.since ? <Text type="caption" color="secondary">{sinceLabel(section.data.since)}</Text> : null} />

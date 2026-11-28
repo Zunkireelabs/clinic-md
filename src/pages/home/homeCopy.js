@@ -100,3 +100,6 @@ export function stamp(iso, now = new Date()) {
 const REASONS = { urgent: 'Urgent', clinical: 'Clinical question', discount: 'Discount request', complaint: 'Complaint', asks_to_change: 'Change request', unclear: 'Unclear request', other: 'Other' };
 export const reasonLabel = (r) => REASONS[r] || null;
 export const REJECT_REASONS = ['Wrong patient', 'Wrong timing', 'Wrong wording', 'Should not send'];
+
+const CHANNELS = { sms: 'SMS', whatsapp: 'WhatsApp', viber: 'Viber', messenger: 'Messenger', email: 'Email' };
+export const channelLabel = (c) => CHANNELS[String(c).toLowerCase()] || c;

@@ -57,3 +57,6 @@ describe('card copy helpers', () => {
 
 import { reasonLabel } from './homeCopy';
 it('labels hand-off reasons and ignores unknown ones', () => { expect(reasonLabel('discount')).toBe('Discount request'); expect(reasonLabel('zzz')).toBeNull(); });
+
+import { channelLabel } from './homeCopy';
+it('names channels as the boards do', () => { expect(channelLabel('whatsapp')).toBe('WhatsApp'); expect(channelLabel('sms')).toBe('SMS'); });
