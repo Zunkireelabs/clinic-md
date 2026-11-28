@@ -1,4 +1,4 @@
-import { MEMBERSHIP_ENABLED, VOUCHER_ENABLED, OUTREACH_ENABLED } from '../lib/featureFlags';
+import { MEMBERSHIP_ENABLED, VOUCHER_ENABLED, OUTREACH_ENABLED, NEW_SHELL_ENABLED } from '../lib/featureFlags';
 import { isReportView } from '../pages/branch-manager-dashboard/components/Reports/reportRegistry';
 import { isSettingsView } from '../pages/branch-manager-dashboard/components/Settings/settingsRegistry';
 
@@ -19,12 +19,20 @@ const STAFF_UP = ['manager', 'admin', 'admin_viewer'];
 const MGR_ADMIN = ['manager', 'admin'];
 // practitioner (CMD-79): Calendar and Patients only. No Dashboard (money), Bookings, Reports, Money, Payroll or Settings.
 const WITH_PRACTITIONER = (roles) => [...roles, 'practitioner'];
+// CMD-76: the practitioner gets Home (their own patients and hand-offs only; the home_* SQL scopes them). ONLY with the new-shell flag:
+// flag off, 'dashboard' is the old dashboard, which shows clinic money, so the practitioner must not gain it.
+const DASHBOARD_ROLES = NEW_SHELL_ENABLED ? WITH_PRACTITIONER(ALL) : ALL;
+// The views a practitioner may open (page guard in branch-manager-dashboard); anything else falls back to the calendar.
+// The view a role opens when the URL has no ?view= (after sign-in too). With the new shell everyone starts the day from Home (PRODUCT-BRIEF §11);
+// flag off it is today's rule: staff and practitioner open the calendar, the rest the dashboard. An explicit ?view= always wins.
+export const landingView = (role) => (NEW_SHELL_ENABLED || !(role === 'staff' || role === 'practitioner') ? 'dashboard' : 'calendar');
+export const PRACTITIONER_VIEWS = NEW_SHELL_ENABLED ? ['dashboard', 'calendar', 'customers'] : ['calendar', 'customers'];
 
 const flagged = (enabled, items) => (enabled ? items : []);
 
 export const NAV_SECTIONS = [
   { id: 'main', label: null, items: [
-    { id: 'dashboard', label: 'Dashboard', icon: 'LayoutDashboard', view: 'dashboard', roles: ALL },
+    { id: 'dashboard', label: 'Dashboard', icon: 'LayoutDashboard', view: 'dashboard', roles: DASHBOARD_ROLES },
     { id: 'calendar', label: 'Calendar', icon: 'CalendarDays', view: 'calendar', keywords: 'schedule diary appointments', roles: WITH_PRACTITIONER(ALL) },
     { id: 'reports', label: 'Reports', icon: 'BarChart3', view: 'all-reports', keywords: 'analytics insights', roles: STAFF_UP, isActiveView: isReportView },
   ] },

@@ -41,8 +41,9 @@ describe('new shell sidebar', () => {
   it('admin sees every item in the target order, Settings last', () => {
     expect(ids('admin')).toEqual({ items: ['home', 'calendar', 'patients', 'money', 'team', 'reports'], footer: ['settings'] });
   });
-  it('practitioner keeps only Calendar and Patients (today\'s rules)', () => {
-    expect(ids('practitioner')).toEqual({ items: ['calendar', 'patients'], footer: [] });
+  // The ONE deliberate exception to "nobody gains a page" (CMD-76 brief §3): with the new shell the practitioner gets Home (own patients only).
+  it('practitioner keeps Calendar and Patients and gains Home (the one exception)', () => {
+    expect(ids('practitioner')).toEqual({ items: ['home', 'calendar', 'patients'], footer: [] });
   });
   it('never shows Inbox or Agents', () => {
     expect(ids('admin').items).not.toContain('inbox');

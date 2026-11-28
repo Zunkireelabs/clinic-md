@@ -1,0 +1,12 @@
+/* Home page surface (CMD-76): the board's grey page with white cards. The frame (AppShell, CMD-149) pads its scroller, so the grey bleeds out
+   by the same amounts: 12 / 16 / 24 / 32 px sideways, 12 / 16 px vertically. Only loaded with the Home chunk, so flag-off builds never see it. */
+.home-bleed { background: var(--color-background-muted); margin: -12px; padding: 12px; min-height: calc(100% + 24px); box-sizing: border-box; }
+@media (min-width: 640px) { .home-bleed { margin: -16px; padding: 16px; min-height: calc(100% + 32px); } }
+@media (min-width: 768px) { .home-bleed { margin: -16px -24px; padding: 16px 24px; } }
+@media (min-width: 1024px) { .home-bleed { margin: -16px -32px; padding: 16px 32px; } }
+.home-columns { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 24px; align-items: start; }
+@media (max-width: 1099px) { .home-columns { grid-template-columns: minmax(0, 1fr); } }
+.home-link { color: inherit; text-decoration: underline; font: inherit; }
+.home-empty-title { font-size: 18px; line-height: 24px; font-weight: 600; margin: 0; }
+.home-empty-text { font-size: 14px; line-height: 20px; max-width: 300px; text-align: center; color: var(--color-text-secondary); margin: 0; }
+.home-card-title { font-size: 17px; line-height: 24px; font-weight: 600; margin: 0; }
