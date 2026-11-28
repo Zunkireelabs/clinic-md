@@ -64,12 +64,16 @@ export const AreaPage = ({ title, description, titleExtra = null, backLabel, onB
           <Icon name="ChevronLeft" size={14} /> {backLabel}
         </button>
       )}
-      <div className="flex items-center gap-2">
-        {reopen}
-        <h1 className="font-heading font-heading-semibold text-lg text-text-primary">{title}</h1>
-        {titleExtra}
-      </div>
-      <p className="text-[13px] text-text-secondary">{description}</p>
+      {title && (
+        <>
+          <div className="flex items-center gap-2">
+            {reopen}
+            <h1 className="font-heading font-heading-semibold text-lg text-text-primary">{title}</h1>
+            {titleExtra}
+          </div>
+          <p className="text-[13px] text-text-secondary">{description}</p>
+        </>
+      )}
       {tabs}
     </div>
     <div className="content-scroll flex-1 min-h-0 overflow-y-auto px-3 sm:px-4 md:px-6 lg:px-8 py-3 sm:py-4">
