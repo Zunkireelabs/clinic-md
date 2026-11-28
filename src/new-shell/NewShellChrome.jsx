@@ -5,7 +5,7 @@ import { Link, useLocation, useParams } from 'react-router-dom';
 import '@astryxdesign/theme-neutral/fonts.css';
 import '@astryxdesign/core/reset.css';
 import '@astryxdesign/core/astryx.css';
-import '@astryxdesign/theme-neutral/theme.css';
+import 'theme/clinic.css'; // built theme (astryx theme build src/theme/clinicTheme.js)
 import '@fontsource/noto-sans-devanagari/devanagari-400.css';
 import '@fontsource/noto-sans-devanagari/devanagari-600.css';
 import { Theme } from '@astryxdesign/core/theme';
@@ -13,7 +13,7 @@ import { AppShell as AstryxShell } from '@astryxdesign/core/AppShell';
 import { SideNav, SideNavItem } from '@astryxdesign/core/SideNav';
 import { DropdownMenu } from '@astryxdesign/core/DropdownMenu';
 import { Badge } from '@astryxdesign/core/Badge';
-import { clinicTheme } from 'theme/clinicTheme';
+import { clinicTheme } from 'theme/clinic';
 import Icon from 'components/AppIcon';
 import { useAuth } from 'contexts/AuthContext';
 import { useBranch, OVERALL_BRANCH_ID } from 'contexts/BranchContext';
@@ -149,7 +149,7 @@ const NewShellChrome = ({ header = {}, banner = null, floating = null, children 
           </SideNav>
         }
       >
-        <div style={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+        <div className="app-tokens" style={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
           {/* Slim top strip inside the content frame, right-aligned (Sadin, 2026-11-28): live status, Assistant, bell. */}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '6px 12px', flex: '0 0 auto' }}>
             <div style={{ minWidth: 0 }}>{header.leftExtra}</div>
