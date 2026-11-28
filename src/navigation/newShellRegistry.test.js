@@ -77,9 +77,9 @@ describe('phone bottom bar', () => {
   it('view-only admin has no Money page today, so only three tabs', () => {
     expect(phone('admin_viewer')).toEqual({ tabs: ['home', 'calendar', 'patients'], more: ['team', 'reports', 'settings'] });
   });
-  it('front desk: Home, Calendar; practitioner: Calendar, Patients (no Home until the flag-on Home ships)', () => {
+  it('front desk: Home, Calendar; practitioner: Home, Calendar, Patients', () => {
     expect(phone('staff')).toEqual({ tabs: ['home', 'calendar'], more: [] });
-    expect(phone('practitioner')).toEqual({ tabs: ['calendar', 'patients'], more: [] });
+    expect(phone('practitioner')).toEqual({ tabs: ['home', 'calendar', 'patients'], more: [] });
   });
   it.each(ROLES)('no page is lost: tabs + More open what the sidebar opens (%s)', (role) => {
     const n = getPhoneNav(ctx(role));

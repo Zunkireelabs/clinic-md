@@ -26,7 +26,8 @@ const DASHBOARD_ROLES = NEW_SHELL_ENABLED ? WITH_PRACTITIONER(ALL) : ALL;
 // The view a role opens when the URL has no ?view= (after sign-in too). With the new shell everyone starts the day from Home (PRODUCT-BRIEF §11);
 // flag off it is today's rule: staff and practitioner open the calendar, the rest the dashboard. An explicit ?view= always wins.
 export const landingView = (role) => (NEW_SHELL_ENABLED || !(role === 'staff' || role === 'practitioner') ? 'dashboard' : 'calendar');
-export const PRACTITIONER_VIEWS = NEW_SHELL_ENABLED ? ['dashboard', 'calendar', 'customers'] : ['calendar', 'customers'];
+// 'more' is the phone More page (CMD-151)
+export const PRACTITIONER_VIEWS = NEW_SHELL_ENABLED ? ['dashboard', 'calendar', 'customers', 'more'] : ['calendar', 'customers'];
 
 const flagged = (enabled, items) => (enabled ? items : []);
 
