@@ -1,4 +1,4 @@
-import { CUSTOMER_REFERRALS_ENABLED } from '../../../../lib/featureFlags';
+import { CUSTOMER_REFERRALS_ENABLED, NEW_SHELL_ENABLED, OUTREACH_ENABLED } from '../../../../lib/featureFlags';
 
 // Registry for the Settings area (same shape as the report registry, plus `overallHidden`). Roles, gates and icons mirror the
 // sidebar's former "Setup" group. Reward Catalog moved here from Reports.
@@ -22,6 +22,11 @@ export const SETTINGS = [
   ] : []),
 
   { id: 'audit', view: 'audit', title: 'Audit Log', description: 'Every change made in this clinic, and who made it.', icon: 'History', category: 'account', roles: STAFF_UP, keywords: 'history log changes who' },
+
+  // New shell (CMD-149): Outreach is the last Settings page instead of its own sidebar item. Admin only, as before.
+  ...(NEW_SHELL_ENABLED && OUTREACH_ENABLED ? [
+    { id: 'outreach', view: 'outreach', title: 'Outreach', description: 'Win-back and review messages sent to patients.', icon: 'Megaphone', category: 'account', roles: ['admin'], keywords: 'campaign messages' },
+  ] : []),
 ];
 
 export const SETTINGS_VIEWS = new Set(SETTINGS.map((s) => s.view));

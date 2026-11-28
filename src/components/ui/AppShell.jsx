@@ -1,8 +1,13 @@
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, lazy, Suspense, useContext, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import StaffSidebar from './StaffSidebar';
 import AppHeader from './AppHeader';
 import { CommandPaletteProvider } from '../CommandPalette/useCommandPalette';
+
+// CMD-149: with the flag on, the chrome (sidebar, strip) is Astryx; the content frame below is unchanged. All Astryx code is in this lazy
+// module, so a flag-off build never contains it.
+// The env test is written inline (not via lib/featureFlags) so the bundler can drop the whole branch and its chunk when the flag is off.
+const NewShellChrome = import.meta.env.VITE_ENABLE_NEW_SHELL === 'true' ? lazy(() => import('../../new-shell/NewShellChrome')) : null;
 
 // The scroller of the content frame (desktop). Pages that need to scroll programmatically use this instead of `window`.
 const ScrollerContext = createContext(null);
@@ -30,6 +35,32 @@ const AppShell = ({ sidebar, header, banner = null, floating = null, aside = nul
   }, [pathname, view]);
 
   const fill = variant === 'fill';
+
+  const frame = (
+    <div className={`relative z-0 flex ${asideOpen ? 'gap-2 sm:gap-3' : ''} ${fill ? 'flex-1 min-h-0' : 'flex-1 min-h-0'}`}>
+      <main className="app-shell-frame flex-1 min-w-0 min-h-0 overflow-clip rounded-tl-2xl border-l border-t border-border bg-surface-dim">
+        <ScrollerContext.Provider value={scrollerRef}>
+          <div
+            ref={scrollerRef}
+            className={fill ? 'h-full overflow-hidden' : 'content-scroll h-full overflow-y-auto px-3 sm:px-4 md:px-6 lg:px-8 py-3 sm:py-4'}
+          >
+            {children}
+          </div>
+        </ScrollerContext.Provider>
+      </main>
+      {aside}
+    </div>
+  );
+
+  if (NewShellChrome) {
+    return (
+      <CommandPaletteProvider assistantEnabled={!!aside}>
+        <Suspense fallback={null}>
+          <NewShellChrome header={header} banner={banner} floating={floating}>{frame}</NewShellChrome>
+        </Suspense>
+      </CommandPaletteProvider>
+    );
+  }
 
   return (
     <CommandPaletteProvider assistantEnabled={!!aside}>

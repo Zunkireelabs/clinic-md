@@ -18,6 +18,16 @@ const phonePages = () => ({
   },
 });
 
+// CMD-149: Astryx's styles sit in cascade layers, so the layer order must be declared before any other CSS (spike §5.1).
+// Only when the new shell is on; with it off index.html is untouched.
+const astryxLayerOrder = (on) => ({
+  name: "astryx-layer-order",
+  transformIndexHtml: (html, ctx) =>
+    on && ctx.filename?.endsWith("index.html")
+      ? html.replace("<head>", "<head><style>@layer reset, theme, base, astryx-base, astryx-theme, components, utilities;</style>")
+      : html,
+});
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
   // Local-only: serve https with a self-signed certificate so phones allow the
@@ -26,7 +36,11 @@ export default defineConfig(({ mode }) => {
   const devHttps = env.VITE_DEV_HTTPS === "true";
   const supabaseProxyTarget = env.VITE_DEV_SUPABASE_PROXY_TARGET;
 
+  // CMD-149: pinned to a literal either way, so the bundler can drop the new-shell branches (and the Astryx chunk) when it is off.
+  const newShell = JSON.stringify(env.VITE_ENABLE_NEW_SHELL === "true" ? "true" : "false");
+
   return {
+    define: { "import.meta.env.VITE_ENABLE_NEW_SHELL": newShell },
     build: {
       outDir: "build",
       chunkSizeWarningLimit: 2000,
@@ -34,7 +48,7 @@ export default defineConfig(({ mode }) => {
         input: { main: resolve("index.html"), phone: resolve("phone.html") },
       },
     },
-    plugins: [tsconfigPaths(), react(), phonePages(), ...(devHttps ? [basicSsl()] : [])],
+    plugins: [tsconfigPaths(), react(), phonePages(), astryxLayerOrder(env.VITE_ENABLE_NEW_SHELL === "true"), ...(devHttps ? [basicSsl()] : [])],
     server: {
       port: 4028,
       host: "0.0.0.0",
