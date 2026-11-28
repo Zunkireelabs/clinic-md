@@ -156,7 +156,7 @@ function Today({ section, role, branchName }) {
   return (
     <VStack gap={3}>
       <SectionHead title={title} right={<a className="home-link" href="?view=calendar"><Text weight="semibold">Open calendar</Text></a>} />
-      <SectionState skeleton={<TodaySkeleton />} section={section} isEmpty={empty} errorTitle="Today's schedule did not load" errorText="Your bookings are safe. This is a connection problem on our side." emptyTitle="No more patients today" emptyIcon="Moon" emptyTone="gray" emptyText={d ? `${d.seen_today} seen, ${d.no_shows_today} no-show. Tomorrow has ${d.tomorrow_total} bookings, ${d.tomorrow_confirmed} of them confirmed.` : undefined}>
+      <SectionState skeleton={<TodaySkeleton />} section={section} isEmpty={empty} errorTitle="Today's schedule did not load" errorText="Your bookings are safe. This is a connection problem on our side." errorExtra={<Button size="sm" variant="ghost" label="Open calendar" href="?view=calendar" />} emptyTitle="No more patients today" emptyIcon="Moon" emptyTone="gray" emptyText={d ? `${d.seen_today} seen, ${d.no_shows_today} no-show. Tomorrow has ${d.tomorrow_total} bookings, ${d.tomorrow_confirmed} of them confirmed.` : undefined}>
         {d?.view === 'manager' ? <TodayManager d={d} /> : d?.view === 'owner' ? <TodayOwner d={d} /> : <Card padding={4}><TodayRows rows={rows} /></Card>}
       </SectionState>
       {d?.view === 'owner' && d.my_patients ? (
