@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { Skeleton } from '@astryxdesign/core/Skeleton';
-import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Card } from '@astryxdesign/core/Card';
 import Icon from '../../../components/AppIcon';
 import { Button } from '@astryxdesign/core/Button';
@@ -19,7 +18,8 @@ const useAfter = (ms, on) => {
 
 /** Shows loading / error / empty for one section, else its children. `errorTitle` / `emptyTitle` are the boards' copy for that section. */
 // The board's empty card: a round icon (green check / moon / purple sparkle), a bold title, one body line.
-const TONES = { green: ['var(--color-background-green)', 'var(--color-text-primary)'], gray: ['var(--color-background-muted)', 'var(--color-text-primary)'], agent: ['var(--color-agent-muted)', 'var(--color-on-agent-muted)'] };
+const TONES = {
+  error: ['var(--color-background-red)', 'var(--color-text-primary)'], green: ['var(--color-background-green)', 'var(--color-text-primary)'], gray: ['var(--color-background-muted)', 'var(--color-text-primary)'], agent: ['var(--color-agent-muted)', 'var(--color-on-agent-muted)'] };
 export function EmptyCard({ icon, tone = 'gray', title, text, actions }) {
   const [bg, fg] = TONES[tone];
   return (
@@ -33,7 +33,7 @@ export function EmptyCard({ icon, tone = 'gray', title, text, actions }) {
   );
 }
 
-export default function SectionState({ section, isEmpty, errorTitle, emptyTitle, emptyText, emptyIcon = 'Check', emptyTone = 'green', skeletonRows = 3, children }) {
+export default function SectionState({ section, isEmpty, errorTitle, errorText, emptyTitle, emptyText, emptyIcon = 'Check', emptyTone = 'green', skeletonRows = 3, children }) {
   const late = useAfter(300, section.loading);
   if (section.loading && !section.data) {
     return late ? (
@@ -41,7 +41,7 @@ export default function SectionState({ section, isEmpty, errorTitle, emptyTitle,
     ) : null;
   }
   if (section.error) {
-    return <Card padding={4}><EmptyState isCompact title={errorTitle} description="Try again in a moment." actions={<Button label="Try again" variant="secondary" size="sm" onClick={section.retry} />} /></Card>;
+    return <EmptyCard icon="CircleAlert" tone="error" title={errorTitle} text={errorText} actions={<Button label="Try again" variant="secondary" size="sm" onClick={section.retry} />} />;
   }
   if (isEmpty) return <EmptyCard icon={emptyIcon} tone={emptyTone} title={emptyTitle} text={emptyText} />;
   return children;

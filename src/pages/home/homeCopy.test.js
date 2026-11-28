@@ -41,3 +41,16 @@ describe('sinceLabel and shortClock', () => {
     expect(shortClock('12:15:00')).toBe('12:15');
   });
 });
+
+import { agentLabel, dayWord, stamp } from './homeCopy';
+describe('card copy helpers', () => {
+  const now = new Date('2026-11-28T05:00:00Z');
+  it('labels agents, days and stamps', () => {
+    expect(agentLabel('follow_up')).toBe('Follow-up agent');
+    expect(agentLabel('front_desk')).toBe('Front desk agent');
+    expect(dayWord('2026-11-29', now)).toBe('tomorrow');
+    expect(dayWord('2026-11-30', now)).toBe('on Monday 30 November');
+    expect(stamp('2026-11-28T02:44:00Z', now)).toBe('8:29 am');
+    expect(stamp('2026-11-27T16:00:00Z', now)).toMatch(/^Yesterday /);
+  });
+});

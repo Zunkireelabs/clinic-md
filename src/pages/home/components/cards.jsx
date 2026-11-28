@@ -6,8 +6,8 @@ import { Text } from '@astryxdesign/core/Text';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { to12h } from '../../../services/bookingTransformers';
 
-const when = (iso) => { try { return new Intl.DateTimeFormat('en-GB', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kathmandu' }).format(new Date(iso)).replace(' ', ' '); } catch { return ''; } };
-export const timeOf = when;
+import { stamp } from '../homeCopy';
+export const timeOf = (iso) => { try { return stamp(iso); } catch { return ''; } };
 export const clock = to12h;
 
 /** Who acted: agent (purple), person (gray), rule (outlined). Purple only on agent things (brief §5). */
@@ -20,10 +20,10 @@ export function NeedsCard({ chips, time, title, children, actions }) {
   return (
     <Card padding={4}>
       <VStack gap={3}>
-        <HStack justify="space-between" align="center" gap={2}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
           <HStack gap={2} align="center" wrap="wrap">{chips}</HStack>
-          {time ? <Text type="caption" color="secondary">{time}</Text> : null}
-        </HStack>
+          {time ? <Text type="caption" color="secondary" style={{ whiteSpace: 'nowrap' }}>{time}</Text> : null}
+        </div>
         <Text type="body-strong" weight="semibold">{title}</Text>
         {children}
         {actions ? <HStack gap={2} wrap="wrap">{actions}</HStack> : null}
@@ -39,3 +39,4 @@ export function useRun(onDone) {
 }
 
 export const SmallButton = (p) => <Button size="sm" variant="secondary" {...p} />;
+export const MainButton = (p) => <Button size="sm" variant="primary" {...p} />;

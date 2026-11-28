@@ -75,3 +75,23 @@ export function sinceLabel(since, now = new Date()) {
 }
 // The board's short clock: "9:00", "12:15" (no am/pm).
 export const shortClock = (t) => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')}`; };
+
+// "Follow-up agent", "Front desk agent" (agent ids are snake_case in the data).
+export const agentLabel = (id) => { if (!id) return 'Agent'; const w = String(id).replace(/^follow_up$/, 'follow-up').replace(/_/g, ' '); return `${w.charAt(0).toUpperCase()}${w.slice(1)} agent`; };
+// "Tomorrow", else "Monday 30 November" for a YYYY-MM-DD date (Kathmandu).
+export function dayWord(ymd, now = new Date()) {
+  const tom = new Date(now.getTime() + 24 * 3600 * 1000);
+  const f = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kathmandu' }).format(d);
+  if (ymd === f(now)) return 'today';
+  if (ymd === f(tom)) return 'tomorrow';
+  return `on ${new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${ymd}T00:00:00Z`))}`;
+}
+// "8:14 am" for today, "Yesterday 9:40 pm" for yesterday, else "27 Nov 9:40 pm".
+export function stamp(iso, now = new Date()) {
+  const d = new Date(iso); const k = (x, o) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kathmandu', ...o }).format(x);
+  const time = k(d, { hour: 'numeric', minute: '2-digit', hour12: true });
+  const day = (x) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kathmandu' }).format(x);
+  if (day(d) === day(now)) return time;
+  if (day(d) === day(new Date(now.getTime() - 24 * 3600 * 1000))) return `Yesterday ${time}`;
+  return `${k(d, { day: 'numeric', month: 'short' })} ${time}`;
+}

@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Text } from '@astryxdesign/core/Text';
 import { Badge } from '@astryxdesign/core/Badge';
@@ -13,9 +13,9 @@ import { runAction } from '../../services/actions';
 import { useHomeData } from './useHomeData';
 import SectionState from './components/SectionState';
 import ActivityRow from './components/ActivityRow';
-import { NeedsCard, WhoActed, SmallButton, useRun, timeOf, clock } from './components/cards';
+import { NeedsCard, WhoActed, SmallButton, MainButton, useRun, timeOf } from './components/cards';
 import './home.css';
-import { homeRole, greetingWord, greetingName, countLine, numberLabel, activitySentence, sinceLabel, shortClock } from './homeCopy';
+import { homeRole, greetingWord, greetingName, countLine, numberLabel, activitySentence, sinceLabel, shortClock, agentLabel, dayWord } from './homeCopy';
 
 // Banner copy (HomeFrontDeskPaused). AI_OFF is the clinic's own switch, per the lead; the outage reason has no data source yet.
 const PAUSE = {
@@ -32,9 +32,9 @@ function HandoffCard({ item, onChanged }) {
   });
   return (
     <NeedsCard
-      chips={<>{item.urgent ? <Badge variant="error" label="Urgent" /> : null}<WhoActed kind="agent" label={`${p.agent ? `${p.agent} agent` : 'Agent'} handed off`} />{p.channel ? <Badge variant="neutral" label={p.channel} /> : null}</>}
+      chips={<>{item.urgent ? <Badge variant="red" label="Urgent" /> : null}<WhoActed kind="agent" label={`${agentLabel(p.agent)} handed off`} />{p.channel ? <Badge variant="neutral" label={p.channel} /> : null}</>}
       time={timeOf(item.created_at)} title={p.patient_name ? `${p.patient_name}${p.reason ? ` · ${p.reason}` : ''}` : (p.reason || 'Conversation needs a person')}
-      actions={<><SmallButton label="Take over" isLoading={busy} onClick={take} />{p.patient_phone ? <SmallButton label="Call" href={`tel:${p.patient_phone}`} /> : null}</>}
+      actions={<><MainButton label="Take over" isLoading={busy} onClick={take} />{p.patient_phone ? <SmallButton label="Call" href={`tel:${p.patient_phone}`} /> : null}</>}
     >{p.summary ? <Text color="secondary">{p.summary}</Text> : null}</NeedsCard>
   );
 }
@@ -47,29 +47,29 @@ function ApprovalCard({ item, onChanged }) {
   });
   return (
     <NeedsCard
-      chips={<><WhoActed kind="agent" label={`${p.agent ? `${p.agent} agent` : 'Agent'} drafted`} /></>}
+      chips={<><WhoActed kind="agent" label={`${agentLabel(p.agent)} drafted`} /></>}
       time={timeOf(item.created_at)} title={p.title || 'A draft needs your approval'}
-      actions={<><Button size="sm" label="Approve and send" isLoading={busy} onClick={() => act('approval.approve', { itemId: item.ref.work_item_id }, 'Approved')} />
+      actions={<><MainButton label="Approve and send" isLoading={busy} onClick={() => act('approval.approve', { itemId: item.ref.work_item_id }, 'Approved')} />
         <SmallButton label="Reject" isLoading={busy} onClick={() => act('approval.reject', { itemId: item.ref.work_item_id }, 'Rejected')} /></>}
-    >{p.summary ? <Text color="secondary">{p.summary}</Text> : null}</NeedsCard>
+    >{p.summary ? <div style={{ background: 'var(--color-background-muted)', borderRadius: 12, padding: '12px 16px' }}><Text>{p.summary}</Text></div> : null}</NeedsCard>
   );
 }
 
 function NotConfirmedCard({ item }) {
   const p = item.payload;
   return (
-    <NeedsCard chips={<Badge variant="warning" label="Not confirmed" />} title={`${p.count} booking${p.count === 1 ? '' : 's'} on ${p.date} ${p.count === 1 ? 'has' : 'have'} not replied`}
-      actions={<SmallButton label="Review bookings" href="?view=calendar" />}>
-      <Text color="secondary">{(p.bookings || []).map((b) => `${b.patient} ${clock(b.time)}`).join(' · ')}</Text>
+    <NeedsCard chips={<Badge variant="yellow" label="Not confirmed" />} title={`${p.count} booking${p.count === 1 ? '' : 's'} ${dayWord(p.date)} ${p.count === 1 ? 'has' : 'have'} not replied`}
+      actions={<MainButton label="Review bookings" href="?view=calendar" />}>
+      <Text color="secondary">{(p.bookings || []).map((b) => `${b.patient} ${shortClock(b.time)}`).join(' · ')}</Text>
     </NeedsCard>
   );
 }
 
 function GenericCard({ item }) {
-  const p = item.payload;
+  const p = item.payload; const { orgSlug } = useParams();
   if (item.kind === 'waiting_for_person') return <NeedsCard chips={<Badge variant="neutral" label="Rule" />} title={`${p.count} conversation${p.count === 1 ? ' is' : 's are'} waiting for a person`} />;
-  if (item.kind === 'double_booking') return <NeedsCard chips={<Badge variant="warning" label="Double booking" />} title={`${p.chair} has two bookings at the same time on ${p.date}`} actions={<SmallButton label="Open in calendar" href="?view=calendar" />}><Text color="secondary">{(p.bookings || []).map((b) => `${b.patient} (${b.treatment || 'booking'}) ${clock(b.time)}`).join(' · ')}</Text></NeedsCard>;
-  if (item.kind === 'note_to_sign') return <NeedsCard chips={<Badge variant="neutral" label="Note to sign" />} title={`${p.patient_name}${p.treatment ? ` · ${p.treatment}` : ''}`} actions={<SmallButton label="Review and sign" href={`?view=consultation&booking=${item.ref.booking_id}`} />}><Text color="secondary">Draft ready since {timeOf(p.drafted_at)}</Text></NeedsCard>;
+  if (item.kind === 'double_booking') return <NeedsCard chips={<Badge variant="red" label="Double booking" />} title={`${p.chair} has two bookings at the same time ${dayWord(p.date)}`} actions={<MainButton label="Open in calendar" href="?view=calendar" />}><Text color="secondary">{(p.bookings || []).map((b) => `${b.patient} (${b.treatment || 'booking'}) ${shortClock(b.time)}`).join(' · ')}</Text></NeedsCard>;
+  if (item.kind === 'note_to_sign') return <NeedsCard chips={<Badge variant="neutral" label="Note to sign" />} title={`${p.patient_name}${p.treatment ? ` · ${p.treatment}` : ''}`} actions={<MainButton label="Review and sign" href={`/${orgSlug}/bookings/${item.ref.booking_id}/consultation`} />}><Text color="secondary">Draft ready since {timeOf(p.drafted_at)}</Text></NeedsCard>;
   if (item.kind === 'budget') return <NeedsCard chips={<Badge variant="neutral" label="Budget" />} title={`AI budget is ${p.pct}% used with ${p.days_left} days left`}><Text color="secondary">{`NPR ${Number(p.spent).toLocaleString('en-IN')} of NPR ${Number(p.amount).toLocaleString('en-IN')}.`}</Text></NeedsCard>;
   return <NeedsCard chips={<Badge variant="neutral" label={item.kind} />} title={p.title || item.kind} />;
 }
@@ -87,8 +87,8 @@ function NeedsYou({ section, onChanged }) {
   const rows = section.data || [];
   return (
     <VStack gap={3}>
-      <SectionHead title="Needs you" badge={rows.length > 0 ? <Badge variant="warning" label={String(rows.length)} /> : null} />
-      <SectionState section={section} isEmpty={!!section.data && rows.length === 0} errorTitle="Needs you could not load" emptyTitle="Nothing needs you" emptyText="New items will appear here as they come in.">
+      <SectionHead title="Needs you" badge={rows.length > 0 ? <Badge variant="yellow" label={String(rows.length)} /> : null} />
+      <SectionState section={section} isEmpty={!!section.data && rows.length === 0} errorTitle="Your notes and hand-offs did not load" errorText="Nothing was lost. Unsigned notes and patient questions are still waiting." emptyTitle="Nothing needs you" emptyText="New items will appear here as they come in.">
         <VStack gap={3}>{rows.map((it, i) => { const C = KINDS[it.kind] || GenericCard; return <C key={`${it.kind}-${i}`} item={it} onChanged={onChanged} />; })}</VStack>
       </SectionState>
     </VStack>
@@ -101,7 +101,7 @@ function TodayRows({ rows }) {
       <div key={r.booking_id} style={{ display: 'grid', gridTemplateColumns: '44px minmax(0,1fr) auto', gap: 12, alignItems: 'center', padding: '12px 0', borderTop: i ? '1px solid var(--color-border-muted, var(--color-border))' : 'none' }}>
         <Text hasTabularNumbers weight="semibold" style={{ whiteSpace: 'nowrap' }}>{shortClock(r.time)}</Text>
         <VStack gap={0.5}><Text weight="semibold">{r.patient}</Text><Text type="caption" color="secondary">{[r.treatment, r.dentist, r.chair].filter(Boolean).join(' · ')}</Text></VStack>
-        <HStack gap={2}>{(r.alerts || []).slice(0, 1).map((a, j) => <Badge key={j} variant={a.severity === 'danger' ? 'error' : 'warning'} label={a.text} />)}<Badge variant={r.status === 'Confirmed' || r.status === 'Completed' ? 'green' : r.status === 'Pending' || r.not_confirmed_flag ? 'orange' : 'neutral'} label={r.not_confirmed_flag ? 'Not confirmed' : r.status} /></HStack>
+        <VStack gap={1} align="end">{r.new_patient ? <Badge variant="blue" label="New patient" /> : null}{(r.alerts || []).slice(0, 2).map((a, j) => <Badge key={j} variant={a.severity === 'danger' ? 'error' : 'warning'} label={a.text} />)}<Badge variant={r.status === 'Confirmed' || r.status === 'Completed' ? 'green' : r.status === 'Pending' || r.not_confirmed_flag ? 'orange' : 'neutral'} label={r.not_confirmed_flag ? 'Not confirmed' : r.status} /></VStack>
       </div>))}</VStack>
   );
 }
@@ -168,7 +168,7 @@ function Today({ section, role, branchName }) {
   return (
     <VStack gap={3}>
       <SectionHead title={title} right={<a className="home-link" href="?view=calendar"><Text weight="semibold">Open calendar</Text></a>} />
-      <SectionState section={section} isEmpty={empty} errorTitle="Today could not load" emptyTitle="No more patients today" emptyIcon="Moon" emptyTone="gray" emptyText={d ? `${d.seen_today} seen, ${d.no_shows_today} no-show. Tomorrow has ${d.tomorrow_total} bookings, ${d.tomorrow_confirmed} of them confirmed.` : undefined}>
+      <SectionState section={section} isEmpty={empty} errorTitle="Today's schedule did not load" errorText="Your bookings are safe. This is a connection problem on our side." emptyTitle="No more patients today" emptyIcon="Moon" emptyTone="gray" emptyText={d ? `${d.seen_today} seen, ${d.no_shows_today} no-show. Tomorrow has ${d.tomorrow_total} bookings, ${d.tomorrow_confirmed} of them confirmed.` : undefined}>
         {d?.view === 'manager' ? <TodayManager d={d} /> : d?.view === 'owner' ? <TodayOwner d={d} /> : <Card padding={4}><TodayRows rows={rows} /></Card>}
       </SectionState>
       {d?.view === 'owner' && d.my_patients ? (
@@ -187,7 +187,7 @@ function DoneByAgents({ section, onChanged }) {
   return (
     <VStack gap={3}>
       <SectionHead title="Done by agents" right={section.data?.since ? <Text type="caption" color="secondary">{sinceLabel(section.data.since)}</Text> : null} />
-      <SectionState section={section} isEmpty={!!section.data && rows.length === 0} errorTitle="Done by agents could not load" emptyTitle={`Nothing new ${sinceLabel(section.data?.since)?.toLowerCase() || 'since you last looked'}`} emptyIcon="Sparkles" emptyTone="agent" skeletonRows={2}>
+      <SectionState section={section} isEmpty={!!section.data && rows.length === 0} errorTitle="Agent activity did not load" errorText="Agents are still working. Only this list is affected." emptyTitle={`Nothing new ${sinceLabel(section.data?.since)?.toLowerCase() || 'since you last looked'}`} emptyIcon="Sparkles" emptyTone="agent" skeletonRows={2}>
         <Card padding={4}><VStack gap={3}>{rows.map((r) => { const s = activitySentence(r); return <ActivityRow key={r.action_id} what={s.what} meta={`${s.who} · ${timeOf(r.created_at)}`} onUndo={r.undo_available ? () => undo(r.action_id) : null} />; })}</VStack></Card>
       </SectionState>
     </VStack>
