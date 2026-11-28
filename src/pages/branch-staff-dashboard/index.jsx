@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import Icon from '../../components/AppIcon';
 import AppShell from '../../components/ui/AppShell';
@@ -21,6 +21,9 @@ import { transformBookings, toDbStatus } from '../../services/bookingTransformer
 import { supabase } from '../../lib/supabase';
 import { usePersistentNotifications } from '../../hooks/usePersistentNotifications';
 import { MEMBERSHIP_ENABLED, VOUCHER_ENABLED } from '../../lib/featureFlags';
+
+// CMD-76: with the new-shell flag on, the dashboard view is Home (inline env test, so a flag-off build drops the chunk).
+const HomePage = import.meta.env.VITE_ENABLE_NEW_SHELL === 'true' ? lazy(() => import('../home/HomePage')) : null;
 
 const BranchStaffDashboard = () => {
   const { profile, user } = useAuth();
@@ -506,7 +509,9 @@ const BranchStaffDashboard = () => {
         </>
       }
     >
-      {viewMode === 'dashboard' ? (
+      {viewMode === 'dashboard' && HomePage ? (
+        <Suspense fallback={null}><HomePage /></Suspense>
+      ) : viewMode === 'dashboard' ? (
         <div className="flex flex-col gap-2 sm:gap-3 min-h-[calc(100vh-120px)]">
           {/* Overview Stats */}
           <h2 className="text-base sm:text-lg font-semibold text-gray-900">{getOverviewTitle()}</h2>

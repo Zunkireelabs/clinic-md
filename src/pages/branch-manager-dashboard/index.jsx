@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import Icon from '../../components/AppIcon';
 import Button from '../../components/ui/Button';
@@ -70,6 +70,9 @@ import { useAIAssistant } from '../../contexts/AIAssistantContext';
 
 // CMD-79: the only ?view= values a practitioner can reach.
 const PRACTITIONER_VIEWS = ['calendar', 'customers'];
+
+// CMD-76: with the new-shell flag on, the dashboard view is Home. Inline env test so a flag-off build drops the chunk (same trick as components/ui/AppShell.jsx).
+const HomePage = import.meta.env.VITE_ENABLE_NEW_SHELL === 'true' ? lazy(() => import('../home/HomePage')) : null;
 
 const BranchManagerDashboard = () => {
   const { profile, user } = useAuth();
@@ -510,7 +513,7 @@ const BranchManagerDashboard = () => {
         aside={<AIAssistantPanel />}
         asideOpen={isAssistantOpen}
       >
-        {viewMode === 'dashboard' && renderDashboardView()}
+        {viewMode === 'dashboard' && (HomePage ? <Suspense fallback={null}><HomePage /></Suspense> : renderDashboardView())}
         {viewMode === 'calendar' && !showArea && renderCalendarView()}
         {isReportsView && <ReportsLayout view={viewMode} renderReport={renderReportView} />}
         {isSettingsViewActive && <SettingsLayout view={viewMode} renderSetting={renderSettingView} />}

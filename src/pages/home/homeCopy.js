@@ -43,3 +43,22 @@ export function numberLabel(role, number, branches = false) {
   const delta = number.previous == null ? null : number.value >= number.previous ? `Up from ${number.previous}%` : `Down from ${number.previous}%`;
   return { title, value: `${number.value}%`, delta };
 }
+
+// Done by agents: one sentence per action_log row, from the row's own fields only (no aggregation, no invented numbers).
+// Unknown actions fall back to "<action label>" so nothing is hidden. Wording follows the boards where a board row matches a real action.
+const agentName = (r) => r.actor_agent ? r.actor_agent.charAt(0).toUpperCase() + r.actor_agent.slice(1).replace(/_/g, ' ') + ' agent' : (r.actor_kind === 'rule' ? 'Rule' : 'Agent');
+const label = (action) => { const s = String(action || '').replace(/[._]/g, ' '); return s.charAt(0).toUpperCase() + s.slice(1); };
+const SENTENCES = {
+  'booking.set_status': (r) => (r.inputs?.status ? `Marked a booking ${String(r.inputs.status).toLowerCase()}` : 'Changed a booking status'),
+  'booking.reschedule': (r) => (r.inputs?.date ? `Moved a booking to ${r.inputs.date}${r.inputs.startTime ? ` ${r.inputs.startTime}` : ''}` : 'Moved a booking'),
+  'booking.flag_not_confirmed': () => 'Flagged a booking as not confirmed',
+  'conversation.handoff': () => 'Handed a conversation to a person',
+  'conversation.hand_back': () => 'Took a conversation back from a person',
+  'message.send': () => 'Sent a message',
+  'message.receive': () => 'Received a message',
+};
+export function activitySentence(row) {
+  const f = SENTENCES[row.action];
+  return { what: f ? f(row) : label(row.action), who: agentName(row) };
+}
+export const ACTIVITY_ACTIONS = Object.keys(SENTENCES);
