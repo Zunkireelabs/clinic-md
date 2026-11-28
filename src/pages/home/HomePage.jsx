@@ -19,7 +19,7 @@ import ActivityRow from './components/ActivityRow';
 import ApprovalCard from './components/ApprovalCard';
 import { NeedsCard, WhoActed, SmallButton, MainButton, useRun, timeOf } from './components/cards';
 import './home.css';
-import { homeRole, greetingWord, greetingName, countLine, numberLabel, activitySentence, sinceLabel, shortClock, agentLabel, dayWord, reasonLabel, channelLabel } from './homeCopy';
+import { homeRole, greetingWord, greetingName, countLine, numberLabel, groupActivity, groupSentence, groupUndoable, sinceLabel, shortClock, agentLabel, dayWord, reasonLabel, channelLabel } from './homeCopy';
 
 // Banner copy (HomeFrontDeskPaused). AI_OFF is the clinic's own switch, per the lead; the outage reason has no data source yet.
 const PAUSE = {
@@ -176,7 +176,7 @@ function DoneByAgents({ section, onChanged }) {
     <VStack gap={3}>
       <SectionHead title="Done by agents" right={section.data?.since ? <Text type="caption" color="secondary">{sinceLabel(section.data.since)}</Text> : null} />
       <SectionState skeleton={<DoneSkeleton />} section={section} isEmpty={!!section.data && rows.length === 0} errorTitle="Agent activity did not load" errorText="Agents are still working. Only this list is affected." emptyTitle={`Nothing new ${sinceLabel(section.data?.since)?.toLowerCase() || 'since you last looked'}`} emptyIcon="Sparkles" emptyTone="agent" skeletonRows={2}>
-        <Card padding={4}><VStack gap={0}>{rows.map((r, i) => { const s = activitySentence(r); return <ActivityRow key={r.action_id} first={i === 0} what={s.what} meta={`${s.who} · ${timeOf(r.created_at)}`} onUndo={r.undo_available ? () => undo(r.action_id) : null} />; })}</VStack></Card>
+        <Card padding={4}><VStack gap={0}>{groupActivity(rows).map((g, i) => { const s = groupSentence(g); const r = g.row; return <ActivityRow key={g.key} first={i === 0} what={s.what} meta={`${s.who} · ${timeOf(r.created_at)}`} onUndo={groupUndoable(g) ? () => undo(r.action_id) : null} />; })}</VStack></Card>
       </SectionState>
     </VStack>
   );
