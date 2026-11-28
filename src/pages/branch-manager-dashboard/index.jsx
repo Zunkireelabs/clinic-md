@@ -33,7 +33,7 @@ import ReportsLayout from './components/Reports/ReportsLayout';
 import { isReportView } from './components/Reports/reportRegistry';
 import SettingsLayout from './components/Settings/SettingsLayout';
 import AreaTabs from './components/Area/AreaTabs';
-import { getAreaForView } from './components/Area/areaTabsRegistry';
+import { getAreaForView, getVisibleTabs } from './components/Area/areaTabsRegistry';
 import { isSettingsView } from './components/Settings/settingsRegistry';
 import AttendanceCalendarPage from '../attendance-calendar';
 import { getTodayISO } from '../../utils/periodPresets';
@@ -386,8 +386,11 @@ const BranchManagerDashboard = () => {
 
   // Tabbed areas (Bookings, Packages, plus flagged Memberships / Vouchers) and single pages (Dentists, Attendance, Payroll): each tab is an existing view; the panels keep their own role / Overall guards.
   const areaForView = getAreaForView(viewMode);
+  // New shell: the calendar sits in the Calendar area's tab row, but a role with no other Calendar tab (practitioner) keeps the bare calendar.
+  const showArea = areaForView && !(viewMode === 'calendar' && getVisibleTabs(areaForView, { role: profile?.role, isOverall }).length < 2);
   const renderAreaView = (view) => {
     switch (view) {
+      case 'calendar': return renderCalendarView();
       case 'bookings': return <BookingsViewPanel branchId={branchId} />;
       case 'new-booking': return !isOverall ? <StaffBookingForm onBookingCreated={loadData} /> : null;
       case 'check-booking': return !isOverall ? <CheckBookingPanel branchId={branchId} /> : null;
@@ -414,6 +417,7 @@ const BranchManagerDashboard = () => {
       case 'categories': return !isOverall ? <CategoryManagementPanel /> : null;
       case 'payment-methods': return profile?.role === 'admin' ? <PaymentMethodsPanel /> : null;
       case 'reward-catalog': return CUSTOMER_REFERRALS_ENABLED && ['manager', 'admin'].includes(profile?.role) ? <RewardCatalogPanel /> : null;
+      case 'outreach': return OUTREACH_ENABLED && profile?.role === 'admin' ? <OutreachPanel /> : null; // new shell: Outreach is a Settings page
       case 'audit': return <AuditPanel branchId={branchId} initialRecordId={searchParams.get('recordId') || ''} />;
       default: return null;
     }
@@ -507,12 +511,12 @@ const BranchManagerDashboard = () => {
         asideOpen={isAssistantOpen}
       >
         {viewMode === 'dashboard' && renderDashboardView()}
-        {viewMode === 'calendar' && renderCalendarView()}
+        {viewMode === 'calendar' && !showArea && renderCalendarView()}
         {isReportsView && <ReportsLayout view={viewMode} renderReport={renderReportView} />}
         {isSettingsViewActive && <SettingsLayout view={viewMode} renderSetting={renderSettingView} />}
-        {areaForView && <AreaTabs area={areaForView} view={viewMode}>{renderAreaView(viewMode)}</AreaTabs>}
+        {showArea && <AreaTabs area={areaForView} view={viewMode}>{renderAreaView(viewMode)}</AreaTabs>}
         {viewMode === 'customers' && <PatientsPage branchId={branchId} readOnly={isOverall} />}
-        {OUTREACH_ENABLED && viewMode === 'outreach' && profile?.role === 'admin' && <OutreachPanel />}
+        {OUTREACH_ENABLED && viewMode === 'outreach' && !isSettingsViewActive && profile?.role === 'admin' && <OutreachPanel />}
       </AppShell>
     </>
   );
