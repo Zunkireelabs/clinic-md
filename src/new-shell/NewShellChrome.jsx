@@ -126,6 +126,7 @@ const NewShellChrome = ({ header = {}, banner = null, floating = null, children 
   const { staffLabelPlural } = useIndustry();
   const transfersAvailable = useTransferFeature();
 
+  const offline = header.realtimeStatus === 'disconnected';
   const role = profile?.role || 'staff';
   const isManagerOrAdmin = ['manager', 'admin', 'admin_viewer'].includes(role);
   const orgPath = orgSlug || profile?.organizations?.slug;
@@ -193,33 +194,16 @@ const NewShellChrome = ({ header = {}, banner = null, floating = null, children 
         }
       >
         <div className="app-tokens" style={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-          {/* Slim top strip inside the content frame, right-aligned (Sadin, 2026-11-28): live status, Assistant, bell. */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '6px 12px', flex: '0 0 auto' }}>
-            <div style={{ minWidth: 0 }}>{header.leftExtra}</div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <RealtimeStatus status={header.realtimeStatus} />
-            {header.onToggleAssistant && (
-              <button
-                type="button"
-                onClick={header.onToggleAssistant}
-                aria-pressed={!!header.assistantOpen}
-                aria-label="Assistant"
-                className="h-(--control-h) flex items-center gap-2 px-2.5 sm:px-3 border rounded-spa-lg bg-transparent border-border text-text-primary hover:bg-black/4"
-              >
-                <Icon name="Sparkles" size={16} />
-                <span className="hidden sm:inline text-sm font-body font-body-medium">Assistant</span>
-              </button>
-            )}
-            <div className="[&>button]:h-(--control-h) [&>button]:w-(--control-h) [&>button]:p-0 [&>button]:flex [&>button]:items-center [&>button]:justify-center [&>button]:rounded-spa-lg [&>button]:text-text-secondary [&>button:hover]:bg-black/4">
-              <NotificationBell
-                notifications={header.notifications}
-                unreadCount={header.unreadCount}
-                onMarkAllRead={header.onMarkAllRead}
-                onItemClick={header.onItemClick}
-              />
+          {offline && (
+            <div role="status" className="bg-red-50 border-b border-red-200 px-4 sm:px-6 lg:px-8 py-2" style={{ flex: '0 0 auto' }}>
+              <div className="flex items-center space-x-2 text-red-700">
+                <Icon name="WifiOff" size={16} />
+                <span className="font-body font-body-medium text-sm">Live updates paused. Data may be out of date.</span>
+              </div>
             </div>
-            </div>
-          </div>
+          )}
+          {/* No top bar (locked boards). The page's own actions (header.leftExtra, e.g. the Home period filter) sit right-aligned at the top of the content, only when a page passes one. */}
+          {header.leftExtra && <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '12px 16px 0', flex: '0 0 auto' }}>{header.leftExtra}</div>}
           {floating}
           <div style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>{children}</div>
         </div>
