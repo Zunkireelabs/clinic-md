@@ -30,4 +30,13 @@ describe('practitioner access to the dashboard view', () => {
       expect(views((await load(true)).getNav(c))).toEqual(views((await load(false)).getNav(c)));
     }
   });
+
+  it('landing: flag on, every role starts from Home; flag off, staff and practitioner keep the calendar', async () => {
+    const on = await load(true); const off = await load(false);
+    for (const role of ['staff', 'manager', 'admin', 'admin_viewer', 'practitioner']) expect(on.landingView(role)).toBe('dashboard');
+    expect(off.landingView('staff')).toBe('calendar');
+    expect(off.landingView('practitioner')).toBe('calendar');
+    expect(off.landingView('manager')).toBe('dashboard');
+    expect(off.landingView('admin')).toBe('dashboard');
+  });
 });

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { landingView } from '../../navigation/navRegistry';
 import Icon from '../../components/AppIcon';
 import AppShell from '../../components/ui/AppShell';
 import AreaTabs from '../branch-manager-dashboard/components/Area/AreaTabs';
@@ -37,7 +38,7 @@ const BranchStaffDashboard = () => {
     setSearchParams({ view: 'bookings' });
   };
 
-  const viewMode = searchParams.get('view') || 'calendar'; // staff land on the calendar; the sidebar's Dashboard link is ?view=dashboard
+  const viewMode = searchParams.get('view') || landingView('staff'); // staff land on the calendar; the sidebar's Dashboard link is ?view=dashboard
 
   const [filters, setFilters] = useState({
     dateRange: 'today',

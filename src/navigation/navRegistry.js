@@ -23,6 +23,9 @@ const WITH_PRACTITIONER = (roles) => [...roles, 'practitioner'];
 // flag off, 'dashboard' is the old dashboard, which shows clinic money, so the practitioner must not gain it.
 const DASHBOARD_ROLES = NEW_SHELL_ENABLED ? WITH_PRACTITIONER(ALL) : ALL;
 // The views a practitioner may open (page guard in branch-manager-dashboard); anything else falls back to the calendar.
+// The view a role opens when the URL has no ?view= (after sign-in too). With the new shell everyone starts the day from Home (PRODUCT-BRIEF §11);
+// flag off it is today's rule: staff and practitioner open the calendar, the rest the dashboard. An explicit ?view= always wins.
+export const landingView = (role) => (NEW_SHELL_ENABLED || !(role === 'staff' || role === 'practitioner') ? 'dashboard' : 'calendar');
 export const PRACTITIONER_VIEWS = NEW_SHELL_ENABLED ? ['dashboard', 'calendar', 'customers'] : ['calendar', 'customers'];
 
 const flagged = (enabled, items) => (enabled ? items : []);

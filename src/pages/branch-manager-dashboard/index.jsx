@@ -4,7 +4,7 @@ import Icon from '../../components/AppIcon';
 import Button from '../../components/ui/Button';
 import { useAuth } from '../../contexts/AuthContext';
 import { useBranch } from '../../contexts/BranchContext';
-import { PRACTITIONER_VIEWS } from '../../navigation/navRegistry';
+import { PRACTITIONER_VIEWS, landingView } from '../../navigation/navRegistry';
 import AppShell from '../../components/ui/AppShell';
 import { fetchBookings, fetchDentists, updateBookingStatus, fetchPendingDiscounts } from '../../services/api';
 import { transformBookings, toDbStatus } from '../../services/bookingTransformers';
@@ -88,8 +88,8 @@ const BranchManagerDashboard = () => {
   const isPractitioner = profile?.role === 'practitioner';
   const requestedView = searchParams.get('view');
   const viewMode = isPractitioner
-    ? (PRACTITIONER_VIEWS.includes(requestedView) ? requestedView : 'calendar')
-    : (requestedView || 'dashboard');
+    ? (PRACTITIONER_VIEWS.includes(requestedView) ? requestedView : (requestedView ? 'calendar' : landingView('practitioner')))
+    : (requestedView || landingView(profile?.role));
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [newBookingNotification, setNewBookingNotification] = useState(null);
@@ -223,7 +223,7 @@ const BranchManagerDashboard = () => {
   }, [branchId, isOverall, loadData]);
 
   useEffect(() => {
-    if (isPractitioner && !PRACTITIONER_VIEWS.includes(requestedView)) navigate('?view=calendar', { replace: true });
+    if (isPractitioner && requestedView && !PRACTITIONER_VIEWS.includes(requestedView)) navigate('?view=calendar', { replace: true });
   }, [isPractitioner, requestedView, navigate]);
 
   // Overall is read-only: redirect away from booking-creation / per-branch write views.
