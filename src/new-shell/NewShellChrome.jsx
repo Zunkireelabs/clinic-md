@@ -155,6 +155,7 @@ const NewShellChrome = ({ header = {}, banner = null, floating = null, children 
     const initialsOf = initials(profile?.full_name);
     return (
       <Theme theme={clinicTheme} mode="light">
+        {/* header.leftExtra (the old dashboard's period filter) is dropped on phone; CMD-76's Home hides that filter. */}
         <div className="app-tokens" style={{ height: '100dvh', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
           <header style={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 4, minHeight: 56, boxSizing: 'border-box', padding: '0 8px 0 8px', borderBottom: '1px solid var(--color-border)', background: 'var(--color-background-body)' }}>
             <div style={{ flex: '1 1 auto', minWidth: 0 }}><BranchMenu /></div>

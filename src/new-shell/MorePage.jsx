@@ -16,11 +16,11 @@ const Row = ({ icon, label, to, onClick }) => {
 const MorePage = ({ more, basePath, onToggleAssistant }) => {
   const { profile, signOut } = useAuth();
   const name = profile?.full_name || 'Account';
-  const group = { margin: '0 -16px', background: '#ffffff', borderBottom: '1px solid var(--color-border)' };
+  const group = { margin: '0 -16px', background: 'var(--color-surface)', borderBottom: '1px solid var(--color-border)' };
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16, padding: 16, minHeight: '100%', boxSizing: 'border-box', background: '#f0f0f0' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16, padding: 16, minHeight: '100%', boxSizing: 'border-box', background: 'var(--color-background-body)' }}>
       <h1 style={{ margin: 0, fontSize: 24, fontWeight: 600 }}>More</h1>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 16, borderRadius: 12, background: '#ffffff', border: '1px solid var(--color-border)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 16, borderRadius: 12, background: 'var(--color-surface)', border: '1px solid var(--color-border)' }}>
         <span aria-hidden style={{ flex: '0 0 44px', height: 44, borderRadius: 9999, background: 'var(--color-border)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 600 }}>{initials(name)}</span>
         <span style={{ minWidth: 0 }}>
           <span style={{ display: 'block', fontWeight: 600 }}>{name}</span>
@@ -33,7 +33,7 @@ const MorePage = ({ more, basePath, onToggleAssistant }) => {
           {onToggleAssistant && <Row icon="Sparkles" label="Assistant" onClick={onToggleAssistant} />}
         </div>
       )}
-      <button type="button" onClick={() => signOut()} style={{ height: 44, borderRadius: 10, border: 0, background: 'rgba(0,0,0,0.06)', color: 'var(--color-text-primary)', fontWeight: 500, cursor: 'pointer' }}>Sign out</button>
+      <button type="button" onClick={() => signOut()} style={{ height: 44, borderRadius: 10, border: 0, background: 'var(--color-background-gray)', color: 'var(--color-text-primary)', fontWeight: 500, cursor: 'pointer' }}>Sign out</button>
     </div>
   );
 };
