@@ -106,7 +106,7 @@ function TodayRows({ rows }) {
   );
 }
 
-const ROLE_LABEL = { staff: 'Front desk', manager: 'Manager', practitioner: 'Practitioner' };
+const ROLE_LABEL = { staff: 'Front desk', manager: 'Manager', admin: 'Owner', admin_viewer: 'Viewer', practitioner: 'Practitioner' };
 const npr = (n) => `NPR ${Number(n).toLocaleString('en-IN')}`;
 const initialsOf = (name = '') => name.replace(/^Dr\.?\s+/i, '').trim().split(/\s+/).filter(Boolean).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
 const rowLine = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '12px 0' };
