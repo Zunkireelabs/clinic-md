@@ -95,8 +95,9 @@ BEGIN
              GROUP BY sp.agent, sp.branch_id ORDER BY sum(sp.cost_npr) DESC LIMIT 3) t), '[]'::jsonb));
 END $$;
 
--- why agents are paused for the whole clinic, and since when; no amounts, so every staff role may read it. paused: NULL | AI_OFF | BUDGET_USED_UP.
--- A clinic with no budget row at all is NOT shown as paused (nothing was used up); per-agent AGENT_OFF is not a Home pause.
+-- why agents are paused for the whole clinic, and since when; no amounts, so every staff role may read it. paused: NULL | AI_OFF | NO_BUDGET | BUDGET_USED_UP.
+-- AI on and no budget row at all = NO_BUDGET ("No AI budget set"; 016: 'none' blocks every agent except the Scribe), not BUDGET_USED_UP, and no 'since'.
+-- Per-agent AGENT_OFF is not a Home pause.
 CREATE FUNCTION public._home_pause(p_org uuid) RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
 DECLARE v_on boolean; s jsonb; v_since timestamptz; v_ms timestamptz;
 BEGIN
@@ -108,6 +109,7 @@ BEGIN
     RETURN jsonb_build_object('paused', 'AI_OFF', 'since', v_since);
   END IF;
   s := public.ai_budget_status(p_org);
+  IF s ->> 'state' = 'none' THEN RETURN jsonb_build_object('paused', 'NO_BUDGET', 'since', NULL); END IF;
   IF s ->> 'state' = 'used_up' THEN
     v_ms := ((s ->> 'month')::date)::timestamp AT TIME ZONE 'Asia/Kathmandu';
     SELECT min(t.created_at) INTO v_since FROM (
@@ -193,7 +195,7 @@ END $$;
 -- 5. Needs you ------------------------------------------------------------------------------------------------------------------------
 -- One row per card, urgent first, then newest; notes to sign come last, oldest first. The badge on the screen = the row count. Who sees what (CMD-76 section 3):
 --   staff         handoff (not clinical-for-a-practitioner), approval, exception, not_confirmed (one row per booking date), waiting_for_person (only while paused)
---   manager       handoff assigned to them, approval, exception, double_booking, waiting_for_person
+--   manager       handoff assigned to them or unrouted (no assignee and no practitioner), approval, exception, double_booking, waiting_for_person
 --   practitioner  handoff (clinical, routed to their dentist profile), note_to_sign
 --   admin / viewer  budget (warn or used up), waiting_for_person
 CREATE FUNCTION public.home_needs_you(p_branch uuid DEFAULT NULL)
@@ -214,7 +216,7 @@ BEGIN
       FROM public.conversations c LEFT JOIN public.customers cu ON cu.id = c.customer_id
      WHERE c.org_id = v_org AND c.state = 'needs_person' AND c.branch_id = ANY (v_scope)
        AND CASE v_role WHEN 'staff' THEN (c.handoff_reason IS DISTINCT FROM 'clinical' OR c.practitioner_id IS NULL)
-                       WHEN 'manager' THEN c.assigned_to = auth.uid()
+                       WHEN 'manager' THEN (c.assigned_to = auth.uid() OR (c.assigned_to IS NULL AND c.practitioner_id IS NULL))
                        WHEN 'practitioner' THEN c.handoff_reason = 'clinical' AND c.practitioner_id IS NOT NULL AND c.practitioner_id = v_dentist
                        ELSE false END
     UNION ALL
@@ -388,7 +390,7 @@ BEGIN
 END $$;
 
 -- 8. the paused banner ------------------------------------------------------------------------------------------------------------------
--- paused: NULL | AI_OFF | BUDGET_USED_UP; since: when it began where that can be derived. budget (spent, amount, pct, month, state): the owner only; a manager gets the reason, never the amounts.
+-- paused: NULL | AI_OFF | NO_BUDGET | BUDGET_USED_UP; since: when it began where that can be derived. budget (spent, amount, pct, month, state): the owner only; a manager gets the reason, never the amounts.
 -- DEFINER because the AI switch and the budget are not readable by RLS; the caller's scope and role are checked first.
 CREATE FUNCTION public.home_agents_status(p_branch uuid DEFAULT NULL) RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
 DECLARE v_scope uuid[] := public._home_scope(p_branch); v_org uuid := public.get_user_org_id(); v_pause jsonb := public._home_pause(public.get_user_org_id()); v_bud jsonb := public._home_budget(public.get_user_org_id());

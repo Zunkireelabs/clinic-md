@@ -4199,11 +4199,11 @@ BEGIN
     AND (SELECT (e #>> '{payload,count}') FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'not_confirmed' AND e #>> '{payload,date}' = v_today::text) = '1'
     AND (SELECT (e #>> '{payload,count}') FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'not_confirmed' AND e #>> '{payload,date}' = (v_today + 1)::text) = '2'
     AND (SELECT (e #>> '{payload,count}') FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'not_confirmed' AND e #>> '{payload,date}' = (v_today + 2)::text) = '1', r::text);
-  PERFORM pg_temp.h_chk('needs you, front desk: no note_to_sign, no double_booking, no budget (those are other roles'' cards); 6 rows in all', NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'kind' IN ('note_to_sign', 'double_booking', 'budget', 'waiting_for_person'))
-    AND jsonb_array_length(r) = 6, r::text);
+  PERFORM pg_temp.h_chk('needs you, front desk: no note_to_sign, no double_booking, no budget (those are other roles'' cards); the waiting_for_person card (NO_BUDGET, 5) because AI is on with no budget; 7 rows in all', NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'kind' IN ('note_to_sign', 'double_booking', 'budget'))
+    AND (SELECT e #>> '{payload,paused}' FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'waiting_for_person') = 'NO_BUDGET' AND jsonb_array_length(r) = 7, r::text);
   r := pg_temp.act_run('h_mgr', 'SELECT coalesce(jsonb_agg(to_jsonb(n)), ''[]''::jsonb) FROM public.home_needs_you() n', 0);
-  PERFORM pg_temp.h_chk('needs you, manager: only the hand-off assigned to them (n2) with who assigned it, the one draft, and exactly ONE double booking (X1 / X2 on Chair HA)',
-    (SELECT count(*) FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'handoff') = 1 AND (SELECT e #>> '{ref,conversation_id}' FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'handoff') = n2::text
+  PERFORM pg_temp.h_chk('needs you, manager: the hand-off assigned to them (n2) and the unrouted one (n1: no assignee, no practitioner), NOT the ones routed to a practitioner (n3, n4, n6) or in h2 (n5); the one draft; and exactly ONE double booking (X1 / X2 on Chair HA)',
+    (SELECT count(*) FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'handoff') = 2 AND (SELECT array_agg(e #>> '{ref,conversation_id}' ORDER BY e #>> '{ref,conversation_id}') FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'handoff') = (SELECT array_agg(x ORDER BY x) FROM unnest(ARRAY[n1::text, n2::text]) x)
     AND (SELECT count(*) FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'approval') = 1
     AND (SELECT count(*) FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'double_booking') = 1
     AND (SELECT e #>> '{payload,chair}' FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'double_booking') = 'Chair HA'
@@ -4225,7 +4225,8 @@ BEGIN
   r := pg_temp.act_run('practitioner', 'SELECT coalesce(jsonb_agg(to_jsonb(n)), ''[]''::jsonb) FROM public.home_needs_you() n', 0);
   PERFORM pg_temp.h_chk('needs you, a practitioner with nothing: an empty list, not an error', jsonb_array_length(r) = 0, r::text);
   r := pg_temp.act_run('admin', format('SELECT coalesce(jsonb_agg(to_jsonb(n)), ''[]''::jsonb) FROM public.home_needs_you(%L) n', h1), 0);
-  PERFORM pg_temp.h_chk('needs you, owner with h1 (AI on, no budget yet): no hand-offs, drafts, flags or notes; nothing to show yet', jsonb_array_length(r) = 0, r::text);
+  PERFORM pg_temp.h_chk('needs you, owner with h1 (AI on, no budget yet): no hand-offs, drafts, flags, notes or budget card; only the waiting_for_person card, reason NO_BUDGET, 5 conversations',
+    jsonb_array_length(r) = 1 AND r -> 0 ->> 'kind' = 'waiting_for_person' AND r -> 0 #>> '{payload,paused}' = 'NO_BUDGET' AND (r -> 0 #>> '{payload,count}') = '5', r::text);
   r := pg_temp.act_run('h_staff', format('SELECT coalesce(jsonb_agg(to_jsonb(n)), ''[]''::jsonb) FROM public.home_needs_you(%L) n', h2), 0);
   PERFORM pg_temp.h_chk('needs you: staff of h1 asking for h2 gets 42501', pg_temp.act_code(r) = 'raised:42501', r::text);
   r := pg_temp.act_run('admin_of_OTHER_org', 'SELECT coalesce(jsonb_agg(to_jsonb(n)), ''[]''::jsonb) FROM public.home_needs_you() n', 0);
@@ -4235,9 +4236,9 @@ BEGIN
 
   -- ================= home_agents_status + the paused cards, in three steps: no budget, 82 % used, used up; then the AI switch =================
   r := pg_temp.act_run('admin', format('SELECT public.home_agents_status(%L)', h1), 0);
-  PERFORM pg_temp.h_chk('status, owner, AI on and no budget set: not paused; the owner gets the budget block (state none)', jsonb_typeof(r -> 'paused') = 'null' AND r #>> '{budget,state}' = 'none', r::text);
+  PERFORM pg_temp.h_chk('status, owner, AI on and no budget set: NO_BUDGET (not BUDGET_USED_UP), no since; the owner gets the budget block (state none)', r ->> 'paused' = 'NO_BUDGET' AND jsonb_typeof(r -> 'since') = 'null' AND r #>> '{budget,state}' = 'none', r::text);
   r := pg_temp.act_run('h_mgr', 'SELECT public.home_agents_status()', 0);
-  PERFORM pg_temp.h_chk('status, manager: not paused and NO budget block', jsonb_typeof(r -> 'paused') = 'null' AND NOT r ? 'budget', r::text);
+  PERFORM pg_temp.h_chk('status, manager, AI on and no budget set: NO_BUDGET and NO budget block', r ->> 'paused' = 'NO_BUDGET' AND NOT r ? 'budget', r::text);
   INSERT INTO ai_budgets (org_id, month, amount_npr, set_by) VALUES (oa, (v_ms AT TIME ZONE 'Asia/Kathmandu')::date, 8000, u_admin);
   INSERT INTO ai_spend (org_id, branch_id, agent, job, provider, model, cost_npr, created_at) VALUES (oa, h1, 'front_desk', 'text', 'p', 'm', 6000, v_ms + interval '1 minute'), (oa, h2, 'follow_up', 'text', 'p', 'm', 560, v_ms + interval '1 minute');
   r := pg_temp.act_run('admin', format('SELECT coalesce(jsonb_agg(to_jsonb(n)), ''[]''::jsonb) FROM public.home_needs_you(%L) n', h1), 0);
