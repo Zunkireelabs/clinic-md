@@ -11,6 +11,8 @@ const make = (rpcs: Array<{ data: ActionResult | null; error: { message: string 
     eraseRpc: vi.fn(async () => queue.shift() ?? { data: null, error: { message: 'no more' } }),
     listAudioPaths: vi.fn(async () => ['o/b1/r1.webm', 'o/b1/r2.webm']),
     removeAudio: vi.fn(async (p: string[]) => ({ removed: p, error: null })),
+    listImagePaths: vi.fn(async () => []),
+    removeImages: vi.fn(async (p: string[]) => ({ removed: p, error: null })),
     deleteAuthUser: vi.fn(async () => true),
     log: vi.fn(),
     ...over,
@@ -54,6 +56,24 @@ describe('runPatientErase', () => {
     expect(r.body.data.deleted_recordings).toBe(2);
   });
 
+  it('IMAGE_FILES_REMAIN: deletes the X-rays and photos too, then runs the database step again', async () => {
+    const deps = make([{ data: refuse('IMAGE_FILES_REMAIN'), error: null }, { data: ok(), error: null }], { listImagePaths: vi.fn(async () => ['o/b1/x.jpg']) });
+    const r = await runPatientErase(deps, input);
+    expect(deps.removeImages).toHaveBeenCalledWith(['o/b1/x.jpg']);
+    expect(deps.removeAudio).toHaveBeenCalledWith(['o/b1/r1.webm', 'o/b1/r2.webm']);
+    expect(deps.eraseRpc).toHaveBeenCalledTimes(2);
+    expect(r.status).toBe(200);
+    expect(r.body.data.deleted_recordings).toBe(3);
+  });
+
+  it('an image that cannot be deleted stops before the database step', async () => {
+    const deps = make([{ data: refuse('IMAGE_FILES_REMAIN'), error: null }], { listImagePaths: vi.fn(async () => ['o/b1/x.jpg']), removeImages: vi.fn(async () => ({ removed: [], error: 'boom' })) });
+    const r = await runPatientErase(deps, input);
+    expect(r.status).toBe(502);
+    expect(deps.eraseRpc).toHaveBeenCalledTimes(1);
+    expect(deps.log).toHaveBeenCalledWith('error', expect.stringContaining('nothing was erased'), expect.objectContaining({ left: ['o/b1/x.jpg'] }));
+  });
+
   it('a partial delete stops before the database step and says the patient was NOT erased', async () => {
     const deps = make([{ data: refuse('AUDIO_FILES_REMAIN'), error: null }], { removeAudio: vi.fn(async () => ({ removed: ['o/b1/r1.webm'], error: 'boom' })) });
     const r = await runPatientErase(deps, input);
@@ -68,7 +88,7 @@ describe('runPatientErase', () => {
     const r = await runPatientErase(deps, input);
     expect(r.status).toBe(500);
     expect(r.body.error?.code).toBe('ERASE_INCOMPLETE');
-    expect(deps.log).toHaveBeenCalledWith('error', expect.stringContaining('recordings are gone'), expect.objectContaining({ deleted: ['o/b1/r1.webm', 'o/b1/r2.webm'], error: 'db down' }));
+    expect(deps.log).toHaveBeenCalledWith('error', expect.stringContaining('files are gone'), expect.objectContaining({ deleted: ['o/b1/r1.webm', 'o/b1/r2.webm'], error: 'db down' }));
   });
 
   it('files deleted but the database refuses the second time: the refusal comes back with the count', async () => {

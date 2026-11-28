@@ -62,6 +62,13 @@ try {
   const { error: xe } = await service.storage.from('consultation-images').upload(xray, new Blob(['fake image']), { contentType: 'image/jpeg' });
   if (xe) throw xe;
   made.objects.push(['consultation-images', xray]);
+  // CMD-175: the consultation is SIGNED and lists the X-ray (026 locks it against the authenticated Storage API; erase, as service_role, must still remove it)
+  // the photo path above names a file that does not exist (an earlier failed erase / retention): erase must still succeed
+  const { error: se } = await service.from('consultations').update({ xray_image_paths: [xray], photo_image_paths: [`${org}/${bk.id}/photo-gone-${sfx}.jpg`], signed_at: new Date().toISOString() }).eq('customer_id', cust.id);
+  if (se) throw se;
+  await service.from('consultations').update({ audio_paths: [audio, `${org}/${bk.id}/rec-gone-${sfx}.webm`] }).eq('customer_id', cust.id);   // plus a dangling recording path
+  const lockDel = await admin.client.storage.from('consultation-images').remove([xray]);
+  check('026 lock: the owner cannot delete a SIGNED note\'s X-ray through the Storage API', await exists('consultation-images', xray), JSON.stringify(lockDel));
   const sUrl = await staff.client.storage.from('consultation-images').createSignedUrl(xray, 60);
   check('WALL (Storage API): front desk cannot get a signed URL for an X-ray', !!sUrl.error || !sUrl.data?.signedUrl, JSON.stringify(sUrl));
   const sDl = await staff.client.storage.from('consultation-images').download(xray);
@@ -108,8 +115,11 @@ try {
   const { data: after } = await service.from('customers').select('full_name, phone, email, erased_at').eq('id', cust.id).single();
   check('  ... the patient is wiped and relabelled', /^Erased patient P-\d{5}$/.test(after.full_name) && after.phone === null && after.email === null && after.erased_at !== null, JSON.stringify(after));
   const { data: con } = await service.from('consultations').select('doctor_notes, transcript, audio_paths').eq('customer_id', cust.id).single();
+  check('  ... the SIGNED note\'s X-ray is gone from Storage', !(await exists('consultation-images', xray)));
+  const { data: con2 } = await service.from('consultations').select('xray_image_paths, photo_image_paths').eq('customer_id', cust.id).single();
+  check('  ... and its image paths are cleared', con2.xray_image_paths.length === 0 && con2.photo_image_paths.length === 0, JSON.stringify(con2));
   check('  ... the clinical note is kept, the transcript and recording paths are gone', con.doctor_notes === 'kept note' && con.transcript === null && con.audio_paths.length === 0);
-  check('  ... the result carries no auth ids', r.body.data?.auth_user_ids === undefined && r.body.data?.deleted_recordings === 1);
+  check('  ... the result carries no auth ids', r.body.data?.auth_user_ids === undefined && r.body.data?.deleted_recordings === 2);
 
   // 6. again: refused
   r = await run(admin.client, 'admin');
