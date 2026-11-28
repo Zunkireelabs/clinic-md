@@ -29,6 +29,22 @@ const ACTIONS = {
     args: ({ actionId, reason }) => ({ p_action_id: actionId, p_reason: reason ?? null }),
   },
 
+  // ── Home (CMD-76): approve or reject an agent draft, and take over or assign a hand-off. Existing RPCs (016, 013); permissions stay in them. ──
+  // `editedInputs` is the edited draft for "Edit and approve" (null = approve as drafted).
+  'approval.approve': {
+    rpc: 'act_work_approve',
+    args: ({ itemId, editedInputs }) => ({ p_item: itemId, p_edited_inputs: editedInputs ?? null }),
+  },
+  'approval.reject': {
+    rpc: 'act_work_reject',
+    args: ({ itemId, reason }) => ({ p_item: itemId, p_reason: reason ?? null }),
+  },
+  'conversation.take_over': { rpc: 'act_conversation_take_over', args: ({ conversationId }) => ({ p_conversation: conversationId }) },
+  'conversation.assign': {
+    rpc: 'act_conversation_assign',
+    args: ({ conversationId, userId, note }) => ({ p_conversation: conversationId, p_user: userId, p_note: note ?? null }),
+  },
+
   // ── Patients (migration-019, CMD-100). Every write is an action with an audit row; nothing here writes the tables directly. ──
   // `data` is the patient's fields (full_name, phone, ...). An existing phone comes back as ok:false, error.code PHONE_EXISTS and
   // data.matches (the screen asks "same family?"); call again with joinCustomerId to add the new patient to that family.
