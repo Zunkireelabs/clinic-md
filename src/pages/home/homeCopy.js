@@ -95,3 +95,8 @@ export function stamp(iso, now = new Date()) {
   if (day(d) === day(new Date(now.getTime() - 24 * 3600 * 1000))) return `Yesterday ${time}`;
   return `${k(d, { day: 'numeric', month: 'short' })} ${time}`;
 }
+
+// Hand-off reasons as readable labels (the value in the data is the raw enum).
+const REASONS = { urgent: 'Urgent', clinical: 'Clinical question', discount: 'Discount request', complaint: 'Complaint', asks_to_change: 'Change request', unclear: 'Unclear request', other: 'Other' };
+export const reasonLabel = (r) => REASONS[r] || null;
+export const REJECT_REASONS = ['Wrong patient', 'Wrong timing', 'Wrong wording', 'Should not send'];

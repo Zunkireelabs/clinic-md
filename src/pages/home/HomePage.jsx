@@ -13,9 +13,10 @@ import { runAction } from '../../services/actions';
 import { useHomeData } from './useHomeData';
 import SectionState from './components/SectionState';
 import ActivityRow from './components/ActivityRow';
+import ApprovalCard from './components/ApprovalCard';
 import { NeedsCard, WhoActed, SmallButton, MainButton, useRun, timeOf } from './components/cards';
 import './home.css';
-import { homeRole, greetingWord, greetingName, countLine, numberLabel, activitySentence, sinceLabel, shortClock, agentLabel, dayWord } from './homeCopy';
+import { homeRole, greetingWord, greetingName, countLine, numberLabel, activitySentence, sinceLabel, shortClock, agentLabel, dayWord, reasonLabel } from './homeCopy';
 
 // Banner copy (HomeFrontDeskPaused). AI_OFF is the clinic's own switch, per the lead; the outage reason has no data source yet.
 const PAUSE = {
@@ -33,25 +34,9 @@ function HandoffCard({ item, onChanged }) {
   return (
     <NeedsCard
       chips={<>{item.urgent ? <Badge variant="red" label="Urgent" /> : null}<WhoActed kind="agent" label={`${agentLabel(p.agent)} handed off`} />{p.channel ? <Badge variant="neutral" label={p.channel} /> : null}</>}
-      time={timeOf(item.created_at)} title={p.patient_name ? `${p.patient_name}${p.reason ? ` · ${p.reason}` : ''}` : (p.reason || 'Conversation needs a person')}
+      time={timeOf(item.created_at)} title={p.patient_name ? `${p.patient_name}${reasonLabel(p.reason) ? ` · ${reasonLabel(p.reason)}` : ''}` : (reasonLabel(p.reason) || 'Conversation needs a person')}
       actions={<><MainButton label="Take over" isLoading={busy} onClick={take} />{p.patient_phone ? <SmallButton label="Call" href={`tel:${p.patient_phone}`} /> : null}</>}
     >{p.summary ? <Text color="secondary">{p.summary}</Text> : null}</NeedsCard>
-  );
-}
-
-function ApprovalCard({ item, onChanged }) {
-  const p = item.payload; const toast = useToast(); const [busy, run] = useRun();
-  const act = (name, inputs, ok) => run(async () => {
-    const r = await runAction(name, inputs);
-    if (r.ok) { toast({ message: ok }); onChanged(); } else toast({ message: r.error?.message || 'That did not work', type: 'error' });
-  });
-  return (
-    <NeedsCard
-      chips={<><WhoActed kind="agent" label={`${agentLabel(p.agent)} drafted`} /></>}
-      time={timeOf(item.created_at)} title={p.title || 'A draft needs your approval'}
-      actions={<><MainButton label="Approve and send" isLoading={busy} onClick={() => act('approval.approve', { itemId: item.ref.work_item_id }, 'Approved')} />
-        <SmallButton label="Reject" isLoading={busy} onClick={() => act('approval.reject', { itemId: item.ref.work_item_id }, 'Rejected')} /></>}
-    >{p.summary ? <div style={{ background: 'var(--color-background-muted)', borderRadius: 12, padding: '12px 16px' }}><Text>{p.summary}</Text></div> : null}</NeedsCard>
   );
 }
 

@@ -54,3 +54,6 @@ describe('card copy helpers', () => {
     expect(stamp('2026-11-27T16:00:00Z', now)).toMatch(/^Yesterday /);
   });
 });
+
+import { reasonLabel } from './homeCopy';
+it('labels hand-off reasons and ignores unknown ones', () => { expect(reasonLabel('discount')).toBe('Discount request'); expect(reasonLabel('zzz')).toBeNull(); });
