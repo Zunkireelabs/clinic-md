@@ -55,10 +55,10 @@ const BranchMenu = () => {
 
   const row = (
     <span style={{ display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left', width: '100%' }}>
-      <span aria-hidden style={{ flex: '0 0 32px', height: 32, borderRadius: 10, background: 'var(--color-background-inverse, #1b1b1b)', color: 'var(--color-text-inverse, #fff)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 12 }}>{initials(orgName)}</span>
+      <span aria-hidden style={{ flex: '0 0 32px', height: 32, borderRadius: 10, background: 'var(--color-text-primary)', color: 'var(--color-background-body)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 12 }}>{initials(orgName)}</span>
       <span style={{ flex: 1, minWidth: 0 }}>
         <span style={{ display: 'block', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{orgName}</span>
-        <span style={{ display: 'block', fontSize: 12, opacity: 0.7, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{current}</span>
+        <span style={{ display: 'block', fontSize: 12, color: 'var(--color-text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{current}</span>
       </span>
       {switchable && <Icon name="ChevronsUpDown" size={16} />}
     </span>
@@ -74,7 +74,7 @@ const BranchMenu = () => {
       items={items}
       menuWidth={240}
       renderTrigger={(props) => (
-        <button type="button" aria-label={`Switch branch: ${orgName}, ${current}`} {...props} style={{ width: '100%', padding: '6px 8px', border: 0, borderRadius: 10, background: 'transparent', color: 'inherit', cursor: 'pointer' }}>{row}</button>
+        <button type="button" className="focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-gray-900" aria-label={`Switch branch: ${orgName}, ${current}`} {...props} style={{ width: '100%', padding: '6px 8px', border: 0, borderRadius: 10, background: 'transparent', color: 'inherit', cursor: 'pointer' }}>{row}</button>
       )}
     />
   );
@@ -94,11 +94,11 @@ const UserMenu = () => {
       placement="above"
       menuWidth={220}
       renderTrigger={(props) => (
-        <button type="button" aria-label="Account menu" {...props} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', border: 0, borderTop: '1px solid var(--color-border-subtle, rgba(0,0,0,0.08))', background: 'transparent', color: 'inherit', textAlign: 'left', cursor: 'pointer' }}>
-          <span aria-hidden style={{ flex: '0 0 28px', height: 28, borderRadius: 9999, background: 'var(--color-background-neutral, #e2e2e2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 600, fontSize: 12 }}>{initials(name)}</span>
+        <button type="button" className="focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-gray-900" aria-label="Account menu" {...props} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', border: 0, borderTop: '1px solid var(--color-border)', background: 'transparent', color: 'inherit', textAlign: 'left', cursor: 'pointer' }}>
+          <span aria-hidden style={{ flex: '0 0 28px', height: 28, borderRadius: 9999, background: 'var(--color-border)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 600, fontSize: 12 }}>{initials(name)}</span>
           <span style={{ minWidth: 0 }}>
             <span style={{ display: 'block', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
-            <span style={{ display: 'block', fontSize: 12, opacity: 0.7 }}>{ROLE_LABELS[profile?.role] || 'Staff'}</span>
+            <span style={{ display: 'block', fontSize: 12, color: 'var(--color-text-secondary)' }}>{ROLE_LABELS[profile?.role] || 'Staff'}</span>
           </span>
         </button>
       )}
@@ -151,7 +151,9 @@ const NewShellChrome = ({ header = {}, banner = null, floating = null, children 
       >
         <div style={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
           {/* Slim top strip inside the content frame, right-aligned (Sadin, 2026-11-28): live status, Assistant, bell. */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8, padding: '6px 12px', flex: '0 0 auto' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '6px 12px', flex: '0 0 auto' }}>
+            <div style={{ minWidth: 0 }}>{header.leftExtra}</div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <RealtimeStatus status={header.realtimeStatus} />
             {header.onToggleAssistant && (
               <button
@@ -172,6 +174,7 @@ const NewShellChrome = ({ header = {}, banner = null, floating = null, children 
                 onMarkAllRead={header.onMarkAllRead}
                 onItemClick={header.onItemClick}
               />
+            </div>
             </div>
           </div>
           {floating}
