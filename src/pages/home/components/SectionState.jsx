@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Card } from '@astryxdesign/core/Card';
-import { Text } from '@astryxdesign/core/Text';
 import Icon from '../../../components/AppIcon';
 import { Button } from '@astryxdesign/core/Button';
 import { VStack } from '@astryxdesign/core/Stack';
@@ -25,10 +24,9 @@ export function EmptyCard({ icon, tone = 'gray', title, text, actions }) {
   const [bg, fg] = TONES[tone];
   return (
     <Card padding={6}>
-      <VStack gap={2} align="center">
+      <VStack gap={4} align="center">
         <span aria-hidden style={{ width: 40, height: 40, borderRadius: 999, background: bg, color: fg, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Icon name={icon} size={18} /></span>
-        <Text weight="semibold">{title}</Text>
-        {text ? <Text type="caption" color="secondary" justify="center">{text}</Text> : null}
+        <VStack gap={1} align="center"><h3 className="home-empty-title">{title}</h3>{text ? <p className="home-empty-text">{text}</p> : null}</VStack>
         {actions}
       </VStack>
     </Card>

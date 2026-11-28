@@ -7,3 +7,5 @@
 .home-columns { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 24px; align-items: start; }
 @media (max-width: 1099px) { .home-columns { grid-template-columns: minmax(0, 1fr); } }
 .home-link { color: inherit; text-decoration: underline; font: inherit; }
+.home-empty-title { font-size: 18px; line-height: 24px; font-weight: 600; margin: 0; }
+.home-empty-text { font-size: 14px; line-height: 20px; max-width: 300px; text-align: center; color: var(--color-text-secondary); margin: 0; }
