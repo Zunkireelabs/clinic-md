@@ -11,7 +11,8 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useBranch } from '../../contexts/BranchContext';
 import { runAction } from '../../services/actions';
 import { useHomeData } from './useHomeData';
-import SectionState from './components/SectionState';
+import SectionState, { useAfter } from './components/SectionState';
+import { NeedsSkeleton, TodaySkeleton, DoneSkeleton, HeaderLineSkeleton, HeaderNumberSkeleton } from './components/skeletons';
 import ActivityRow from './components/ActivityRow';
 import ApprovalCard from './components/ApprovalCard';
 import { NeedsCard, WhoActed, SmallButton, MainButton, useRun, timeOf } from './components/cards';
@@ -73,7 +74,7 @@ function NeedsYou({ section, onChanged }) {
   return (
     <VStack gap={3}>
       <SectionHead title="Needs you" badge={rows.length > 0 ? <Badge variant="yellow" label={String(rows.length)} /> : null} />
-      <SectionState section={section} isEmpty={!!section.data && rows.length === 0} errorTitle="Your notes and hand-offs did not load" errorText="Nothing was lost. Unsigned notes and patient questions are still waiting." emptyTitle="Nothing needs you" emptyText="New items will appear here as they come in.">
+      <SectionState skeleton={<NeedsSkeleton />} section={section} isEmpty={!!section.data && rows.length === 0} errorTitle="Your notes and hand-offs did not load" errorText="Nothing was lost. Unsigned notes and patient questions are still waiting." emptyTitle="Nothing needs you" emptyText="New items will appear here as they come in.">
         <VStack gap={3}>{rows.map((it, i) => { const C = KINDS[it.kind] || GenericCard; return <C key={`${it.kind}-${i}`} item={it} onChanged={onChanged} />; })}</VStack>
       </SectionState>
     </VStack>
@@ -153,7 +154,7 @@ function Today({ section, role, branchName }) {
   return (
     <VStack gap={3}>
       <SectionHead title={title} right={<a className="home-link" href="?view=calendar"><Text weight="semibold">Open calendar</Text></a>} />
-      <SectionState section={section} isEmpty={empty} errorTitle="Today's schedule did not load" errorText="Your bookings are safe. This is a connection problem on our side." emptyTitle="No more patients today" emptyIcon="Moon" emptyTone="gray" emptyText={d ? `${d.seen_today} seen, ${d.no_shows_today} no-show. Tomorrow has ${d.tomorrow_total} bookings, ${d.tomorrow_confirmed} of them confirmed.` : undefined}>
+      <SectionState skeleton={<TodaySkeleton />} section={section} isEmpty={empty} errorTitle="Today's schedule did not load" errorText="Your bookings are safe. This is a connection problem on our side." emptyTitle="No more patients today" emptyIcon="Moon" emptyTone="gray" emptyText={d ? `${d.seen_today} seen, ${d.no_shows_today} no-show. Tomorrow has ${d.tomorrow_total} bookings, ${d.tomorrow_confirmed} of them confirmed.` : undefined}>
         {d?.view === 'manager' ? <TodayManager d={d} /> : d?.view === 'owner' ? <TodayOwner d={d} /> : <Card padding={4}><TodayRows rows={rows} /></Card>}
       </SectionState>
       {d?.view === 'owner' && d.my_patients ? (
@@ -172,7 +173,7 @@ function DoneByAgents({ section, onChanged }) {
   return (
     <VStack gap={3}>
       <SectionHead title="Done by agents" right={section.data?.since ? <Text type="caption" color="secondary">{sinceLabel(section.data.since)}</Text> : null} />
-      <SectionState section={section} isEmpty={!!section.data && rows.length === 0} errorTitle="Agent activity did not load" errorText="Agents are still working. Only this list is affected." emptyTitle={`Nothing new ${sinceLabel(section.data?.since)?.toLowerCase() || 'since you last looked'}`} emptyIcon="Sparkles" emptyTone="agent" skeletonRows={2}>
+      <SectionState skeleton={<DoneSkeleton />} section={section} isEmpty={!!section.data && rows.length === 0} errorTitle="Agent activity did not load" errorText="Agents are still working. Only this list is affected." emptyTitle={`Nothing new ${sinceLabel(section.data?.since)?.toLowerCase() || 'since you last looked'}`} emptyIcon="Sparkles" emptyTone="agent" skeletonRows={2}>
         <Card padding={4}><VStack gap={3}>{rows.map((r) => { const s = activitySentence(r); return <ActivityRow key={r.action_id} what={s.what} meta={`${s.who} · ${timeOf(r.created_at)}`} onUndo={r.undo_available ? () => undo(r.action_id) : null} />; })}</VStack></Card>
       </SectionState>
     </VStack>
@@ -189,15 +190,17 @@ export default function HomePage() {
   const line = countLine({ role, now, counts: home.counts.data, needsCount, branchName });
   const num = home.number.data ? numberLabel(role, home.number.data, isOverall) : null;
   const paused = home.status.data?.paused;
+  const lateHeader = useAfter(300, home.counts.loading || home.needsYou.loading || home.number.loading);
   const refreshNeeds = () => { home.needsYou.retry(); home.done.retry(); };
   return (
     <ToastViewport>
       <div className="home-bleed">
       <VStack gap={6}>
-        <HStack justify="space-between" align="start" gap={4} wrap="wrap">
-          <VStack gap={1}><Heading level={1} type="heading-1">{`${greetingWord(now)}, ${greetingName(profile?.full_name, profile?.role)}`}</Heading><Text color="secondary">{line}</Text></VStack>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
+          <VStack gap={1}><Heading level={1} type="heading-1">{`${greetingWord(now)}, ${greetingName(profile?.full_name, profile?.role)}`}</Heading>{(home.counts.loading || home.needsYou.loading) && lateHeader ? <HeaderLineSkeleton /> : <Text color="secondary">{line}</Text>}</VStack>
+          {home.number.loading && lateHeader ? <HeaderNumberSkeleton /> : null}
           {num ? <VStack gap={0.5} align="end"><Text type="caption" color="secondary">{num.title}</Text><HStack gap={2} align="center"><Heading level={2} type="heading-1" hasTabularNumbers>{num.value}</Heading>{num.delta ? <Badge variant="neutral" label={num.delta} /> : null}</HStack></VStack> : null}
-        </HStack>
+        </div>
         {paused ? (
           <div role="status" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, padding: '12px 16px', borderRadius: 12, background: 'var(--color-background-yellow)', color: 'var(--color-text-primary)' }}>
             <Text><strong>{PAUSE[paused]?.lead || 'Agents are paused.'}</strong>{` ${PAUSE[paused]?.reason || ''} Reminders on fixed templates still send. Conversations wait for a person.`}</Text>

@@ -6,7 +6,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { VStack } from '@astryxdesign/core/Stack';
 
 // Skeletons appear only after 300 ms (brief §4, Loading); a fast response never flashes one.
-const useAfter = (ms, on) => {
+export const useAfter = (ms, on) => {
   const [late, setLate] = useState(false);
   useEffect(() => {
     if (!on) { setLate(false); return undefined; }
@@ -33,12 +33,10 @@ export function EmptyCard({ icon, tone = 'gray', title, text, actions }) {
   );
 }
 
-export default function SectionState({ section, isEmpty, errorTitle, errorText, emptyTitle, emptyText, emptyIcon = 'Check', emptyTone = 'green', skeletonRows = 3, children }) {
+export default function SectionState({ skeleton, section, isEmpty, errorTitle, errorText, emptyTitle, emptyText, emptyIcon = 'Check', emptyTone = 'green', skeletonRows = 3, children }) {
   const late = useAfter(300, section.loading);
   if (section.loading && !section.data) {
-    return late ? (
-      <VStack gap={3} aria-busy="true">{Array.from({ length: skeletonRows }, (_, i) => <Skeleton key={i} height={72} index={i} />)}</VStack>
-    ) : null;
+    return late ? (skeleton || <VStack gap={3} aria-busy="true">{Array.from({ length: skeletonRows }, (_, i) => <Skeleton key={i} height={72} index={i} />)}</VStack>) : null;
   }
   if (section.error) {
     return <EmptyCard icon="CircleAlert" tone="error" title={errorTitle} text={errorText} actions={<Button label="Try again" variant="secondary" size="sm" onClick={section.retry} />} />;
