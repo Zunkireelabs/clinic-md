@@ -69,7 +69,7 @@ import { AIAssistantPanel } from '../../components/ui/AIAssistant';
 import { useAIAssistant } from '../../contexts/AIAssistantContext';
 
 // CMD-79: the only ?view= values a practitioner can reach.
-const PRACTITIONER_VIEWS = ['calendar', 'customers'];
+const PRACTITIONER_VIEWS = ['calendar', 'customers', 'more']; // 'more' is the phone More page (CMD-151)
 
 const BranchManagerDashboard = () => {
   const { profile, user } = useAuth();
