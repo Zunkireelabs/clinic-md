@@ -30,3 +30,14 @@ describe('activitySentence', () => {
     expect(activitySentence({ action: 'weird.thing', actor_kind: 'rule' })).toEqual({ what: 'Weird thing', who: 'Rule' });
   });
 });
+
+import { sinceLabel, shortClock } from './homeCopy';
+describe('sinceLabel and shortClock', () => {
+  it('names the default window and a stored last view', () => {
+    const now = new Date('2026-11-28T05:00:00Z');
+    expect(sinceLabel('2026-11-27T12:15:00Z', now)).toBe('Since 6:00 pm yesterday'); // 18:00 Kathmandu
+    expect(sinceLabel('2026-11-28T03:00:00Z', now)).toBe('Since you last looked');
+    expect(shortClock('15:00:00')).toBe('3:00');
+    expect(shortClock('12:15:00')).toBe('12:15');
+  });
+});

@@ -62,3 +62,16 @@ export function activitySentence(row) {
   return { what: f ? f(row) : label(row.action), who: agentName(row) };
 }
 export const ACTIVITY_ACTIONS = Object.keys(SENTENCES);
+
+// "Since 6:00 pm yesterday" while the window is the default one, "Since you last looked" when a stored last view moved it (brief §6).
+export function sinceLabel(since, now = new Date()) {
+  if (!since) return null;
+  const fmt = (d, o) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kathmandu', ...o });
+  const d = new Date(since);
+  const hm = fmt(d, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d);
+  const day = (x) => fmt(x, { year: 'numeric', month: '2-digit', day: '2-digit' }).format(x);
+  const yesterday = new Date(now.getTime() - 24 * 3600 * 1000);
+  return hm === '18:00' && day(d) === day(yesterday) ? 'Since 6:00 pm yesterday' : 'Since you last looked';
+}
+// The board's short clock: "9:00", "12:15" (no am/pm).
+export const shortClock = (t) => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')}`; };

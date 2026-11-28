@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Text } from '@astryxdesign/core/Text';
 import { Badge } from '@astryxdesign/core/Badge';
-import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
@@ -15,9 +14,15 @@ import { useHomeData } from './useHomeData';
 import SectionState from './components/SectionState';
 import ActivityRow from './components/ActivityRow';
 import { NeedsCard, WhoActed, SmallButton, useRun, timeOf, clock } from './components/cards';
-import { homeRole, greetingWord, greetingName, countLine, numberLabel, activitySentence } from './homeCopy';
+import './home.css';
+import { homeRole, greetingWord, greetingName, countLine, numberLabel, activitySentence, sinceLabel, shortClock } from './homeCopy';
 
-const PAUSE_TEXT = { AI_OFF: 'The AI service is off for this clinic', NO_BUDGET: 'No AI budget is set', BUDGET_USED_UP: 'The AI budget for this month is used up' };
+// Banner copy (HomeFrontDeskPaused). AI_OFF is the clinic's own switch, per the lead; the outage reason has no data source yet.
+const PAUSE = {
+  AI_OFF: { lead: 'Agents are off.', reason: "The clinic's AI switch is off." },
+  NO_BUDGET: { lead: 'Agents are paused.', reason: 'No AI budget is set.' },
+  BUDGET_USED_UP: { lead: 'Agents are paused.', reason: "This month's AI budget is used up." },
+};
 
 function HandoffCard({ item, onChanged }) {
   const p = item.payload; const toast = useToast(); const [busy, run] = useRun();
@@ -71,26 +76,33 @@ function GenericCard({ item }) {
 
 const KINDS = { handoff: HandoffCard, approval: ApprovalCard, not_confirmed: NotConfirmedCard };
 
+const SectionHead = ({ title, badge, right }) => (
+  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+    <HStack gap={2} align="center"><Heading level={2} type="heading-3">{title}</Heading>{badge}</HStack>
+    {right}
+  </div>
+);
+
 function NeedsYou({ section, onChanged }) {
   const rows = section.data || [];
   return (
     <VStack gap={3}>
-      <HStack gap={2} align="center"><Heading level={2} type="heading-3">Needs you</Heading>{section.data ? <Badge variant="neutral" label={String(rows.length)} /> : null}</HStack>
-      <SectionState section={section} isEmpty={!!section.data && rows.length === 0} errorTitle="Needs you could not load" emptyTitle="Nothing needs you" emptyText="Anything an agent hands over will show up here.">
+      <SectionHead title="Needs you" badge={rows.length > 0 ? <Badge variant="warning" label={String(rows.length)} /> : null} />
+      <SectionState section={section} isEmpty={!!section.data && rows.length === 0} errorTitle="Needs you could not load" emptyTitle="Nothing needs you" emptyText="New items will appear here as they come in.">
         <VStack gap={3}>{rows.map((it, i) => { const C = KINDS[it.kind] || GenericCard; return <C key={`${it.kind}-${i}`} item={it} onChanged={onChanged} />; })}</VStack>
       </SectionState>
     </VStack>
   );
 }
 
-function TodayRows({ rows, empty }) {
+function TodayRows({ rows }) {
   return (
-    <VStack gap={2}>{rows.map((r) => (
-      <HStack key={r.booking_id} justify="space-between" align="center" gap={3}>
-        <HStack gap={3} align="center"><Text hasTabularNumbers color="secondary">{clock(r.time)}</Text>
-          <VStack gap={0.5}><Text weight="medium">{r.patient}</Text><Text type="caption" color="secondary">{[r.treatment, r.dentist, r.chair].filter(Boolean).join(' · ')}</Text></VStack></HStack>
-        <HStack gap={2}>{(r.alerts || []).slice(0, 1).map((a, i) => <Badge key={i} variant={a.severity === 'danger' ? 'error' : 'warning'} label={a.text} />)}<Badge variant="neutral" label={r.status} /></HStack>
-      </HStack>))}{rows.length === 0 ? empty : null}</VStack>
+    <VStack gap={0}>{rows.map((r, i) => (
+      <div key={r.booking_id} style={{ display: 'grid', gridTemplateColumns: '44px minmax(0,1fr) auto', gap: 12, alignItems: 'center', padding: '12px 0', borderTop: i ? '1px solid var(--color-border-muted, var(--color-border))' : 'none' }}>
+        <Text hasTabularNumbers weight="semibold" style={{ whiteSpace: 'nowrap' }}>{shortClock(r.time)}</Text>
+        <VStack gap={0.5}><Text weight="semibold">{r.patient}</Text><Text type="caption" color="secondary">{[r.treatment, r.dentist, r.chair].filter(Boolean).join(' · ')}</Text></VStack>
+        <HStack gap={2}>{(r.alerts || []).slice(0, 1).map((a, j) => <Badge key={j} variant={a.severity === 'danger' ? 'error' : 'warning'} label={a.text} />)}<Badge variant={r.status === 'Confirmed' || r.status === 'Completed' ? 'green' : r.status === 'Pending' || r.not_confirmed_flag ? 'orange' : 'neutral'} label={r.not_confirmed_flag ? 'Not confirmed' : r.status} /></HStack>
+      </div>))}</VStack>
   );
 }
 
@@ -99,8 +111,8 @@ function Today({ section, role }) {
   const empty = d && (role === 'front_desk' || role === 'practitioner') && rows.length === 0;
   return (
     <VStack gap={3}>
-      <HStack justify="space-between" align="center"><Heading level={2} type="heading-3">{role === 'practitioner' ? 'My patients today' : 'Today'}</Heading><Button size="sm" variant="ghost" label="Open calendar" href="?view=calendar" /></HStack>
-      <SectionState section={section} isEmpty={empty} errorTitle="Today could not load" emptyTitle="No more patients today" emptyText={d?.tomorrow_total ? `Tomorrow: ${d.tomorrow_total} booked, ${d.tomorrow_confirmed} confirmed.` : undefined}>
+      <SectionHead title={role === 'practitioner' ? 'My patients today' : 'Today'} right={<a className="home-link" href="?view=calendar"><Text weight="semibold">Open calendar</Text></a>} />
+      <SectionState section={section} isEmpty={empty} errorTitle="Today could not load" emptyTitle="No more patients today" emptyIcon="Moon" emptyTone="gray" emptyText={d ? `${d.seen_today} seen, ${d.no_shows_today} no-show. Tomorrow has ${d.tomorrow_total} bookings, ${d.tomorrow_confirmed} of them confirmed.` : undefined}>
         <Card padding={4}>{d?.view === 'manager' || d?.view === 'owner' ? <Text color="secondary">{d.view === 'manager' ? `${d.tiles?.bookings ?? 0} bookings · ${d.tiles?.confirmed ?? 0} confirmed` : (d.branches || []).map((b) => `${b.name}: ${b.bookings} bookings`).join(' · ')}</Text> : <TodayRows rows={rows} />}</Card>
       </SectionState>
     </VStack>
@@ -112,8 +124,8 @@ function DoneByAgents({ section, onChanged }) {
   const undo = async (id) => { const r = await runAction('undo', { actionId: id }); if (r.ok) { toast({ message: 'Undone' }); onChanged(); } else toast({ message: r.error?.message || 'Could not undo', type: 'error' }); };
   return (
     <VStack gap={3}>
-      <VStack gap={0.5}><Heading level={2} type="heading-3">Done by agents</Heading>{section.data?.since ? <Text type="caption" color="secondary">{`Since ${timeOf(section.data.since)}`}</Text> : null}</VStack>
-      <SectionState section={section} isEmpty={!!section.data && rows.length === 0} errorTitle="Done by agents could not load" emptyTitle="Nothing new since you last looked" skeletonRows={2}>
+      <SectionHead title="Done by agents" right={section.data?.since ? <Text type="caption" color="secondary">{sinceLabel(section.data.since)}</Text> : null} />
+      <SectionState section={section} isEmpty={!!section.data && rows.length === 0} errorTitle="Done by agents could not load" emptyTitle={`Nothing new ${sinceLabel(section.data?.since)?.toLowerCase() || 'since you last looked'}`} emptyIcon="Sparkles" emptyTone="agent" skeletonRows={2}>
         <Card padding={4}><VStack gap={3}>{rows.map((r) => { const s = activitySentence(r); return <ActivityRow key={r.action_id} what={s.what} meta={`${s.who} · ${timeOf(r.created_at)}`} onUndo={r.undo_available ? () => undo(r.action_id) : null} />; })}</VStack></Card>
       </SectionState>
     </VStack>
@@ -133,17 +145,23 @@ export default function HomePage() {
   const refreshNeeds = () => { home.needsYou.retry(); home.done.retry(); };
   return (
     <ToastViewport>
-      <VStack gap={6} maxWidth={1200}>
+      <div className="home-bleed">
+      <VStack gap={6}>
         <HStack justify="space-between" align="start" gap={4} wrap="wrap">
           <VStack gap={1}><Heading level={1} type="heading-1">{`${greetingWord(now)}, ${greetingName(profile?.full_name, profile?.role)}`}</Heading><Text color="secondary">{line}</Text></VStack>
           {num ? <VStack gap={0.5} align="end"><Text type="caption" color="secondary">{num.title}</Text><HStack gap={2} align="center"><Heading level={2} type="heading-1" hasTabularNumbers>{num.value}</Heading>{num.delta ? <Badge variant="neutral" label={num.delta} /> : null}</HStack></VStack> : null}
         </HStack>
-        {paused ? <Banner status="warning" title={`${PAUSE_TEXT[paused] || 'Agents are paused'}`} description="Drafted approvals can still be approved. Replies wait for a person." /> : null}
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 3fr) minmax(0, 2fr)', gap: 24, alignItems: 'start' }} className="home-columns">
+        {paused ? (
+          <div role="status" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, padding: '12px 16px', borderRadius: 12, background: 'var(--color-background-yellow)', color: 'var(--color-text-primary)' }}>
+            <Text><strong>{PAUSE[paused]?.lead || 'Agents are paused.'}</strong>{` ${PAUSE[paused]?.reason || ''} Reminders on fixed templates still send. Conversations wait for a person.`}</Text>
+          </div>
+        ) : null}
+        <div className="home-columns">
           <NeedsYou section={home.needsYou} onChanged={refreshNeeds} />
           <VStack gap={6}><Today section={home.today} role={role} /><DoneByAgents section={home.done} onChanged={refreshNeeds} /></VStack>
         </div>
       </VStack>
+      </div>
     </ToastViewport>
   );
 }
