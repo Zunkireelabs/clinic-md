@@ -7,6 +7,8 @@ import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { useToast, ToastViewport } from '@astryxdesign/core/Toast';
+import { Theme } from '@astryxdesign/core/theme';
+import { clinicTheme } from 'theme/clinic';
 import { useAuth } from '../../contexts/AuthContext';
 import { useBranch } from '../../contexts/BranchContext';
 import { runAction } from '../../services/actions';
@@ -193,6 +195,8 @@ export default function HomePage() {
   const lateHeader = useAfter(300, home.counts.loading || home.needsYou.loading || home.number.loading);
   const refreshNeeds = () => { home.needsYou.retry(); home.done.retry(); };
   return (
+    // shortcut: the content area's .app-tokens (tailwind.css) re-asserts the app's colours over Astryx's; every new Astryx page inside it needs this same Theme wrapper, until the colliding names are renamed (CMD-149 follow-up).
+    <Theme theme={clinicTheme} mode="light">
     <ToastViewport>
       <div className="home-bleed">
       <VStack gap={6}>
@@ -213,5 +217,6 @@ export default function HomePage() {
       </VStack>
       </div>
     </ToastViewport>
+    </Theme>
   );
 }
