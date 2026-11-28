@@ -8,6 +8,7 @@ import '@astryxdesign/core/astryx.css';
 import 'theme/clinic.css'; // built theme (astryx theme build src/theme/clinicTheme.js)
 import '@fontsource/noto-sans-devanagari/devanagari-400.css';
 import '@fontsource/noto-sans-devanagari/devanagari-600.css';
+import { FOCUS_RING } from '../components/ui/PanelFormKit';
 import { Theme } from '@astryxdesign/core/theme';
 import { AppShell as AstryxShell } from '@astryxdesign/core/AppShell';
 import { SideNav, SideNavItem } from '@astryxdesign/core/SideNav';
@@ -161,13 +162,13 @@ const NewShellChrome = ({ header = {}, banner = null, floating = null, children 
                 onClick={header.onToggleAssistant}
                 aria-pressed={!!header.assistantOpen}
                 aria-label="Assistant"
-                className="h-(--control-h) flex items-center gap-2 px-2.5 sm:px-3 border rounded-spa-lg bg-transparent border-border text-text-primary hover:bg-black/4"
+                className={`h-(--control-h) flex items-center gap-2 px-2.5 sm:px-3 border rounded-spa-lg bg-transparent border-border text-text-primary hover:bg-black/4 ${FOCUS_RING}`}
               >
                 <Icon name="Sparkles" size={16} />
                 <span className="hidden sm:inline text-sm font-body font-body-medium">Assistant</span>
               </button>
             )}
-            <div className="[&>button]:h-(--control-h) [&>button]:w-(--control-h) [&>button]:p-0 [&>button]:flex [&>button]:items-center [&>button]:justify-center [&>button]:rounded-spa-lg [&>button]:text-text-secondary [&>button:hover]:bg-black/4">
+            <div className="[&>button]:h-(--control-h) [&>button]:w-(--control-h) [&>button]:p-0 [&>button]:flex [&>button]:items-center [&>button]:justify-center [&>button]:rounded-spa-lg [&>button]:text-text-secondary [&>button:hover]:bg-black/4 [&>button:focus-visible]:outline-2 [&>button:focus-visible]:outline-solid [&>button:focus-visible]:outline-offset-2 [&>button:focus-visible]:outline-gray-900">
               <NotificationBell
                 notifications={header.notifications}
                 unreadCount={header.unreadCount}

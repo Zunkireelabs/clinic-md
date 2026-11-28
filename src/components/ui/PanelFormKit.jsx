@@ -10,6 +10,9 @@ import MiniMonthCalendar from '../../pages/branch-manager-dashboard/components/c
 // dirty-draft confirm. `PanelShell` also renders the same form as a centered modal (`variant="modal"`) for any caller
 // that isn't the calendar.
 
+// Keyboard focus ring for buttons (same as the shell's branch switcher).
+export const FOCUS_RING = 'focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-gray-900';
+
 export const CONTROL = 'w-full h-10 px-3 text-[13px] font-body text-text-primary bg-surface border border-border rounded-spa focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary disabled:opacity-60 disabled:cursor-not-allowed placeholder:text-text-tertiary';
 
 export const format12h = (time24) => {
