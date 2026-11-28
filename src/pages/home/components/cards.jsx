@@ -24,7 +24,7 @@ export function NeedsCard({ chips, time, title, children, actions }) {
           <HStack gap={2} align="center" wrap="wrap">{chips}</HStack>
           {time ? <Text type="caption" color="secondary" style={{ whiteSpace: 'nowrap' }}>{time}</Text> : null}
         </div>
-        <Text type="body-strong" weight="semibold">{title}</Text>
+        <h3 className="home-card-title">{title}</h3>
         {children}
         {actions ? <HStack gap={2} wrap="wrap">{actions}</HStack> : null}
       </VStack>

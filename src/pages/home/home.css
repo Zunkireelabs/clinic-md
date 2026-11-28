@@ -9,3 +9,4 @@
 .home-link { color: inherit; text-decoration: underline; font: inherit; }
 .home-empty-title { font-size: 18px; line-height: 24px; font-weight: 600; margin: 0; }
 .home-empty-text { font-size: 14px; line-height: 20px; max-width: 300px; text-align: center; color: var(--color-text-secondary); margin: 0; }
+.home-card-title { font-size: 17px; line-height: 24px; font-weight: 600; margin: 0; }

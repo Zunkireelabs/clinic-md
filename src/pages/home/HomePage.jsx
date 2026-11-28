@@ -36,7 +36,7 @@ function HandoffCard({ item, onChanged }) {
   });
   return (
     <NeedsCard
-      chips={<>{item.urgent ? <Badge variant="red" label="Urgent" /> : null}<WhoActed kind="agent" label={`${agentLabel(p.agent)} handed off`} />{p.channel ? <Badge variant="neutral" label={channelLabel(p.channel)} /> : null}</>}
+      chips={<>{item.urgent ? <Badge variant="red" label="Urgent" /> : null}<WhoActed kind="agent" label={`${agentLabel(p.agent)} handed off`} />{p.channel ? <Text type="caption" color="secondary">{channelLabel(p.channel)}</Text> : null}</>}
       time={timeOf(item.created_at)} title={p.patient_name ? `${p.patient_name}${reasonLabel(p.reason) ? ` · ${reasonLabel(p.reason)}` : ''}` : (reasonLabel(p.reason) || 'Conversation needs a person')}
       actions={<><MainButton label="Take over" isLoading={busy} onClick={take} />{p.patient_phone ? <SmallButton label="Call" href={`tel:${p.patient_phone}`} /> : null}</>}
     >{p.summary ? <Text color="secondary">{p.summary}</Text> : null}</NeedsCard>
@@ -155,7 +155,7 @@ function Today({ section, role, branchName }) {
   const title = role === 'practitioner' ? 'My patients today' : role === 'manager' && branchName ? `Today at ${branchName}` : 'Today';
   return (
     <VStack gap={3}>
-      <SectionHead title={title} right={<a className="home-link" href="?view=calendar"><Text weight="semibold">Open calendar</Text></a>} />
+      <SectionHead title={title} right={<a className="home-link" href="?view=calendar"><Text weight="semibold">{role === 'practitioner' ? 'Open my column' : 'Open calendar'}</Text></a>} />
       <SectionState skeleton={<TodaySkeleton />} section={section} isEmpty={empty} errorTitle="Today's schedule did not load" errorText="Your bookings are safe. This is a connection problem on our side." errorExtra={<Button size="sm" variant="ghost" label="Open calendar" href="?view=calendar" />} emptyTitle="No more patients today" emptyIcon="Moon" emptyTone="gray" emptyText={d ? `${d.seen_today} seen, ${d.no_shows_today} no-show. Tomorrow has ${d.tomorrow_total} bookings, ${d.tomorrow_confirmed} of them confirmed.` : undefined}>
         {d?.view === 'manager' ? <TodayManager d={d} /> : d?.view === 'owner' ? <TodayOwner d={d} /> : <Card padding={4}><TodayRows rows={rows} /></Card>}
       </SectionState>
