@@ -3058,7 +3058,8 @@ BEGIN
                AND p.prosrc ~* '(treatment_notes|consultations|doctor_notes|xray_analysis|transcript)'
                AND p.proname NOT IN ('patient_clinical_index', 'act_patient_erase', 'act_undo', 'consultation_remote_topic_ok',
                                     'consultation_record_consent', 'consultation_sign', 'consultation_unsign',
-                                    'consultation_add_transcript_piece', 'consultation_delete_recording') LOOP   -- 020/023: gated by _consult_gate (front desk = FORBIDDEN, see sections 3j and 3m)
+                                    'consultation_add_transcript_piece', 'consultation_delete_recording',
+                                    'consultation_file_locked') LOOP   -- 026: a boolean about the caller's own org only; 020/023: gated by _consult_gate (front desk = FORBIDDEN, see sections 3j and 3m)
     PERFORM pg_temp.act_chk('WALL (RPC): ' || rr.proname || ' touches clinical tables and is not on the reviewed list', false, 'review it and add it to the list, or remove access');
   END LOOP;
   PERFORM pg_temp.act_chk('WALL (views): no public view reads the clinical tables', NOT EXISTS (SELECT 1 FROM information_schema.views WHERE table_schema = 'public' AND view_definition ~* '(treatment_notes|consultations)'), 'views');
@@ -3896,6 +3897,89 @@ BEGIN
   PERFORM pg_temp.p_chk('a signed consultation answers SIGNED_LOCKED and nothing changes', pg_temp.act_code(r) = 'SIGNED_LOCKED'
     AND (SELECT cardinality(audio_paths) = 1 AND jsonb_array_length(transcript_pieces) = 1 AND transcript = 'echo words' FROM consultations WHERE id = c), r::text);
 END $dr$;
+
+-- ───────────────────────────── 3o. signed notes' files are locked in storage (migration 026, CMD-147) ─────────────────────────────
+-- Deletes go through fdel(): as the actor's DB role, with the Storage API's own switch (storage.allow_delete_query) on, rolled back after counting
+-- rows. ok:0 = the policy hid the row (locked, or never allowed); ok:1 = the delete would have worked.
+CREATE FUNCTION pg_temp.fdel(p_actor text, p_bucket text, p_name text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE a record; claims text; dbrole text; res text := 'ok'; n bigint;
+BEGIN
+  EXECUTE 'RESET ROLE';
+  IF p_actor = 'service' THEN dbrole := 'service_role'; claims := '{"role":"service_role"}';
+  ELSE SELECT * INTO a FROM t_actor WHERE name = p_actor; dbrole := a.db_role; claims := json_build_object('sub', a.uid, 'role', 'authenticated')::text; END IF;
+  BEGIN
+    EXECUTE format('SET LOCAL ROLE %I', dbrole);
+    PERFORM set_config('request.jwt.claims', claims, true);
+    PERFORM set_config('storage.allow_delete_query', 'true', true);
+    DELETE FROM storage.objects WHERE bucket_id = p_bucket AND name = p_name;
+    GET DIAGNOSTICS n = ROW_COUNT;
+    res := 'ok:' || n;
+    RAISE EXCEPTION 'rollback_test';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM <> 'rollback_test' THEN res := CASE WHEN SQLSTATE = '42501' THEN 'denied' ELSE 'raised:' || SQLSTATE END; END IF;
+  END;
+  RETURN res;
+END $$;
+
+DO $sl$
+DECLARE
+  oa uuid; ob uuid; br_a uuid; tr uuid; cu uuid; d_a1 uuid; bk uuid; bk2 uuid; c_s uuid; c_d uuid; c_u uuid; r jsonb; actor text; ok_all boolean;
+  pre text; s1 text; x1 text; ph1 text; d1 text; o1 text; u1 text; ux1 text;
+BEGIN
+  IF to_regprocedure('public.consultation_file_locked(text,text)') IS NULL THEN
+    INSERT INTO t_res VALUES ('CONSULT', '-', 'migration-026 checks', 'INFO', 'skipped: 026 not applied');
+    RETURN;
+  END IF;
+  EXECUTE 'RESET ROLE';
+  SELECT org INTO oa FROM t_actor WHERE name = 'admin'; SELECT org INTO ob FROM t_actor WHERE name = 'admin_of_OTHER_org';
+  SELECT t.v INTO d_a1 FROM t_prac t WHERE t.k = 'd_a1';
+  SELECT b.branch_id, b.treatment_id, b.customer_id INTO br_a, tr, cu FROM bookings b WHERE b.id = (SELECT t.v FROM t_prac t WHERE t.k = 'bk_mine_bd');
+  -- booking 1: one SIGNED note and one open draft. booking 2: one signed note that gets unsigned.
+  INSERT INTO bookings (branch_id, treatment_id, customer_id, customer_name, date, start_time, end_time, start_datetime, end_datetime, base_amount, final_amount, dentist_id)
+    VALUES (br_a, tr, cu, 'Cust A1', '2031-06-02', '10:00', '10:30', '2031-06-02 10:00+00', '2031-06-02 10:30+00', 1000, 1000, d_a1) RETURNING id INTO bk;
+  INSERT INTO bookings (branch_id, treatment_id, customer_id, customer_name, date, start_time, end_time, start_datetime, end_datetime, base_amount, final_amount, dentist_id)
+    VALUES (br_a, tr, cu, 'Cust A1', '2031-06-03', '10:00', '10:30', '2031-06-03 10:00+00', '2031-06-03 10:30+00', 1000, 1000, d_a1) RETURNING id INTO bk2;
+  pre := oa::text || '/' || bk::text || '/';
+  s1 := pre || 's1.webm'; x1 := pre || 'x1.jpg'; ph1 := pre || 'ph1.jpg'; d1 := pre || 'd1.webm'; o1 := pre || 'orphan.webm';
+  u1 := oa::text || '/' || bk2::text || '/u1.webm'; ux1 := oa::text || '/' || bk2::text || '/ux1.jpg';
+  INSERT INTO consultations (org_id, branch_id, booking_id, patient_name, status, audio_paths, xray_image_paths, photo_image_paths)
+    VALUES (oa, br_a, bk, 'Cust A1', 'draft', ARRAY[s1], ARRAY[x1], ARRAY[ph1]) RETURNING id INTO c_s;
+  UPDATE consultations SET signed_at = now(), signed_by = (SELECT uid FROM t_actor WHERE name = 'practitioner'), status = 'completed' WHERE id = c_s;
+  INSERT INTO consultations (org_id, branch_id, booking_id, patient_name, status, audio_paths) VALUES (oa, br_a, bk, 'Cust A1', 'draft', ARRAY[d1]) RETURNING id INTO c_d;
+  INSERT INTO consultations (org_id, branch_id, booking_id, patient_name, status, audio_paths, xray_image_paths) VALUES (oa, br_a, bk2, 'Cust A1', 'draft', ARRAY[u1], ARRAY[ux1]) RETURNING id INTO c_u;
+  UPDATE consultations SET signed_at = now(), signed_by = (SELECT uid FROM t_actor WHERE name = 'practitioner'), status = 'completed' WHERE id = c_u;
+  INSERT INTO storage.objects (bucket_id, name) VALUES ('consultation-audio', s1), ('consultation-images', x1), ('consultation-images', ph1), ('consultation-audio', d1),
+    ('consultation-audio', o1), ('consultation-audio', u1), ('consultation-images', ux1);
+
+  -- locked: audio, x-ray and photo of the signed note, for every role that could delete before (front desk never could: 019)
+  FOREACH actor IN ARRAY ARRAY['staff', 'manager_2_branches', 'admin', 'practitioner', 'admin_of_OTHER_org'] LOOP
+    PERFORM pg_temp.p_chk('SIGNED LOCK: ' || actor || ' cannot delete a signed note''s audio, x-ray or photo',
+      pg_temp.fdel(actor, 'consultation-audio', s1) = 'ok:0' AND pg_temp.fdel(actor, 'consultation-images', x1) = 'ok:0' AND pg_temp.fdel(actor, 'consultation-images', ph1) = 'ok:0',
+      pg_temp.fdel(actor, 'consultation-audio', s1) || ' ' || pg_temp.fdel(actor, 'consultation-images', x1) || ' ' || pg_temp.fdel(actor, 'consultation-images', ph1));
+  END LOOP;
+  -- the same roles still delete what is not locked (the draft's own file on the same booking, and a file that is in no row)
+  FOREACH actor IN ARRAY ARRAY['manager_2_branches', 'admin', 'practitioner'] LOOP
+    PERFORM pg_temp.p_chk('SIGNED LOCK: ' || actor || ' still deletes a draft''s own file on a booking that also has a signed note',
+      pg_temp.fdel(actor, 'consultation-audio', d1) = 'ok:1', pg_temp.fdel(actor, 'consultation-audio', d1));
+    PERFORM pg_temp.p_chk('SIGNED LOCK: ' || actor || ' still deletes a file that is in no row',
+      pg_temp.fdel(actor, 'consultation-audio', o1) = 'ok:1', pg_temp.fdel(actor, 'consultation-audio', o1));
+  END LOOP;
+  PERFORM pg_temp.p_chk('SIGNED LOCK: front desk is still walled off from an unlocked file (019)', pg_temp.fdel('staff', 'consultation-audio', d1) = 'ok:0', pg_temp.fdel('staff', 'consultation-audio', d1));
+  PERFORM pg_temp.p_chk('SIGNED LOCK: another organisation''s owner cannot delete an unlocked file either', pg_temp.fdel('admin_of_OTHER_org', 'consultation-audio', d1) = 'ok:0', pg_temp.fdel('admin_of_OTHER_org', 'consultation-audio', d1));
+  -- erase and retention run as service_role (bypasses RLS): a signed note's files still go
+  PERFORM pg_temp.p_chk('SIGNED LOCK: service_role (patient erase, retention) still deletes a signed note''s audio and images',
+    pg_temp.fdel('service', 'consultation-audio', s1) = 'ok:1' AND pg_temp.fdel('service', 'consultation-images', x1) = 'ok:1' AND pg_temp.fdel('service', 'consultation-images', ph1) = 'ok:1',
+    pg_temp.fdel('service', 'consultation-audio', s1) || ' ' || pg_temp.fdel('service', 'consultation-images', x1));
+  -- unsigning lifts the lock (booking 2: locked while signed, free after consultation_unsign by the signer)
+  PERFORM pg_temp.p_chk('SIGNED LOCK: a second signed note is locked too', pg_temp.fdel('admin', 'consultation-audio', u1) = 'ok:0' AND pg_temp.fdel('admin', 'consultation-images', ux1) = 'ok:0', pg_temp.fdel('admin', 'consultation-audio', u1));
+  r := pg_temp.act_run('practitioner', format('SELECT public.consultation_unsign(%L)', c_u), 1);
+  PERFORM pg_temp.p_chk('SIGNED LOCK: unsigning lifts the lock', pg_temp.act_code(r) = 'ok' AND pg_temp.fdel('admin', 'consultation-audio', u1) = 'ok:1' AND pg_temp.fdel('admin', 'consultation-images', ux1) = 'ok:1', r::text);
+  -- the policy is RESTRICTIVE, DELETE only, and the permissive ones are still there
+  PERFORM pg_temp.p_chk('SIGNED LOCK: one RESTRICTIVE DELETE policy, the two permissive delete policies untouched',
+    (SELECT count(*) = 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'consultation_files_signed_lock' AND permissive = 'RESTRICTIVE' AND cmd = 'DELETE')
+    AND (SELECT count(*) = 2 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND cmd = 'DELETE' AND policyname IN ('Branch staff delete consultation files', 'Practitioner delete own consultation files')), NULL);
+  PERFORM pg_temp.p_chk('SIGNED LOCK: anon cannot call the helper', NOT has_function_privilege('anon', 'public.consultation_file_locked(text,text)', 'EXECUTE'), NULL);
+END $sl$;
 
 -- ───────────────────────────── 4. REPORT ─────────────────────────────
 SELECT status || '|' || kind || '|' || caller || '|' || subject || '|' || detail
