@@ -176,7 +176,7 @@ function DoneByAgents({ section, onChanged }) {
     <VStack gap={3}>
       <SectionHead title="Done by agents" right={section.data?.since ? <Text type="caption" color="secondary">{sinceLabel(section.data.since)}</Text> : null} />
       <SectionState skeleton={<DoneSkeleton />} section={section} isEmpty={!!section.data && rows.length === 0} errorTitle="Agent activity did not load" errorText="Agents are still working. Only this list is affected." emptyTitle={`Nothing new ${sinceLabel(section.data?.since)?.toLowerCase() || 'since you last looked'}`} emptyIcon="Sparkles" emptyTone="agent" skeletonRows={2}>
-        <Card padding={4}><VStack gap={3}>{rows.map((r) => { const s = activitySentence(r); return <ActivityRow key={r.action_id} what={s.what} meta={`${s.who} · ${timeOf(r.created_at)}`} onUndo={r.undo_available ? () => undo(r.action_id) : null} />; })}</VStack></Card>
+        <Card padding={4}><VStack gap={0}>{rows.map((r, i) => { const s = activitySentence(r); return <ActivityRow key={r.action_id} first={i === 0} what={s.what} meta={`${s.who} · ${timeOf(r.created_at)}`} onUndo={r.undo_available ? () => undo(r.action_id) : null} />; })}</VStack></Card>
       </SectionState>
     </VStack>
   );

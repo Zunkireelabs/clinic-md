@@ -24,13 +24,15 @@ export function useHomeData(branchId) {
   // Done by agents loads first with the stored last view, THEN the view time moves to now (homeApi.js header).
   const [doneState, setDoneState] = useState({ data: null, error: null, loading: true });
   const seenRun = useRef(0);
+  const sinceRef = useRef(null); // the window of THIS visit: the first load's `since`, reused by retries (a retry must not see the view time that home_mark_seen just moved)
   const loadDone = useCallback(async () => {
     const id = ++seenRun.current;
     setDoneState((s) => ({ ...s, loading: true, error: null }));
-    const r = await getHomeDoneByAgents(branchId, null);
+    const first = sinceRef.current === null;
+    const r = await getHomeDoneByAgents(branchId, sinceRef.current);
     if (id !== seenRun.current) return;
     setDoneState({ data: r.data, error: r.error, loading: false });
-    if (!r.error) homeMarkSeen();
+    if (!r.error && first) { sinceRef.current = r.data?.since ?? null; homeMarkSeen(); }
   }, [branchId]);
   useEffect(() => { loadDone(); return () => { seenRun.current += 1; }; }, [loadDone]);
   return { counts, number, needsYou, today, status, done: { ...doneState, retry: loadDone } };

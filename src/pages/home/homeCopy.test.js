@@ -26,7 +26,7 @@ describe('homeCopy', () => {
 import { activitySentence } from './homeCopy';
 describe('activitySentence', () => {
   it('uses the row fields only and falls back to the action label', () => {
-    expect(activitySentence({ action: 'booking.set_status', inputs: { status: 'Confirmed' }, actor_agent: 'follow_up', actor_kind: 'agent' })).toEqual({ what: 'Marked a booking confirmed', who: 'Follow up agent' });
+    expect(activitySentence({ action: 'booking.set_status', inputs: { status: 'Confirmed' }, actor_agent: 'follow_up', actor_kind: 'agent' })).toEqual({ what: 'Marked a booking confirmed', who: 'Follow-up agent' });
     expect(activitySentence({ action: 'weird.thing', actor_kind: 'rule' })).toEqual({ what: 'Weird thing', who: 'Rule' });
   });
 });

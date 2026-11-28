@@ -46,11 +46,12 @@ export function numberLabel(role, number, branches = false) {
 
 // Done by agents: one sentence per action_log row, from the row's own fields only (no aggregation, no invented numbers).
 // Unknown actions fall back to "<action label>" so nothing is hidden. Wording follows the boards where a board row matches a real action.
-const agentName = (r) => r.actor_agent ? r.actor_agent.charAt(0).toUpperCase() + r.actor_agent.slice(1).replace(/_/g, ' ') + ' agent' : (r.actor_kind === 'rule' ? 'Rule' : 'Agent');
+const agentName = (r) => (r.actor_agent ? agentLabel(r.actor_agent) : (r.actor_kind === 'rule' ? 'Rule' : 'Agent'));
+const dayText = (ymd) => { try { return new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${ymd}T00:00:00Z`)); } catch { return ymd; } };
 const label = (action) => { const s = String(action || '').replace(/[._]/g, ' '); return s.charAt(0).toUpperCase() + s.slice(1); };
 const SENTENCES = {
   'booking.set_status': (r) => (r.inputs?.status ? `Marked a booking ${String(r.inputs.status).toLowerCase()}` : 'Changed a booking status'),
-  'booking.reschedule': (r) => (r.inputs?.date ? `Moved a booking to ${r.inputs.date}${r.inputs.startTime ? ` ${r.inputs.startTime}` : ''}` : 'Moved a booking'),
+  'booking.reschedule': (r) => (r.inputs?.date ? `Moved a booking to ${dayText(r.inputs.date)}${r.inputs.startTime ? ` ${r.inputs.startTime}` : ''}` : 'Moved a booking'),
   'booking.flag_not_confirmed': () => 'Flagged a booking as not confirmed',
   'conversation.handoff': () => 'Handed a conversation to a person',
   'conversation.hand_back': () => 'Took a conversation back from a person',
