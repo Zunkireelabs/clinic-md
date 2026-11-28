@@ -38,7 +38,7 @@ const AppShell = ({ sidebar, header, banner = null, floating = null, aside = nul
 
   const frame = (
     <div className={`relative z-0 flex ${asideOpen ? 'gap-2 sm:gap-3' : ''} ${fill ? 'flex-1 min-h-0' : 'flex-1 min-h-0'}`}>
-      <div className="app-shell-frame flex-1 min-w-0 min-h-0 overflow-clip rounded-tl-2xl border-l border-t border-border bg-surface-dim">
+      <div className="app-shell-frame flex-1 min-w-0 min-h-0 overflow-clip border-l border-border bg-surface-dim">
         <ScrollerContext.Provider value={scrollerRef}>
           <div
             ref={scrollerRef}
