@@ -106,15 +106,77 @@ function TodayRows({ rows }) {
   );
 }
 
-function Today({ section, role }) {
+const ROLE_LABEL = { staff: 'Front desk', manager: 'Manager', practitioner: 'Practitioner' };
+const npr = (n) => `NPR ${Number(n).toLocaleString('en-IN')}`;
+const initialsOf = (name = '') => name.replace(/^Dr\.?\s+/i, '').trim().split(/\s+/).filter(Boolean).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
+const rowLine = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '12px 0' };
+const divider = { borderTop: '1px solid var(--color-border-muted, var(--color-border))' };
+
+function Tile({ label, value, sub }) {
+  return (
+    <div style={{ background: 'var(--color-background-muted)', borderRadius: 12, padding: '12px 16px' }}>
+      <Text type="caption" color="secondary">{label}</Text>
+      <div style={{ fontSize: 22, fontWeight: 600, lineHeight: '30px' }}>{value}</div>
+      {sub ? <Text type="caption" color="secondary">{sub}</Text> : null}
+    </div>
+  );
+}
+
+// Manager: four number tiles and the people at work today. Parts the data cannot give (walk-ins, "reminded twice", branch hours, late/on-time) are left out.
+function TodayManager({ d }) {
+  const t = d.tiles || {};
+  const att = (m) => (m.attendance_status ? <Badge variant={m.attendance_status === 'Checked in' ? 'neutral' : 'orange'} label={m.checked_in_at ? `${m.attendance_status} ${shortClock(String(m.checked_in_at).slice(11, 16))}` : m.attendance_status} /> : null);
+  return (
+    <Card padding={4}>
+      <VStack gap={3}>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <Tile label="Bookings" value={t.bookings} sub={`${t.confirmed} confirmed`} />
+          {t.chairs_in_use_pct != null ? <Tile label="Chairs in use" value={`${t.chairs_in_use_pct}%`} sub={`${t.chairs} chairs`} /> : null}
+          {t.collected != null ? <Tile label="Collected so far" value={npr(t.collected)} sub={`of ${npr(t.expected)} expected`} /> : null}
+          <Tile label="Not confirmed" value={t.not_confirmed} />
+        </div>
+        <VStack gap={0}>{(d.staff || []).map((m, i) => (
+          <div key={m.id} style={{ ...rowLine, ...(i ? divider : {}) }}>
+            <HStack gap={3} align="center">
+              <span aria-hidden style={{ width: 32, height: 32, borderRadius: 999, background: 'var(--color-background-muted)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 600 }}>{initialsOf(m.name)}</span>
+              <VStack gap={0.5}><Text weight="semibold">{m.name}</Text><Text type="caption" color="secondary">{[m.kind === 'dentist' ? `${m.bookings_today} ${m.bookings_today === 1 ? 'booking' : 'bookings'}` : ROLE_LABEL[m.role] || m.role, m.chair].filter(Boolean).join(' · ')}</Text></VStack>
+            </HStack>
+            {att(m)}
+          </div>))}</VStack>
+      </VStack>
+    </Card>
+  );
+}
+
+// Owner: one row per branch; "My patients" follows when the owner has a practitioner profile.
+function TodayOwner({ d }) {
+  return (
+    <Card padding={4}>
+      <VStack gap={0}>{(d.branches || []).map((b, i) => (
+        <div key={b.branch_id} style={{ ...rowLine, ...(i ? divider : {}) }}>
+          <VStack gap={0.5}><Text weight="semibold">{b.name}</Text><Text type="caption" color="secondary">{[`${b.bookings} ${b.bookings === 1 ? 'booking' : 'bookings'}`, `${b.confirmed} confirmed`, b.collected != null ? `${npr(b.collected)} collected so far` : null].filter(Boolean).join(' · ')}</Text></VStack>
+          {b.agent_share != null ? <VStack gap={0.5} align="end"><Text weight="semibold" hasTabularNumbers>{`${b.agent_share}%`}</Text><Text type="caption" color="secondary">by agents</Text></VStack> : null}
+        </div>))}</VStack>
+    </Card>
+  );
+}
+
+function Today({ section, role, branchName }) {
   const d = section.data; const rows = d?.rows || [];
   const empty = d && (role === 'front_desk' || role === 'practitioner') && rows.length === 0;
+  const title = role === 'practitioner' ? 'My patients today' : role === 'manager' && branchName ? `Today at ${branchName}` : 'Today';
   return (
     <VStack gap={3}>
-      <SectionHead title={role === 'practitioner' ? 'My patients today' : 'Today'} right={<a className="home-link" href="?view=calendar"><Text weight="semibold">Open calendar</Text></a>} />
+      <SectionHead title={title} right={<a className="home-link" href="?view=calendar"><Text weight="semibold">Open calendar</Text></a>} />
       <SectionState section={section} isEmpty={empty} errorTitle="Today could not load" emptyTitle="No more patients today" emptyIcon="Moon" emptyTone="gray" emptyText={d ? `${d.seen_today} seen, ${d.no_shows_today} no-show. Tomorrow has ${d.tomorrow_total} bookings, ${d.tomorrow_confirmed} of them confirmed.` : undefined}>
-        <Card padding={4}>{d?.view === 'manager' || d?.view === 'owner' ? <Text color="secondary">{d.view === 'manager' ? `${d.tiles?.bookings ?? 0} bookings · ${d.tiles?.confirmed ?? 0} confirmed` : (d.branches || []).map((b) => `${b.name}: ${b.bookings} bookings`).join(' · ')}</Text> : <TodayRows rows={rows} />}</Card>
+        {d?.view === 'manager' ? <TodayManager d={d} /> : d?.view === 'owner' ? <TodayOwner d={d} /> : <Card padding={4}><TodayRows rows={rows} /></Card>}
       </SectionState>
+      {d?.view === 'owner' && d.my_patients ? (
+        <VStack gap={3}>
+          <SectionHead title="My patients" badge={<Text type="caption" color="secondary">{`next ${d.my_patients.rows.length} of ${d.my_patients.total}`}</Text>} right={<a className="home-link" href="?view=calendar"><Text weight="semibold">Open my column</Text></a>} />
+          <Card padding={4}><TodayRows rows={d.my_patients.rows} /></Card>
+        </VStack>
+      ) : null}
     </VStack>
   );
 }
@@ -158,7 +220,7 @@ export default function HomePage() {
         ) : null}
         <div className="home-columns">
           <NeedsYou section={home.needsYou} onChanged={refreshNeeds} />
-          <VStack gap={6}><Today section={home.today} role={role} /><DoneByAgents section={home.done} onChanged={refreshNeeds} /></VStack>
+          <VStack gap={6}><Today section={home.today} role={role} branchName={branchName} /><DoneByAgents section={home.done} onChanged={refreshNeeds} /></VStack>
         </div>
       </VStack>
       </div>

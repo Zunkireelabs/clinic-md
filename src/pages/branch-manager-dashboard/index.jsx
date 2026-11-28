@@ -456,7 +456,7 @@ const BranchManagerDashboard = () => {
         sidebar={{ userRole: 'manager', userName: managerData.name, branchName: managerData.branch }}
         header={{
           realtimeStatus,
-          leftExtra: viewMode === 'dashboard' ? <PeriodFilter value={period} onChange={setPeriod} /> : null,
+          leftExtra: viewMode === 'dashboard' && !HomePage ? <PeriodFilter value={period} onChange={setPeriod} /> : null,
           onToggleAssistant: toggleAssistant,
           assistantOpen: isAssistantOpen,
           notifications: feedNotifications,
