@@ -1,4 +1,4 @@
-import { MEMBERSHIP_ENABLED, VOUCHER_ENABLED } from '../../../../lib/featureFlags';
+import { MEMBERSHIP_ENABLED, VOUCHER_ENABLED, NEW_SHELL_ENABLED } from '../../../../lib/featureFlags';
 
 // Small areas (2–4 pages) get tabs at the top of the page; each tab is an existing `?view=` URL, so every view URL keeps working.
 // Roles, flags and `overallHidden` mirror the sidebar entries these tabs replace.
@@ -69,7 +69,31 @@ export const AREAS = [
   }] : []),
 ];
 
-export const getAreaForView = (view) => AREAS.find((a) => a.tabs.some((t) => t.view === view)) || null;
+// New shell (CMD-149): the same tabs regrouped under the target sidebar items. Each tab is the same `?view=` as before and keeps
+// the roles / overallHidden of the entry it came from, so nobody gains or loses a page. Empty when the flag is off.
+const tabsOf = (...ids) => ids.flatMap((id) => AREAS.find((a) => a.id === id)?.tabs ?? []);
+export const NEW_AREAS = NEW_SHELL_ENABLED ? [
+  {
+    id: 'calendar',
+    title: 'Calendar',
+    description: ({ branchName, isOverall }) => `Schedule and bookings at ${isOverall ? 'all branches' : (branchName || 'this branch')}.`,
+    tabs: [{ view: 'calendar', label: 'Calendar', roles: [...ALL, 'practitioner'] }, ...tabsOf('bookings')],
+  },
+  {
+    id: 'money',
+    title: 'Money',
+    description: () => 'Packages, memberships and vouchers you sell and the ones patients hold.',
+    tabs: tabsOf('packages', 'memberships', 'vouchers'),
+  },
+  {
+    id: 'team',
+    title: 'Team',
+    description: () => 'Who works here, who is in today, and monthly pay.',
+    tabs: tabsOf('dentists', 'attendance', 'payroll'),
+  },
+] : [];
+
+export const getAreaForView = (view) => (NEW_SHELL_ENABLED ? NEW_AREAS : AREAS).find((a) => a.tabs.some((t) => t.view === view)) || null;
 
 // Tabs this role / branch can see, in order (labels resolved).
 export const getVisibleTabs = (area, { role, isOverall, ...labels }) =>

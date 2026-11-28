@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import Icon from '../../components/AppIcon';
 import Button from '../../components/ui/Button';
 import { useAuth } from '../../contexts/AuthContext';
 import { useBranch } from '../../contexts/BranchContext';
+import { PRACTITIONER_VIEWS, landingView } from '../../navigation/navRegistry';
 import AppShell from '../../components/ui/AppShell';
 import { fetchBookings, fetchDentists, updateBookingStatus, fetchPendingDiscounts } from '../../services/api';
 import { transformBookings, toDbStatus } from '../../services/bookingTransformers';
@@ -33,7 +34,7 @@ import ReportsLayout from './components/Reports/ReportsLayout';
 import { isReportView } from './components/Reports/reportRegistry';
 import SettingsLayout from './components/Settings/SettingsLayout';
 import AreaTabs from './components/Area/AreaTabs';
-import { getAreaForView } from './components/Area/areaTabsRegistry';
+import { getAreaForView, getVisibleTabs } from './components/Area/areaTabsRegistry';
 import { isSettingsView } from './components/Settings/settingsRegistry';
 import AttendanceCalendarPage from '../attendance-calendar';
 import { getTodayISO } from '../../utils/periodPresets';
@@ -69,7 +70,9 @@ import { AIAssistantPanel } from '../../components/ui/AIAssistant';
 import { useAIAssistant } from '../../contexts/AIAssistantContext';
 
 // CMD-79: the only ?view= values a practitioner can reach.
-const PRACTITIONER_VIEWS = ['calendar', 'customers'];
+
+// CMD-76: with the new-shell flag on, the dashboard view is Home. Inline env test so a flag-off build drops the chunk (same trick as components/ui/AppShell.jsx).
+const HomePage = import.meta.env.VITE_ENABLE_NEW_SHELL === 'true' ? lazy(() => import('../home/HomePage')) : null;
 
 const BranchManagerDashboard = () => {
   const { profile, user } = useAuth();
@@ -85,8 +88,8 @@ const BranchManagerDashboard = () => {
   const isPractitioner = profile?.role === 'practitioner';
   const requestedView = searchParams.get('view');
   const viewMode = isPractitioner
-    ? (PRACTITIONER_VIEWS.includes(requestedView) ? requestedView : 'calendar')
-    : (requestedView || 'dashboard');
+    ? (PRACTITIONER_VIEWS.includes(requestedView) ? requestedView : (requestedView ? 'calendar' : landingView('practitioner')))
+    : (requestedView || landingView(profile?.role));
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [newBookingNotification, setNewBookingNotification] = useState(null);
@@ -220,7 +223,7 @@ const BranchManagerDashboard = () => {
   }, [branchId, isOverall, loadData]);
 
   useEffect(() => {
-    if (isPractitioner && !PRACTITIONER_VIEWS.includes(requestedView)) navigate('?view=calendar', { replace: true });
+    if (isPractitioner && requestedView && !PRACTITIONER_VIEWS.includes(requestedView)) navigate('?view=calendar', { replace: true });
   }, [isPractitioner, requestedView, navigate]);
 
   // Overall is read-only: redirect away from booking-creation / per-branch write views.
@@ -386,8 +389,11 @@ const BranchManagerDashboard = () => {
 
   // Tabbed areas (Bookings, Packages, plus flagged Memberships / Vouchers) and single pages (Dentists, Attendance, Payroll): each tab is an existing view; the panels keep their own role / Overall guards.
   const areaForView = getAreaForView(viewMode);
+  // New shell: the calendar sits in the Calendar area's tab row, but a role with no other Calendar tab (practitioner) keeps the bare calendar.
+  const showArea = areaForView && !(viewMode === 'calendar' && getVisibleTabs(areaForView, { role: profile?.role, isOverall }).length < 2);
   const renderAreaView = (view) => {
     switch (view) {
+      case 'calendar': return renderCalendarView();
       case 'bookings': return <BookingsViewPanel branchId={branchId} />;
       case 'new-booking': return !isOverall ? <StaffBookingForm onBookingCreated={loadData} /> : null;
       case 'check-booking': return !isOverall ? <CheckBookingPanel branchId={branchId} /> : null;
@@ -414,6 +420,7 @@ const BranchManagerDashboard = () => {
       case 'categories': return !isOverall ? <CategoryManagementPanel /> : null;
       case 'payment-methods': return profile?.role === 'admin' ? <PaymentMethodsPanel /> : null;
       case 'reward-catalog': return CUSTOMER_REFERRALS_ENABLED && ['manager', 'admin'].includes(profile?.role) ? <RewardCatalogPanel /> : null;
+      case 'outreach': return OUTREACH_ENABLED && profile?.role === 'admin' ? <OutreachPanel /> : null; // new shell: Outreach is a Settings page
       case 'audit': return <AuditPanel branchId={branchId} initialRecordId={searchParams.get('recordId') || ''} />;
       default: return null;
     }
@@ -449,7 +456,7 @@ const BranchManagerDashboard = () => {
         sidebar={{ userRole: 'manager', userName: managerData.name, branchName: managerData.branch }}
         header={{
           realtimeStatus,
-          leftExtra: viewMode === 'dashboard' ? <PeriodFilter value={period} onChange={setPeriod} /> : null,
+          leftExtra: viewMode === 'dashboard' && !HomePage ? <PeriodFilter value={period} onChange={setPeriod} /> : null,
           onToggleAssistant: toggleAssistant,
           assistantOpen: isAssistantOpen,
           notifications: feedNotifications,
@@ -506,13 +513,13 @@ const BranchManagerDashboard = () => {
         aside={<AIAssistantPanel />}
         asideOpen={isAssistantOpen}
       >
-        {viewMode === 'dashboard' && renderDashboardView()}
-        {viewMode === 'calendar' && renderCalendarView()}
+        {viewMode === 'dashboard' && (HomePage ? <Suspense fallback={null}><HomePage /></Suspense> : renderDashboardView())}
+        {viewMode === 'calendar' && !showArea && renderCalendarView()}
         {isReportsView && <ReportsLayout view={viewMode} renderReport={renderReportView} />}
         {isSettingsViewActive && <SettingsLayout view={viewMode} renderSetting={renderSettingView} />}
-        {areaForView && <AreaTabs area={areaForView} view={viewMode}>{renderAreaView(viewMode)}</AreaTabs>}
+        {showArea && <AreaTabs area={areaForView} view={viewMode}>{renderAreaView(viewMode)}</AreaTabs>}
         {viewMode === 'customers' && <PatientsPage branchId={branchId} readOnly={isOverall} />}
-        {OUTREACH_ENABLED && viewMode === 'outreach' && profile?.role === 'admin' && <OutreachPanel />}
+        {OUTREACH_ENABLED && viewMode === 'outreach' && !isSettingsViewActive && profile?.role === 'admin' && <OutreachPanel />}
       </AppShell>
     </>
   );

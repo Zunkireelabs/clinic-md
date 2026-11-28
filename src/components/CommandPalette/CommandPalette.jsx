@@ -84,7 +84,8 @@ const CommandPalette = ({ onClose, assistantEnabled }) => {
     const out = [];
     if (!q) {
       if (recent.length) out.push({ id: 'recent', items: recent });
-      out.push({ id: 'page', items: buildPages(ctx).filter((p) => !p.label.includes(' · ')).slice(0, 8) });
+      const seen = new Set(recent.map((r) => r.key)); // a page already under Recent isn't listed again
+      out.push({ id: 'page', items: buildPages(ctx).filter((p) => !p.label.includes(' · ') && !seen.has(p.key)).slice(0, 8) });
       return out;
     }
     const { pages, actions } = matchLocal(q, ctx);

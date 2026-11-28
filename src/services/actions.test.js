@@ -24,13 +24,31 @@ describe('runAction', () => {
   it('knows the booking actions and the patient actions', () => {
     expect([...ACTION_NAMES].sort()).toEqual([
       'alert.add', 'alert.confirm', 'alert.remove', 'alert.update',
+      'approval.approve', 'approval.reject',
       'booking.flag_not_confirmed', 'booking.reschedule', 'booking.set_status',
       'consent.record_marketing_yes',
+      'conversation.assign', 'conversation.take_over',
       'duplicates.dismiss', 'duplicates.link_family', 'duplicates.merge',
       'family.link', 'family.set_contact', 'family.unlink',
       'form.record_typed', 'form.send_link', 'form.start_on_device',
       'patient.archive', 'patient.create', 'patient.erase', 'patient.restore', 'patient.undo', 'patient.update',
       'undo',
+    ]);
+  });
+
+  it('sends the Home actions to their existing RPCs', async () => {
+    rpc.mockResolvedValue(ok({}));
+    await runAction('approval.approve', { itemId: 'w1' });
+    await runAction('approval.approve', { itemId: 'w1', editedInputs: { body: 'x' } });
+    await runAction('approval.reject', { itemId: 'w1', reason: 'wrong' });
+    await runAction('conversation.take_over', { conversationId: 'c1' });
+    await runAction('conversation.assign', { conversationId: 'c1', userId: 'u1' });
+    expect(rpc.mock.calls).toEqual([
+      ['act_work_approve', { p_item: 'w1', p_edited_inputs: null }],
+      ['act_work_approve', { p_item: 'w1', p_edited_inputs: { body: 'x' } }],
+      ['act_work_reject', { p_item: 'w1', p_reason: 'wrong' }],
+      ['act_conversation_take_over', { p_conversation: 'c1' }],
+      ['act_conversation_assign', { p_conversation: 'c1', p_user: 'u1', p_note: null }],
     ]);
   });
 

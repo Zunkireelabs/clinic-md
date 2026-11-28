@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { landingView } from '../../navigation/navRegistry';
 import Icon from '../../components/AppIcon';
 import AppShell from '../../components/ui/AppShell';
 import AreaTabs from '../branch-manager-dashboard/components/Area/AreaTabs';
@@ -22,6 +23,9 @@ import { supabase } from '../../lib/supabase';
 import { usePersistentNotifications } from '../../hooks/usePersistentNotifications';
 import { MEMBERSHIP_ENABLED, VOUCHER_ENABLED } from '../../lib/featureFlags';
 
+// CMD-76: with the new-shell flag on, the dashboard view is Home (inline env test, so a flag-off build drops the chunk).
+const HomePage = import.meta.env.VITE_ENABLE_NEW_SHELL === 'true' ? lazy(() => import('../home/HomePage')) : null;
+
 const BranchStaffDashboard = () => {
   const { profile, user } = useAuth();
   const { branchId, branchName } = useBranch();
@@ -34,7 +38,7 @@ const BranchStaffDashboard = () => {
     setSearchParams({ view: 'bookings' });
   };
 
-  const viewMode = searchParams.get('view') || 'calendar'; // staff land on the calendar; the sidebar's Dashboard link is ?view=dashboard
+  const viewMode = searchParams.get('view') || landingView('staff'); // staff land on the calendar; the sidebar's Dashboard link is ?view=dashboard
 
   const [filters, setFilters] = useState({
     dateRange: 'today',
@@ -418,6 +422,7 @@ const BranchStaffDashboard = () => {
             onRefresh={loadData}
           />
         );
+      case 'calendar': return <OperationalCalendar branchId={branchId} />; // new shell: the calendar is the first tab
       case 'collect-payment': return <CollectPaymentPanel onSuccess={showSuccess} />;
       case 'new-booking': return <StaffBookingForm onBookingCreated={loadData} />;
       case 'check-booking': return <CheckBookingPanel branchId={branchId} />;
@@ -506,7 +511,9 @@ const BranchStaffDashboard = () => {
         </>
       }
     >
-      {viewMode === 'dashboard' ? (
+      {viewMode === 'dashboard' && HomePage ? (
+        <Suspense fallback={null}><HomePage /></Suspense>
+      ) : viewMode === 'dashboard' ? (
         <div className="flex flex-col gap-2 sm:gap-3 min-h-[calc(100vh-120px)]">
           {/* Overview Stats */}
           <h2 className="text-base sm:text-lg font-semibold text-gray-900">{getOverviewTitle()}</h2>
@@ -569,7 +576,7 @@ const BranchStaffDashboard = () => {
             </div>
           </div>
         </div>
-      ) : viewMode === 'calendar' ? (
+      ) : viewMode === 'calendar' && !areaForView ? (
         <OperationalCalendar branchId={branchId} />
       ) : areaForView ? (
         <AreaTabs area={areaForView} view={viewMode}>{renderAreaView(viewMode)}</AreaTabs>

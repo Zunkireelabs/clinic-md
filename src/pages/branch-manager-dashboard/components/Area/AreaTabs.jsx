@@ -5,6 +5,7 @@ import { useBranch } from '../../../../contexts/BranchContext';
 import { useIndustry } from '../../../../hooks/useIndustry';
 import { AreaPage } from './AreaLayout';
 import { getVisibleTabs } from './areaTabsRegistry';
+import { NEW_SHELL_ENABLED } from '../../../../lib/featureFlags';
 
 // A small area as tabs: header (title + description), an underline tab row (same style as the Outstanding / Settled tabs), then the
 // panel in `.content-scroll`. Each tab is a `?view=` link. The tab row is hidden when only one tab is visible.
@@ -29,8 +30,10 @@ const AreaTabs = ({ area, view, children }) => {
     items[next].focus();
   };
 
+  // New shell: the calendar shows only its tab row, no page title (Sadin, 2026-11-28).
+  const hideTitle = NEW_SHELL_ENABLED && area.id === 'calendar';
   const tabRow = tabs.length > 1 ? (
-    <div ref={listRef} role="tablist" aria-label={areaTitle} onKeyDown={onKeyDown} className="mt-2 mb-[-13px] flex gap-6 overflow-x-auto whitespace-nowrap">
+    <div ref={listRef} role="tablist" aria-label={areaTitle} onKeyDown={onKeyDown} className={`${hideTitle ? '' : 'mt-2 '}mb-[-13px] flex gap-6 overflow-x-auto whitespace-nowrap`}>
       {tabs.map((t) => {
         const active = t.view === view;
         return (
@@ -53,7 +56,7 @@ const AreaTabs = ({ area, view, children }) => {
 
   return (
     <div className="h-full flex flex-col min-h-0">
-      <AreaPage title={areaTitle} description={area.description(ctx)} tabs={tabRow}>
+      <AreaPage title={hideTitle ? null : areaTitle} description={area.description(ctx)} tabs={tabRow}>
         {children}
       </AreaPage>
     </div>

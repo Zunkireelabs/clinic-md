@@ -34,3 +34,9 @@ export const PLATFORM_ADMIN_ENABLED = import.meta.env.VITE_ENABLE_PLATFORM_ADMIN
 // In-Progress bookings. Needs the consultations table + consultation-* storage
 // buckets and Edge Functions; AI steps also need OPENAI_API_KEY.
 export const CONSULTATION_ENABLED = import.meta.env.VITE_ENABLE_CONSULTATION === 'true';
+
+// New app shell (Astryx sidebar + frame) replacing StaffSidebar + AppHeader inside
+// components/ui/AppShell.jsx (CMD-149). OFF in production: not set in deploy.yml or any
+// env file. With it off, no Astryx code or CSS is in the build. Run locally with
+// VITE_ENABLE_NEW_SHELL=true npm run start:local.
+export const NEW_SHELL_ENABLED = import.meta.env.VITE_ENABLE_NEW_SHELL === 'true';
