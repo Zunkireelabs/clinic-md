@@ -21,6 +21,7 @@ import { useIndustry } from 'hooks/useIndustry';
 import { useTransferFeature } from 'hooks/useTransferFeature';
 import { fetchPendingApprovalCount } from 'services/api';
 import { getNewNav, getPhoneNav } from 'navigation/newShellRegistry';
+import { landingView } from 'navigation/navRegistry';
 import PhoneBottomBar from './PhoneBottomBar';
 import MorePage from './MorePage';
 import NotificationBell from 'components/ui/NotificationBell';
@@ -131,7 +132,7 @@ const NewShellChrome = ({ header = {}, banner = null, floating = null, children 
   const basePath = orgPath ? `/${orgPath}/dashboard` : (isManagerOrAdmin || role === 'practitioner' ? '/branch-manager-dashboard' : '/branch-staff-dashboard');
   // The bare dashboard URL lands on the dashboard for managers/admins and on the calendar for staff, as in the old sidebar.
   const currentView = location.pathname === basePath
-    ? (new URLSearchParams(location.search).get('view') || (role === 'staff' || role === 'practitioner' ? 'calendar' : 'dashboard'))
+    ? (new URLSearchParams(location.search).get('view') || landingView(role))
     : null;
 
   const { items, footer } = getNewNav({ role, isOverall, transfersAvailable, staffLabelPlural });
