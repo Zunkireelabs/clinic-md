@@ -259,7 +259,7 @@ const CalendarToolbar = ({
       </div>
 
       {/* Right: tip + position filter + view toggle */}
-      <div className="flex items-center gap-2 ml-auto lg:flex-1 lg:basis-0 lg:min-w-max lg:justify-end">
+      <div className="flex flex-wrap justify-end items-center gap-2 ml-auto lg:flex-1 lg:basis-0 lg:min-w-max lg:justify-end">
         <div className="relative" ref={tipRef}>
           <button
             type="button"
