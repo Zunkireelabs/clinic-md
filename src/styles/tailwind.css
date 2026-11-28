@@ -510,8 +510,23 @@
     display: none !important;
   }
   
+  /* New shell (CMD-149): Astryx's Theme wrapper redefines seven of our --color-* names (accent, border, error, success,
+     text-primary, text-secondary, warning) below <html>, which layer order can't beat. Re-assert the app's values for the content
+     area (the same values as @theme above) so today's screens look the same; the Astryx sidebar keeps its own. */
+  .app-tokens {
+    --color-accent: #146ef4;
+    --color-border: #e9e9ec;
+    --color-error: #dc2626;
+    --color-success: #1f9d6c;
+    --color-text-primary: #0e0d0c;
+    --color-text-secondary: #515152;
+    --color-warning: #d97706;
+  }
+
   h1, h2, h3, h4, h5, h6 {
     @apply font-heading;
+    /* New shell: Astryx's reset layer colours headings; keep them inheriting as before (CMD-149). */
+    color: inherit;
   }
   
   .font-heading {

@@ -421,6 +421,7 @@ const BranchStaffDashboard = () => {
             onRefresh={loadData}
           />
         );
+      case 'calendar': return <OperationalCalendar branchId={branchId} />; // new shell: the calendar is the first tab
       case 'collect-payment': return <CollectPaymentPanel onSuccess={showSuccess} />;
       case 'new-booking': return <StaffBookingForm onBookingCreated={loadData} />;
       case 'check-booking': return <CheckBookingPanel branchId={branchId} />;
@@ -574,7 +575,7 @@ const BranchStaffDashboard = () => {
             </div>
           </div>
         </div>
-      ) : viewMode === 'calendar' ? (
+      ) : viewMode === 'calendar' && !areaForView ? (
         <OperationalCalendar branchId={branchId} />
       ) : areaForView ? (
         <AreaTabs area={areaForView} view={viewMode}>{renderAreaView(viewMode)}</AreaTabs>
