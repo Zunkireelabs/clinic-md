@@ -104,3 +104,13 @@ export const REJECT_REASONS = ['Wrong patient', 'Wrong timing', 'Wrong wording',
 
 const CHANNELS = { sms: 'SMS', whatsapp: 'WhatsApp', viber: 'Viber', messenger: 'Messenger', email: 'Email' };
 export const channelLabel = (c) => CHANNELS[String(c).toLowerCase()] || c;
+
+// "Paused at 8:40 am" for today, "Paused yesterday at 9:40 pm" / "Paused 27 Nov at 9:40 pm" otherwise. Only called when the pause has a start time.
+export function pausedAtLabel(since, now = new Date()) {
+  const t = stamp(since, now);
+  return t.startsWith('Yesterday ') ? `Paused yesterday at ${t.slice(10)}` : /^\d+ \w+ /.test(t) ? t.replace(/^(\d+ \w+) /, 'Paused $1 at ') : `Paused at ${t}`;
+}
+
+// Approve failures that are the code's decision, not a delivery fault (board FND · Agent patterns, "Blocked"). Only codes proven in act_message_send.
+export const BLOCKED_CODES = { NO_CONSENT: (channel) => `no consent for ${channelLabel(channel) || 'this channel'}` };
+export const blockedReason = (code, channel) => (BLOCKED_CODES[code] ? BLOCKED_CODES[code](channel) : null);

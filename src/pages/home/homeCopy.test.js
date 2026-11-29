@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { countLine, greetingName, greetingWord, homeRole, numberLabel } from './homeCopy';
+import { countLine, greetingName, greetingWord, homeRole, numberLabel, pausedAtLabel, blockedReason } from './homeCopy';
 
 const noon = new Date('2026-11-21T04:30:00Z'); // 10:15 in Kathmandu
 describe('homeCopy', () => {
@@ -7,20 +7,20 @@ describe('homeCopy', () => {
     expect(homeRole('admin_viewer')).toBe('owner');
     expect(greetingWord(noon)).toBe('Good morning');
     expect(greetingWord(new Date('2026-11-21T14:00:00Z'))).toBe('Good evening');
-  });
+});
   it('names the person', () => {
     expect(greetingName('Anita Karki', 'staff')).toBe('Anita');
     expect(greetingName('Dr. Anil Sharma', 'admin')).toBe('Dr. Sharma');
     expect(greetingName('Ritu Joshi', 'practitioner')).toBe('Dr. Joshi');
-  });
+});
   it('leaves out what failed to load', () => {
     expect(countLine({ role: 'front_desk', now: noon, counts: { patients_today: 14 }, needsCount: 4 })).toBe('Saturday 21 November · 14 patients today · 4 things need you');
     expect(countLine({ role: 'front_desk', now: noon, counts: null, needsCount: 1 })).toBe('Saturday 21 November · 1 thing needs you');
-  });
+});
   it('hides the number when there is nothing to measure', () => {
     expect(numberLabel('front_desk', { value: null, previous: null })).toBeNull();
     expect(numberLabel('front_desk', { value: 68, previous: 61 })).toEqual({ title: 'Handled by agents this week', value: '68%', delta: 'Up from 61%' });
-  });
+});
 });
 
 import { activitySentence } from './homeCopy';
@@ -28,7 +28,7 @@ describe('activitySentence', () => {
   it('uses the row fields only and falls back to the action label', () => {
     expect(activitySentence({ action: 'booking.set_status', inputs: { status: 'Confirmed' }, actor_agent: 'follow_up', actor_kind: 'agent' })).toEqual({ what: 'Marked a booking confirmed', who: 'Follow-up agent' });
     expect(activitySentence({ action: 'weird.thing', actor_kind: 'rule' })).toEqual({ what: 'Weird thing', who: 'Rule' });
-  });
+});
 });
 
 import { sinceLabel, shortClock } from './homeCopy';
@@ -39,7 +39,7 @@ describe('sinceLabel and shortClock', () => {
     expect(sinceLabel('2026-11-28T03:00:00Z', now)).toBe('Since you last looked');
     expect(shortClock('15:00:00')).toBe('3:00');
     expect(shortClock('12:15:00')).toBe('12:15');
-  });
+});
 });
 
 import { agentLabel, dayWord, stamp } from './homeCopy';
@@ -52,7 +52,7 @@ describe('card copy helpers', () => {
     expect(dayWord('2026-11-30', now)).toBe('on Monday 30 November');
     expect(stamp('2026-11-28T02:44:00Z', now)).toBe('8:29 am');
     expect(stamp('2026-11-27T16:00:00Z', now)).toMatch(/^Yesterday /);
-  });
+});
 });
 
 import { reasonLabel } from './homeCopy';
@@ -60,3 +60,15 @@ it('labels hand-off reasons and ignores unknown ones', () => { expect(reasonLabe
 
 import { channelLabel } from './homeCopy';
 it('names channels as the boards do', () => { expect(channelLabel('whatsapp')).toBe('WhatsApp'); expect(channelLabel('sms')).toBe('SMS'); });
+
+it('says when agents paused, in Kathmandu time', () => {
+  const now = new Date('2026-11-21T06:00:00Z');
+  expect(pausedAtLabel('2026-11-21T03:25:00Z', now)).toBe('Paused at 9:10 am');
+  expect(pausedAtLabel('2026-11-20T15:55:00Z', now)).toBe('Paused yesterday at 9:40 pm');
+  expect(pausedAtLabel('2026-11-18T03:25:00Z', now)).toBe('Paused 18 Nov at 9:10 am');
+});
+it('blocks only on the proven consent code', () => {
+  expect(blockedReason('NO_CONSENT', 'whatsapp')).toBe('no consent for WhatsApp');
+  expect(blockedReason('NO_CONSENT')).toBe('no consent for this channel');
+  expect(blockedReason('ITEM_EXPIRED', 'sms')).toBeNull();
+});
