@@ -1,6 +1,7 @@
 -- rollback of migration-035-team-leave (CMD-191): drops the leave actions and reads. leave_request itself (028) is untouched, so every request stays; only the screens' API goes.
 -- action_log rows written by these actions stay (append-only).
 BEGIN;
+DROP FUNCTION IF EXISTS public.leave_booked_count(date, date, uuid);
 DROP FUNCTION IF EXISTS public.leave_balances(uuid, date);
 DROP FUNCTION IF EXISTS public.leave_bookings(uuid);
 DROP FUNCTION IF EXISTS public.leave_list(uuid, boolean);

@@ -17,6 +17,7 @@
 --   leave_list(p_branch, p_mine)      manager / owner / viewer: pending + today and upcoming approved in their branches. Everyone else: their own rows. p_mine = true: the caller's
 --                                     own rows of the current leave year, any status (My work).
 --   leave_bookings(p_leave)           the booked patients of a practitioner's leave days (manager / owner / viewer in scope only)
+--   leave_booked_count(from, to, dentist)  live bookings of a practitioner on those days (own, or a person in the caller's scope)
 --   leave_balances(p_branch, p_date)  annual / sick left, unpaid taken, per person, for the leave year of p_date (default today). Approved leave only.
 -- The leave year comes from team_rules (default 18 annual, 12 sick, from 17 July = 1 Shrawan), Gregorian label "2026/27".
 
@@ -368,16 +369,33 @@ BEGIN
    ORDER BY p.nm;
 END $$;
 
+-- how many live bookings a practitioner has on those days (the "3 patients are booked with you then" line). No person given = the caller's own dentist; a person given
+-- (manager / owner / viewer, inside their branches) = that person's. Anyone else, or a person outside scope, gets 0.
+CREATE FUNCTION public.leave_booked_count(p_from date, p_to date, p_dentist uuid DEFAULT NULL) RETURNS integer
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
+DECLARE v_role text := public.get_user_role()::text; v_org uuid := public.get_user_org_id(); v_d uuid := p_dentist; v_branch uuid;
+BEGIN
+  IF auth.uid() IS NULL OR v_org IS NULL OR v_role IS NULL THEN RAISE EXCEPTION 'leave: signed-in staff only' USING ERRCODE = '42501'; END IF;
+  IF p_from IS NULL OR p_to IS NULL OR p_to < p_from OR p_to - p_from > 365 THEN RETURN 0; END IF;
+  IF v_d IS NULL THEN
+    SELECT u.dentist_id INTO v_d FROM public.users u WHERE u.id = auth.uid();
+  ELSIF NOT (v_role IN ('manager', 'admin', 'admin_viewer') AND EXISTS (SELECT 1 FROM public.dentists d WHERE d.id = v_d AND d.org_id = v_org AND d.branch_id = ANY (public._home_scope(NULL)))) THEN
+    RETURN 0;
+  END IF;
+  IF v_d IS NULL THEN RETURN 0; END IF;
+  RETURN (SELECT count(*)::int FROM public.bookings b WHERE b.dentist_id = v_d AND b.date BETWEEN p_from AND p_to AND b.status::text IN ('Pending', 'Confirmed', 'In-Progress'));
+END $$;
+
 -- 7. grants -----------------------------------------------------------------------------------------------------------------------------------------------
 REVOKE ALL ON FUNCTION public._leave_year(uuid, date), public._leave_days(date, date, text, date, date), public._leave_used(uuid, uuid, text, date, date), public._leave_target_role(uuid, uuid),
   public._leave_is_self(uuid, uuid, uuid), public._leave_may_manage(text, uuid, uuid, uuid), public._leave_check_input(text, date, date, text, text),
   public._leave_decide(jsonb, text, uuid, boolean, text, jsonb) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.act_leave_request(text, date, date, text, text, jsonb), public.act_leave_add(uuid, uuid, text, date, date, text, text, jsonb),
   public.act_leave_approve(uuid, jsonb), public.act_leave_decline(uuid, text, jsonb), public.act_leave_cancel(uuid, jsonb),
-  public.leave_list(uuid, boolean), public.leave_bookings(uuid), public.leave_balances(uuid, date) FROM PUBLIC, anon;
+  public.leave_list(uuid, boolean), public.leave_bookings(uuid), public.leave_balances(uuid, date), public.leave_booked_count(date, date, uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.act_leave_request(text, date, date, text, text, jsonb), public.act_leave_add(uuid, uuid, text, date, date, text, text, jsonb),
   public.act_leave_approve(uuid, jsonb), public.act_leave_decline(uuid, text, jsonb), public.act_leave_cancel(uuid, jsonb) TO authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.leave_list(uuid, boolean), public.leave_bookings(uuid), public.leave_balances(uuid, date) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.leave_list(uuid, boolean), public.leave_bookings(uuid), public.leave_balances(uuid, date), public.leave_booked_count(date, date, uuid) TO authenticated;
 
 INSERT INTO public.schema_migrations (version, name) VALUES ('035', 'team-leave') ON CONFLICT DO NOTHING;
 

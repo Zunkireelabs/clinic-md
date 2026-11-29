@@ -5135,6 +5135,302 @@ BEGIN
   PERFORM pg_temp.h_chk('autonomy stats helper: anon is denied', pg_temp.act_code(r) = 'raised:42501', r::text);
 END $aq$;
 
+-- ───────────────────────────── 3s. TEAM LEAVE (migration 035, CMD-191) ─────────────────────────────
+-- act_leave_request / add / approve / decline / cancel and leave_list / leave_bookings / leave_balances. Seeds branches l1 / l2 in org A: manager M and M2 of l1, manager MB of l2 only,
+-- staff S and S2 of l1, a staff of l2, a practitioner P (with dentist dl1), a dentist with no login (dl2). Request dates are relative to today (Kathmandu); balances use fixed 2020
+-- dates so the leave-year arithmetic never depends on the day the test runs (default year starts 17 July: 2019/20 and 2020/21).
+CREATE FUNCTION pg_temp.lv_chk(p_label text, p_ok boolean, p_detail text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO t_res VALUES ('LEAVE', '-', p_label, CASE WHEN COALESCE(p_ok, false) THEN 'PASS' ELSE 'FAIL' END, p_detail);
+  IF NOT COALESCE(p_ok, false) THEN RAISE NOTICE 'FAILED CHECK: % -- %', p_label, left(p_detail, 400); END IF;
+END $$;
+-- run one leave call as an actor, expect n action_log rows, check the outcome code ('ok', an error code, or 'raised:42501')
+CREATE FUNCTION pg_temp.lv_do(p_label text, p_actor text, p_sql text, p_code text, p_log int DEFAULT 1) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE r jsonb := pg_temp.act_run(p_actor, p_sql, p_log);
+BEGIN
+  PERFORM pg_temp.lv_chk(p_label || ' -> ' || p_code, pg_temp.act_code(r) = p_code, r::text);
+  RETURN r;
+END $$;
+CREATE FUNCTION pg_temp.lv_id(r jsonb) RETURNS uuid LANGUAGE sql AS $$ SELECT (r #>> '{data,leave_id}')::uuid $$;
+CREATE FUNCTION pg_temp.lv_row(p_id uuid) RETURNS jsonb LANGUAGE sql AS $$ SELECT to_jsonb(l) FROM public.leave_request l WHERE l.id = p_id $$;
+CREATE FUNCTION pg_temp.lv_read(p_actor text, p_sql text) RETURNS jsonb LANGUAGE sql AS
+$$ SELECT pg_temp.act_run(p_actor, 'SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM ' || p_sql || ' t', 0) $$;
+
+DO $lv$
+DECLARE
+  oa uuid; ob uuid; l1 uuid := gen_random_uuid(); l2 uuid := gen_random_uuid(); sfx text := substr(replace(gen_random_uuid()::text, '-', ''), 1, 8);
+  u_m uuid := gen_random_uuid(); u_m2 uuid := gen_random_uuid(); u_mb uuid := gen_random_uuid(); u_s uuid := gen_random_uuid(); u_s2 uuid := gen_random_uuid();
+  u_s3 uuid := gen_random_uuid(); u_p uuid := gen_random_uuid(); u_admin uuid; dl1 uuid; dl2 uuid; tr uuid;
+  v_today date := (now() AT TIME ZONE 'Asia/Kathmandu')::date; f date := ((now() AT TIME ZONE 'Asia/Kathmandu')::date) + 30;
+  r jsonb; x jsonb; id_s1 uuid; id_p1 uuid; id_m1 uuid; id_m2 uuid; id_a1 uuid; id_om uuid; id_x uuid; id_c1 uuid; id_past uuid; id_r1 uuid; id_r2 uuid; id_mm uuid; k int;
+BEGIN
+  IF to_regprocedure('public.act_leave_request(text,date,date,text,text,jsonb)') IS NULL THEN
+    INSERT INTO t_res VALUES ('LEAVE', '-', 'migration-035 checks', 'INFO', 'skipped: 035 not applied'); RETURN;
+  END IF;
+  EXECUTE 'RESET ROLE';
+  SELECT org INTO oa FROM t_actor WHERE name = 'admin'; SELECT org INTO ob FROM t_actor WHERE name = 'admin_of_OTHER_org'; SELECT uid INTO u_admin FROM t_actor WHERE name = 'admin';
+  INSERT INTO branches (id, name, org_id) VALUES (l1, 'L1 ' || sfx, oa), (l2, 'L2 ' || sfx, oa);
+  INSERT INTO auth.users (id, instance_id, aud, role, email, created_at, updated_at)
+    SELECT x.id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'lv-' || x.n || '-' || sfx || '@test.invalid', now(), now()
+      FROM (VALUES (u_m, 'm'), (u_m2, 'm2'), (u_mb, 'mb'), (u_s, 's'), (u_s2, 's2'), (u_s3, 's3'), (u_p, 'p')) x(id, n);
+  INSERT INTO public.users (id, email, full_name, role, branch_id, org_id, is_active) VALUES
+    (u_m,  'lv-m-'  || sfx || '@test.invalid', 'Lv Manager 1',   'manager',      l1, oa, true),
+    (u_m2, 'lv-m2-' || sfx || '@test.invalid', 'Lv Manager 2',   'manager',      l1, oa, true),
+    (u_mb, 'lv-mb-' || sfx || '@test.invalid', 'Lv Manager L2',  'manager',      l2, oa, true),
+    (u_s,  'lv-s-'  || sfx || '@test.invalid', 'Lv Staff S',     'staff',        l1, oa, true),
+    (u_s2, 'lv-s2-' || sfx || '@test.invalid', 'Lv Staff S2',    'staff',        l1, oa, true),
+    (u_s3, 'lv-s3-' || sfx || '@test.invalid', 'Lv Staff L2',    'staff',        l2, oa, true),
+    (u_p,  'lv-p-'  || sfx || '@test.invalid', 'Lv Practitioner', 'practitioner', l1, oa, true);
+  INSERT INTO dentists (branch_id, name, gender, org_id) VALUES (l1, 'Dr Lv 1', 'Male', oa) RETURNING id INTO dl1;
+  INSERT INTO dentists (branch_id, name, gender, org_id) VALUES (l1, 'Dr Lv 2 (no login)', 'Female', oa) RETURNING id INTO dl2;
+  UPDATE users SET dentist_id = dl1 WHERE id = u_p;
+  INSERT INTO t_actor VALUES ('l_mgr', u_m, oa, 'authenticated'), ('l_mgr2', u_m2, oa, 'authenticated'), ('l_mgrB', u_mb, oa, 'authenticated'), ('l_staff', u_s, oa, 'authenticated'),
+    ('l_staff2', u_s2, oa, 'authenticated'), ('l_staffB', u_s3, oa, 'authenticated'), ('l_prac', u_p, oa, 'authenticated');
+  INSERT INTO team_rules (org_id) VALUES (oa) ON CONFLICT (org_id) DO UPDATE SET annual_days = 18, sick_days = 12, year_start_month = 7, year_start_day = 17;
+
+  -- ================= act_leave_request =================
+  r := pg_temp.lv_do('staff requests annual', 'l_staff', format('SELECT public.act_leave_request(''annual'', %L, %L, ''full'', ''wedding'')', f, f + 1), 'ok'); id_s1 := pg_temp.lv_id(r);
+  x := pg_temp.lv_row(id_s1);
+  PERFORM pg_temp.lv_chk('request: a pending row for the caller (user_id), their branch, source request, requested_by the caller, no decision',
+    x ->> 'status' = 'pending' AND x ->> 'user_id' = u_s::text AND x ->> 'dentist_id' IS NULL AND x ->> 'branch_id' = l1::text AND x ->> 'source' = 'request' AND x ->> 'requested_by' = u_s::text
+    AND x ->> 'decided_by' IS NULL AND x ->> 'note' = 'wedding', x::text);
+  PERFORM pg_temp.lv_chk('request: action_log says leave.request, target leave_request, actor the caller, ok, branch l1, no undo',
+    EXISTS (SELECT 1 FROM action_log a WHERE a.id = (r ->> 'action_id')::uuid AND a.action = 'leave.request' AND a.target_table = 'leave_request' AND a.target_id = id_s1 AND a.actor_user_id = u_s AND a.ok AND a.undo IS NULL AND a.branch_id = l1), NULL);
+  r := pg_temp.lv_do('practitioner requests sick, morning', 'l_prac', format('SELECT public.act_leave_request(''sick'', %L, %L, ''morning'')', f + 5, f + 5), 'ok'); id_p1 := pg_temp.lv_id(r);
+  x := pg_temp.lv_row(id_p1);
+  PERFORM pg_temp.lv_chk('request by a practitioner login is recorded by dentist_id (user_id empty), at the dentist''s branch', x ->> 'dentist_id' = dl1::text AND x ->> 'user_id' IS NULL AND x ->> 'branch_id' = l1::text AND x ->> 'part' = 'morning', x::text);
+  r := pg_temp.lv_do('manager requests own leave (pending, not auto-approved)', 'l_mgr', format('SELECT public.act_leave_request(''annual'', %L, %L)', f + 10, f + 10), 'ok'); id_m1 := pg_temp.lv_id(r);
+  PERFORM pg_temp.lv_chk('a manager''s own request is pending', pg_temp.lv_row(id_m1) ->> 'status' = 'pending', NULL);
+  r := pg_temp.lv_do('manager 2 requests own leave', 'l_mgr2', format('SELECT public.act_leave_request(''annual'', %L, %L)', f + 20, f + 20), 'ok'); id_m2 := pg_temp.lv_id(r);
+  PERFORM pg_temp.lv_do('owner cannot request (uses Add leave)', 'admin', format('SELECT public.act_leave_request(''annual'', %L, %L)', f, f), 'FORBIDDEN');
+  PERFORM pg_temp.lv_do('viewer cannot request', 'admin_viewer', format('SELECT public.act_leave_request(''annual'', %L, %L)', f, f), 'FORBIDDEN');
+  PERFORM pg_temp.lv_do('anon is denied', 'anon', format('SELECT public.act_leave_request(''annual'', %L, %L)', f, f), 'raised:42501', 0);
+  PERFORM pg_temp.lv_do('service caller cannot request', 'service', format('SELECT public.act_leave_request(''annual'', %L, %L, ''full'', NULL, %L::jsonb)', f, f, jsonb_build_object('org_id', oa, 'actor_kind', 'agent', 'agent', 'follow_up')), 'FORBIDDEN');
+  PERFORM pg_temp.lv_do('past start refused', 'l_staff', format('SELECT public.act_leave_request(''sick'', %L, %L)', v_today - 1, v_today - 1), 'INVALID_INPUT');
+  PERFORM pg_temp.lv_do('bad kind refused', 'l_staff', format('SELECT public.act_leave_request(''holiday'', %L, %L)', f + 40, f + 40), 'INVALID_INPUT');
+  PERFORM pg_temp.lv_do('half day over two dates refused', 'l_staff', format('SELECT public.act_leave_request(''annual'', %L, %L, ''afternoon'')', f + 40, f + 41), 'INVALID_INPUT');
+  PERFORM pg_temp.lv_do('last day before first refused', 'l_staff', format('SELECT public.act_leave_request(''annual'', %L, %L)', f + 41, f + 40), 'INVALID_INPUT');
+  PERFORM pg_temp.lv_do('a 400-day span refused', 'l_staff', format('SELECT public.act_leave_request(''annual'', %L, %L)', f + 40, f + 440), 'INVALID_INPUT');
+  PERFORM pg_temp.lv_do('a 501-character note refused', 'l_staff', format('SELECT public.act_leave_request(''annual'', %L, %L, ''full'', %L)', f + 40, f + 40, repeat('x', 501)), 'INVALID_INPUT');
+  PERFORM pg_temp.lv_do('overlap with the person''s own pending request refused', 'l_staff', format('SELECT public.act_leave_request(''annual'', %L, %L)', f + 1, f + 2), 'LEAVE_OVERLAP');
+
+  -- ================= act_leave_add =================
+  r := pg_temp.lv_do('manager adds for staff S2', 'l_mgr', format('SELECT public.act_leave_add(p_user_id => %L, p_kind => ''annual'', p_from => %L, p_to => %L)', u_s2, f, f + 2), 'ok'); id_a1 := pg_temp.lv_id(r);
+  x := pg_temp.lv_row(id_a1);
+  PERFORM pg_temp.lv_chk('add: approved at once, source manager, decided by and requested by the manager, branch of the person',
+    x ->> 'status' = 'approved' AND x ->> 'source' = 'manager' AND x ->> 'decided_by' = u_m::text AND x ->> 'requested_by' = u_m::text AND x ->> 'decided_at' IS NOT NULL AND x ->> 'branch_id' = l1::text, x::text);
+  PERFORM pg_temp.lv_do('manager adds for a dentist with no login', 'l_mgr', format('SELECT public.act_leave_add(p_dentist_id => %L, p_kind => ''sick'', p_from => %L, p_to => %L)', dl2, f, f), 'ok');
+  PERFORM pg_temp.lv_do('manager adds for a practitioner by dentist_id', 'l_mgr', format('SELECT public.act_leave_add(p_dentist_id => %L, p_kind => ''annual'', p_from => %L, p_to => %L)', dl1, f + 30, f + 30), 'ok');
+  PERFORM pg_temp.lv_do('a practitioner login must be added by dentist_id', 'l_mgr', format('SELECT public.act_leave_add(p_user_id => %L, p_from => %L, p_to => %L)', u_p, f + 31, f + 31), 'INVALID_INPUT');
+  PERFORM pg_temp.lv_do('manager cannot add leave for themselves', 'l_mgr', format('SELECT public.act_leave_add(p_user_id => %L, p_from => %L, p_to => %L)', u_m, f + 31, f + 31), 'FORBIDDEN');
+  PERFORM pg_temp.lv_do('manager cannot add leave for another manager', 'l_mgr', format('SELECT public.act_leave_add(p_user_id => %L, p_from => %L, p_to => %L)', u_m2, f + 31, f + 31), 'FORBIDDEN');
+  PERFORM pg_temp.lv_do('manager cannot add leave for the owner', 'l_mgr', format('SELECT public.act_leave_add(p_user_id => %L, p_from => %L, p_to => %L)', u_admin, f + 31, f + 31), 'FORBIDDEN');
+  PERFORM pg_temp.lv_do('manager of another branch: person not found', 'l_mgrB', format('SELECT public.act_leave_add(p_user_id => %L, p_from => %L, p_to => %L)', u_s, f + 31, f + 31), 'PERSON_NOT_FOUND');
+  r := pg_temp.lv_do('owner adds for a manager', 'admin', format('SELECT public.act_leave_add(p_user_id => %L, p_kind => ''other'', p_from => %L, p_to => %L)', u_m, f + 40, f + 40), 'ok'); id_om := pg_temp.lv_id(r);
+  PERFORM pg_temp.lv_do('owner adds for themselves', 'admin', format('SELECT public.act_leave_add(p_user_id => %L, p_kind => ''annual'', p_from => %L, p_to => %L)', u_admin, f + 50, f + 50), 'ok');
+  PERFORM pg_temp.lv_do('staff cannot add', 'l_staff', format('SELECT public.act_leave_add(p_user_id => %L, p_from => %L, p_to => %L)', u_s2, f + 31, f + 31), 'FORBIDDEN');
+  PERFORM pg_temp.lv_do('practitioner cannot add', 'l_prac', format('SELECT public.act_leave_add(p_user_id => %L, p_from => %L, p_to => %L)', u_s2, f + 31, f + 31), 'FORBIDDEN');
+  PERFORM pg_temp.lv_do('viewer cannot add', 'admin_viewer', format('SELECT public.act_leave_add(p_user_id => %L, p_from => %L, p_to => %L)', u_s2, f + 31, f + 31), 'FORBIDDEN');
+  PERFORM pg_temp.lv_do('another clinic''s owner: person not found', 'admin_of_OTHER_org', format('SELECT public.act_leave_add(p_user_id => %L, p_from => %L, p_to => %L)', u_s2, f + 31, f + 31), 'PERSON_NOT_FOUND');
+  PERFORM pg_temp.lv_do('anon is denied', 'anon', format('SELECT public.act_leave_add(p_user_id => %L, p_from => %L, p_to => %L)', u_s2, f + 31, f + 31), 'raised:42501', 0);
+  PERFORM pg_temp.lv_do('both ids refused', 'l_mgr', format('SELECT public.act_leave_add(p_user_id => %L, p_dentist_id => %L, p_from => %L, p_to => %L)', u_s2, dl2, f + 31, f + 31), 'INVALID_INPUT');
+  PERFORM pg_temp.lv_do('no id refused', 'l_mgr', format('SELECT public.act_leave_add(p_from => %L, p_to => %L)', f + 31, f + 31), 'INVALID_INPUT');
+  PERFORM pg_temp.lv_do('add into approved leave of the same person: LEAVE_OVERLAP', 'l_mgr', format('SELECT public.act_leave_add(p_user_id => %L, p_from => %L, p_to => %L)', u_s2, f + 1, f + 1), 'LEAVE_OVERLAP');
+  PERFORM pg_temp.lv_do('add more than 31 days back refused', 'l_mgr', format('SELECT public.act_leave_add(p_user_id => %L, p_from => %L, p_to => %L)', u_s, v_today - 40, v_today - 40), 'INVALID_INPUT');
+  r := pg_temp.lv_do('add 5 days back (a sick day after the fact)', 'l_mgr', format('SELECT public.act_leave_add(p_user_id => %L, p_kind => ''unpaid'', p_from => %L, p_to => %L)', u_s, v_today - 5, v_today - 5), 'ok'); id_past := pg_temp.lv_id(r);
+
+  -- ================= approve / decline =================
+  r := pg_temp.lv_do('manager approves staff request', 'l_mgr', format('SELECT public.act_leave_approve(%L)', id_s1), 'ok');
+  x := pg_temp.lv_row(id_s1);
+  PERFORM pg_temp.lv_chk('approve: status approved, decided by the manager, no decline reason', x ->> 'status' = 'approved' AND x ->> 'decided_by' = u_m::text AND x ->> 'decided_at' IS NOT NULL AND x ->> 'decline_reason' IS NULL, x::text);
+  PERFORM pg_temp.lv_chk('approve: action_log says leave.approve on that row', EXISTS (SELECT 1 FROM action_log a WHERE a.id = (r ->> 'action_id')::uuid AND a.action = 'leave.approve' AND a.target_id = id_s1 AND a.ok AND a.actor_user_id = u_m), NULL);
+  PERFORM pg_temp.lv_do('approve twice: ALREADY_DECIDED', 'l_mgr', format('SELECT public.act_leave_approve(%L)', id_s1), 'ALREADY_DECIDED');
+  PERFORM pg_temp.lv_do('decline needs a reason (empty)', 'l_mgr', format('SELECT public.act_leave_decline(%L, '''')', id_p1), 'INVALID_INPUT');
+  PERFORM pg_temp.lv_do('decline needs a reason (blank)', 'l_mgr', format('SELECT public.act_leave_decline(%L, ''   '')', id_p1), 'INVALID_INPUT');
+  PERFORM pg_temp.lv_do('decline with a reason', 'l_mgr', format('SELECT public.act_leave_decline(%L, ''Cover is short that morning'')', id_p1), 'ok');
+  x := pg_temp.lv_row(id_p1);
+  PERFORM pg_temp.lv_chk('decline: status declined, reason stored, decided by the manager', x ->> 'status' = 'declined' AND x ->> 'decline_reason' = 'Cover is short that morning' AND x ->> 'decided_by' = u_m::text, x::text);
+  PERFORM pg_temp.lv_do('decline twice: ALREADY_DECIDED', 'l_mgr', format('SELECT public.act_leave_decline(%L, ''again'')', id_p1), 'ALREADY_DECIDED');
+  PERFORM pg_temp.lv_do('manager cannot approve their own request', 'l_mgr', format('SELECT public.act_leave_approve(%L)', id_m1), 'FORBIDDEN');
+  PERFORM pg_temp.lv_do('manager cannot decline their own request', 'l_mgr', format('SELECT public.act_leave_decline(%L, ''no'')', id_m1), 'FORBIDDEN');
+  PERFORM pg_temp.lv_do('manager cannot approve another manager''s request', 'l_mgr', format('SELECT public.act_leave_approve(%L)', id_m2), 'FORBIDDEN');
+  PERFORM pg_temp.lv_chk('refused approvals left both manager requests pending', pg_temp.lv_row(id_m1) ->> 'status' = 'pending' AND pg_temp.lv_row(id_m2) ->> 'status' = 'pending', NULL);
+  PERFORM pg_temp.lv_do('manager of another branch: not found', 'l_mgrB', format('SELECT public.act_leave_approve(%L)', id_m1), 'LEAVE_NOT_FOUND');
+  PERFORM pg_temp.lv_do('staff cannot approve', 'l_staff', format('SELECT public.act_leave_approve(%L)', id_m1), 'FORBIDDEN');
+  PERFORM pg_temp.lv_do('practitioner cannot approve', 'l_prac', format('SELECT public.act_leave_approve(%L)', id_m1), 'FORBIDDEN');
+  PERFORM pg_temp.lv_do('viewer cannot approve', 'admin_viewer', format('SELECT public.act_leave_approve(%L)', id_m1), 'FORBIDDEN');
+  PERFORM pg_temp.lv_do('another clinic''s owner: not found', 'admin_of_OTHER_org', format('SELECT public.act_leave_approve(%L)', id_m1), 'LEAVE_NOT_FOUND');
+  PERFORM pg_temp.lv_do('anon is denied', 'anon', format('SELECT public.act_leave_approve(%L)', id_m1), 'raised:42501', 0);
+  PERFORM pg_temp.lv_do('unknown id: not found', 'l_mgr', format('SELECT public.act_leave_approve(%L)', gen_random_uuid()), 'LEAVE_NOT_FOUND');
+  PERFORM pg_temp.lv_do('owner approves a manager''s request', 'admin', format('SELECT public.act_leave_approve(%L)', id_m1), 'ok');
+  PERFORM pg_temp.lv_do('owner declines another manager''s request', 'admin', format('SELECT public.act_leave_decline(%L, ''Month end'')', id_m2), 'ok');
+  PERFORM pg_temp.lv_chk('owner decisions stored', pg_temp.lv_row(id_m1) ->> 'status' = 'approved' AND pg_temp.lv_row(id_m1) ->> 'decided_by' = u_admin::text AND pg_temp.lv_row(id_m2) ->> 'status' = 'declined', NULL);
+  -- the race: a pending request, then approved leave lands on the same days (an add), then the approval must fail cleanly and leave the request pending
+  r := pg_temp.lv_do('S2 requests leave', 'l_staff2', format('SELECT public.act_leave_request(''annual'', %L, %L)', f + 60, f + 61), 'ok'); id_x := pg_temp.lv_id(r);
+  PERFORM pg_temp.lv_do('a manager then adds approved leave on f+61..f+62', 'l_mgr', format('SELECT public.act_leave_add(p_user_id => %L, p_kind => ''sick'', p_from => %L, p_to => %L)', u_s2, f + 61, f + 62), 'ok');
+  r := pg_temp.lv_do('approving into the overlap fails cleanly', 'l_mgr', format('SELECT public.act_leave_approve(%L)', id_x), 'LEAVE_OVERLAP');
+  PERFORM pg_temp.lv_chk('the overlapped request is still pending, nothing half-written', pg_temp.lv_row(id_x) ->> 'status' = 'pending' AND pg_temp.lv_row(id_x) ->> 'decided_by' IS NULL, pg_temp.lv_row(id_x)::text);
+  PERFORM pg_temp.lv_chk('the refused approval left an action_log row with the error code', EXISTS (SELECT 1 FROM action_log a WHERE a.id = (r ->> 'action_id')::uuid AND a.action = 'leave.approve' AND NOT a.ok AND a.error_code = 'LEAVE_OVERLAP'), NULL);
+  PERFORM pg_temp.lv_do('...and it can be declined', 'l_mgr', format('SELECT public.act_leave_decline(%L, ''Overlaps leave already booked'')', id_x), 'ok');
+
+  -- ================= cancel =================
+  r := pg_temp.lv_do('S requests again', 'l_staff', format('SELECT public.act_leave_request(''annual'', %L, %L)', f + 70, f + 70), 'ok'); id_c1 := pg_temp.lv_id(r);
+  PERFORM pg_temp.lv_do('the requester cancels their own pending request', 'l_staff', format('SELECT public.act_leave_cancel(%L)', id_c1), 'ok');
+  x := pg_temp.lv_row(id_c1);
+  PERFORM pg_temp.lv_chk('cancel: status cancelled, no decision columns (lr_decision)', x ->> 'status' = 'cancelled' AND x ->> 'decided_by' IS NULL AND x ->> 'decided_at' IS NULL, x::text);
+  PERFORM pg_temp.lv_do('cancel twice: NOT_CANCELLABLE', 'l_staff', format('SELECT public.act_leave_cancel(%L)', id_c1), 'NOT_CANCELLABLE');
+  PERFORM pg_temp.lv_do('the requester cannot cancel their own approved leave', 'l_staff', format('SELECT public.act_leave_cancel(%L)', id_s1), 'NOT_CANCELLABLE');
+  PERFORM pg_temp.lv_do('a manager cancels approved upcoming leave', 'l_mgr', format('SELECT public.act_leave_cancel(%L)', id_s1), 'ok');
+  x := pg_temp.lv_row(id_s1);
+  PERFORM pg_temp.lv_chk('manager cancel: cancelled, decided_by and decided_at cleared', x ->> 'status' = 'cancelled' AND x ->> 'decided_by' IS NULL AND x ->> 'decided_at' IS NULL, x::text);
+  PERFORM pg_temp.lv_chk('...and the action log still names the manager', EXISTS (SELECT 1 FROM action_log a WHERE a.action = 'leave.cancel' AND a.target_id = id_s1 AND a.ok AND a.actor_user_id = u_m), NULL);
+  PERFORM pg_temp.lv_do('manager cannot cancel their own approved leave', 'l_mgr', format('SELECT public.act_leave_cancel(%L)', id_om), 'NOT_CANCELLABLE');
+  PERFORM pg_temp.lv_do('another manager cannot cancel a manager''s leave', 'l_mgr2', format('SELECT public.act_leave_cancel(%L)', id_om), 'FORBIDDEN');
+  PERFORM pg_temp.lv_do('manager of another branch: not found', 'l_mgrB', format('SELECT public.act_leave_cancel(%L)', id_om), 'LEAVE_NOT_FOUND');
+  PERFORM pg_temp.lv_do('the owner cancels a manager''s leave', 'admin', format('SELECT public.act_leave_cancel(%L)', id_om), 'ok');
+  PERFORM pg_temp.lv_do('approved leave that has ended cannot be cancelled', 'l_mgr', format('SELECT public.act_leave_cancel(%L)', id_past), 'NOT_CANCELLABLE');
+  PERFORM pg_temp.lv_do('staff cannot cancel someone else''s leave', 'l_staff', format('SELECT public.act_leave_cancel(%L)', id_a1), 'FORBIDDEN');
+  PERFORM pg_temp.lv_do('viewer cannot cancel', 'admin_viewer', format('SELECT public.act_leave_cancel(%L)', id_a1), 'FORBIDDEN');
+  PERFORM pg_temp.lv_do('another clinic: not found', 'admin_of_OTHER_org', format('SELECT public.act_leave_cancel(%L)', id_a1), 'LEAVE_NOT_FOUND');
+  PERFORM pg_temp.lv_do('unknown id: not found', 'l_mgr', format('SELECT public.act_leave_cancel(%L)', gen_random_uuid()), 'LEAVE_NOT_FOUND');
+  PERFORM pg_temp.lv_do('anon is denied', 'anon', format('SELECT public.act_leave_cancel(%L)', id_a1), 'raised:42501', 0);
+  r := pg_temp.lv_do('a manager requests, then takes back, their own pending request', 'l_mgr', format('SELECT public.act_leave_request(''annual'', %L, %L)', f + 80, f + 80), 'ok'); id_mm := pg_temp.lv_id(r);
+  PERFORM pg_temp.lv_do('manager takes back own pending', 'l_mgr', format('SELECT public.act_leave_cancel(%L)', id_mm), 'ok');
+
+  -- ================= reads =================
+  -- seed: S pending annual 2 days (f+90..f+91); practitioner P pending sick (f+90) with bookings: 2 live, 1 cancelled
+  r := pg_temp.lv_do('S requests (read fixture)', 'l_staff', format('SELECT public.act_leave_request(''annual'', %L, %L)', f + 90, f + 91), 'ok'); id_r1 := pg_temp.lv_id(r);
+  r := pg_temp.lv_do('P requests (read fixture)', 'l_prac', format('SELECT public.act_leave_request(''sick'', %L, %L)', f + 90, f + 90), 'ok'); id_r2 := pg_temp.lv_id(r);
+  SELECT id INTO tr FROM treatments WHERE org_id = oa LIMIT 1;
+  INSERT INTO bookings (branch_id, treatment_id, dentist_id, customer_name, date, start_time, end_time, start_datetime, end_datetime, base_amount, final_amount, status)
+    VALUES (l1, tr, dl1, 'Lv Patient One', f + 90, '10:00', '10:30', (f + 90)::timestamp AT TIME ZONE 'UTC' + interval '10 hours', (f + 90)::timestamp AT TIME ZONE 'UTC' + interval '10 hours 30 minutes', 1000, 1000, 'Confirmed'),
+           (l1, tr, dl1, 'Lv Patient Two', f + 90, '09:00', '09:30', (f + 90)::timestamp AT TIME ZONE 'UTC' + interval '9 hours', (f + 90)::timestamp AT TIME ZONE 'UTC' + interval '9 hours 30 minutes', 1000, 1000, 'Pending'),
+           (l1, tr, dl1, 'Lv Patient Gone', f + 90, '11:00', '11:30', (f + 90)::timestamp AT TIME ZONE 'UTC' + interval '11 hours', (f + 90)::timestamp AT TIME ZONE 'UTC' + interval '11 hours 30 minutes', 1000, 1000, 'Cancelled');
+  r := pg_temp.lv_read('l_mgr', format('public.leave_list(%L)', l1));
+  x := (SELECT e FROM jsonb_array_elements(r) e WHERE e ->> 'leave_id' = id_r1::text);
+  PERFORM pg_temp.lv_chk('leave_list (manager): the pending request is there with name, 2 days, can_decide, can_cancel, not mine',
+    x ->> 'name' = 'Lv Staff S' AND (x ->> 'days')::numeric = 2 AND (x ->> 'can_decide')::boolean AND (x ->> 'can_cancel')::boolean AND NOT (x ->> 'mine')::boolean AND x ->> 'status' = 'pending', x::text);
+  PERFORM pg_temp.lv_chk('leave_list: allowance 18 and left_after 16 for a 2-day annual request (only approved annual days of that year count)', (x ->> 'allowance')::int = 18 AND (x ->> 'left_after')::numeric = 16, x::text);
+  x := (SELECT e FROM jsonb_array_elements(r) e WHERE e ->> 'leave_id' = id_r2::text);
+  PERFORM pg_temp.lv_chk('leave_list: patients_booked counts the 2 live bookings of the dentist, not the cancelled one', (x ->> 'patients_booked')::int = 2 AND x ->> 'dentist_id' = dl1::text AND x ->> 'role' = 'practitioner', x::text);
+  PERFORM pg_temp.lv_chk('leave_list: declined and cancelled rows are not in the manager''s list; approved upcoming rows are',
+    NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'status' IN ('declined', 'cancelled')) AND EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'leave_id' = id_a1::text AND e ->> 'status' = 'approved')
+    AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'leave_id' = id_past::text), r::text);
+  r := pg_temp.lv_read('l_mgr', format('public.leave_list(%L)', l1));
+  -- a manager's own pending request can't be decided by that manager (button hidden); the owner can
+  r := pg_temp.lv_do('M requests (read fixture)', 'l_mgr', format('SELECT public.act_leave_request(''annual'', %L, %L)', f + 95, f + 95), 'ok'); id_mm := pg_temp.lv_id(r);
+  x := (SELECT e FROM jsonb_array_elements(pg_temp.lv_read('l_mgr', format('public.leave_list(%L)', l1))) e WHERE e ->> 'leave_id' = id_mm::text);
+  PERFORM pg_temp.lv_chk('leave_list: the manager''s own request shows can_decide = false, mine, can_cancel true', NOT (x ->> 'can_decide')::boolean AND (x ->> 'mine')::boolean AND (x ->> 'can_cancel')::boolean, x::text);
+  x := (SELECT e FROM jsonb_array_elements(pg_temp.lv_read('admin', 'public.leave_list(NULL)')) e WHERE e ->> 'leave_id' = id_mm::text);
+  PERFORM pg_temp.lv_chk('leave_list: the owner sees that request with can_decide = true', (x ->> 'can_decide')::boolean, x::text);
+  x := (SELECT e FROM jsonb_array_elements(pg_temp.lv_read('l_mgr2', format('public.leave_list(%L)', l1))) e WHERE e ->> 'leave_id' = id_mm::text);
+  PERFORM pg_temp.lv_chk('leave_list: another manager sees it with can_decide = false (a manager''s leave is the owner''s)', x IS NOT NULL AND NOT (x ->> 'can_decide')::boolean, x::text);
+  x := (SELECT e FROM jsonb_array_elements(pg_temp.lv_read('admin_viewer', 'public.leave_list(NULL)')) e WHERE e ->> 'leave_id' = id_r1::text);
+  PERFORM pg_temp.lv_chk('leave_list: the viewer sees rows but can_decide and can_cancel are false', x IS NOT NULL AND NOT (x ->> 'can_decide')::boolean AND NOT (x ->> 'can_cancel')::boolean, x::text);
+  r := pg_temp.lv_read('l_mgrB', 'public.leave_list(NULL)');
+  PERFORM pg_temp.lv_chk('leave_list: the manager of l2 sees nothing of l1''s leave', jsonb_array_length(r) = 0, r::text);
+  r := pg_temp.act_run('l_mgrB', format('SELECT jsonb_agg(to_jsonb(t)) FROM public.leave_list(%L) t', l1), 0);
+  PERFORM pg_temp.lv_chk('leave_list: asking for a branch outside the manager''s scope raises 42501', pg_temp.act_code(r) = 'raised:42501', r::text);
+  r := pg_temp.lv_read('admin_of_OTHER_org', 'public.leave_list(NULL)');
+  PERFORM pg_temp.lv_chk('leave_list: another clinic''s owner sees none of it', NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'leave_id' IN (id_r1::text, id_r2::text, id_a1::text)), r::text);
+  r := pg_temp.lv_read('l_staff', 'public.leave_list(NULL)');
+  PERFORM pg_temp.lv_chk('leave_list: staff see their own rows only (S: id_r1 yes, S2''s approved leave no, the practitioner''s no)',
+    EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'leave_id' = id_r1::text) AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'user_id' IS DISTINCT FROM u_s::text), r::text);
+  r := pg_temp.lv_read('l_staff', 'public.leave_list(NULL, true)');
+  PERFORM pg_temp.lv_chk('leave_list p_mine: S gets their own rows of any status this leave year (pending and cancelled), nobody else''s',
+    EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'status' = 'cancelled') AND EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'status' = 'pending')
+    AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'user_id' IS DISTINCT FROM u_s::text), r::text);
+  r := pg_temp.lv_read('l_prac', 'public.leave_list(NULL, true)');
+  x := (SELECT e FROM jsonb_array_elements(r) e WHERE e ->> 'status' = 'declined' LIMIT 1);
+  PERFORM pg_temp.lv_chk('leave_list p_mine: the practitioner sees their declined request with the reason', x ->> 'decline_reason' = 'Cover is short that morning' AND x ->> 'dentist_id' = dl1::text, r::text);
+  r := pg_temp.lv_read('l_mgr', 'public.leave_list(NULL, true)');
+  PERFORM pg_temp.lv_chk('leave_list p_mine: a manager gets only their own rows, not their branch''s', NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'user_id' IS DISTINCT FROM u_m::text), r::text);
+  r := pg_temp.act_run('anon', 'SELECT jsonb_agg(to_jsonb(t)) FROM public.leave_list(NULL) t', 0);
+  PERFORM pg_temp.lv_chk('leave_list: anon is denied', pg_temp.act_code(r) = 'raised:42501', r::text);
+
+  -- leave_bookings
+  r := pg_temp.lv_read('l_mgr', format('public.leave_bookings(%L)', id_r2));
+  PERFORM pg_temp.lv_chk('leave_bookings (manager): the 2 live bookings, earliest first, with the patient name; the cancelled one is left out',
+    jsonb_array_length(r) = 2 AND r -> 0 ->> 'patient' = 'Lv Patient Two' AND r -> 1 ->> 'patient' = 'Lv Patient One' AND r -> 0 ->> 'treatment' IS NOT NULL, r::text);
+  r := pg_temp.lv_read('admin_viewer', format('public.leave_bookings(%L)', id_r2));
+  PERFORM pg_temp.lv_chk('leave_bookings: the viewer reads them too', jsonb_array_length(r) = 2, r::text);
+  FOREACH k IN ARRAY ARRAY[1, 2, 3, 4] LOOP
+    r := pg_temp.lv_read((ARRAY['l_staff', 'l_prac', 'l_mgrB', 'admin_of_OTHER_org'])[k], format('public.leave_bookings(%L)', id_r2));
+    PERFORM pg_temp.lv_chk('leave_bookings: ' || (ARRAY['staff', 'the practitioner themselves', 'the manager of another branch', 'another clinic''s owner'])[k] || ' gets nothing', jsonb_array_length(r) = 0, r::text);
+  END LOOP;
+  r := pg_temp.lv_read('l_mgr', format('public.leave_bookings(%L)', id_r1));
+  PERFORM pg_temp.lv_chk('leave_bookings: leave of a non-practitioner has no bookings', jsonb_array_length(r) = 0, r::text);
+  r := pg_temp.act_run('anon', format('SELECT jsonb_agg(to_jsonb(t)) FROM public.leave_bookings(%L) t', id_r2), 0);
+  PERFORM pg_temp.lv_chk('leave_bookings: anon is denied', pg_temp.act_code(r) = 'raised:42501', r::text);
+
+  -- leave_booked_count
+  r := pg_temp.act_run('l_prac', format('SELECT to_jsonb(public.leave_booked_count(%L, %L))', f + 90, f + 90), 0);
+  PERFORM pg_temp.lv_chk('leave_booked_count: the practitioner''s own 2 live bookings on that day', r = '2'::jsonb, r::text);
+  r := pg_temp.act_run('l_mgr', format('SELECT to_jsonb(public.leave_booked_count(%L, %L, %L))', f + 90, f + 91, dl1), 0);
+  PERFORM pg_temp.lv_chk('leave_booked_count: a manager asks for a practitioner of their branch: 2', r = '2'::jsonb, r::text);
+  r := pg_temp.act_run('l_mgrB', format('SELECT to_jsonb(public.leave_booked_count(%L, %L, %L))', f + 90, f + 91, dl1), 0);
+  PERFORM pg_temp.lv_chk('leave_booked_count: a manager of another branch gets 0', r = '0'::jsonb, r::text);
+  r := pg_temp.act_run('l_staff', format('SELECT to_jsonb(public.leave_booked_count(%L, %L, %L))', f + 90, f + 91, dl1), 0);
+  PERFORM pg_temp.lv_chk('leave_booked_count: staff asking about a practitioner get 0; staff with no dentist get 0 for themselves',
+    r = '0'::jsonb AND pg_temp.act_run('l_staff', format('SELECT to_jsonb(public.leave_booked_count(%L, %L))', f + 90, f + 91), 0) = '0'::jsonb, r::text);
+  r := pg_temp.act_run('anon', format('SELECT to_jsonb(public.leave_booked_count(%L, %L))', f + 90, f + 91), 0);
+  PERFORM pg_temp.lv_chk('leave_booked_count: anon is denied', pg_temp.act_code(r) = 'raised:42501', r::text);
+
+  -- leave_balances (fixed 2020 dates: default year 17 July; U_s: annual 10-20 Jul, sick half day 3 Aug, unpaid 1-2 Sep)
+  INSERT INTO leave_request (org_id, branch_id, user_id, kind, from_date, to_date, status, source, decided_by, decided_at) VALUES
+    (oa, l1, u_s, 'annual', '2020-07-10', '2020-07-20', 'approved', 'manager', u_m, now()), (oa, l1, u_s, 'unpaid', '2020-09-01', '2020-09-02', 'approved', 'manager', u_m, now());
+  INSERT INTO leave_request (org_id, branch_id, user_id, kind, from_date, to_date, part, status, source, decided_by, decided_at) VALUES (oa, l1, u_s, 'sick', '2020-08-03', '2020-08-03', 'morning', 'approved', 'manager', u_m, now());
+  INSERT INTO leave_request (org_id, branch_id, user_id, kind, from_date, to_date, status) VALUES (oa, l1, u_s, 'annual', '2020-10-01', '2020-10-05', 'pending');
+  INSERT INTO leave_request (org_id, branch_id, user_id, kind, from_date, to_date, status, source, decided_by, decided_at) VALUES (oa, l1, u_s, 'other', '2020-11-01', '2020-11-10', 'approved', 'manager', u_m, now());
+  r := pg_temp.lv_read('l_mgr', format('public.leave_balances(%L, %L)', l1, date '2020-07-01'));
+  x := (SELECT e FROM jsonb_array_elements(r) e WHERE e ->> 'name' = 'Lv Staff S');
+  PERFORM pg_temp.lv_chk('balances for the year 2019/20 (p_date 1 Jul 2020): annual 18 - the 7 days of 10-16 Jul = 11 left, label 2019/20, year 17 Jul 2019 to 16 Jul 2020',
+    (x ->> 'annual_left')::numeric = 11 AND (x ->> 'annual_total')::int = 18 AND x ->> 'year_label' = '2019/20' AND x ->> 'year_start' = '2019-07-17' AND x ->> 'year_end' = '2020-07-16', x::text);
+  r := pg_temp.lv_read('l_mgr', format('public.leave_balances(%L, %L)', l1, date '2020-08-01'));
+  x := (SELECT e FROM jsonb_array_elements(r) e WHERE e ->> 'name' = 'Lv Staff S');
+  PERFORM pg_temp.lv_chk('balances for 2020/21: annual 18 - the 4 days of 17-20 Jul = 14; sick 12 - a half day = 11.5; unpaid 2; the pending and the "other" leave count against nothing',
+    (x ->> 'annual_left')::numeric = 14 AND (x ->> 'sick_left')::numeric = 11.5 AND (x ->> 'sick_total')::int = 12 AND (x ->> 'unpaid_taken')::numeric = 2 AND x ->> 'year_label' = '2020/21', x::text);
+  PERFORM pg_temp.lv_chk('balances: a person with no leave is full (S2 has none in 2020: 18 of 18, 12 of 12)',
+    (SELECT (e ->> 'annual_left')::numeric = 18 AND (e ->> 'sick_left')::numeric = 12 AND (e ->> 'unpaid_taken')::numeric = 0 FROM jsonb_array_elements(r) e WHERE e ->> 'name' = 'Lv Staff S2'), r::text);
+  PERFORM pg_temp.lv_chk('balances: the practitioner appears once, by dentist, with role practitioner; the manager''s branch has no one from l2',
+    (SELECT count(*) FROM jsonb_array_elements(r) e WHERE e ->> 'name' = 'Dr Lv 1') = 1 AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'name' IN ('Lv Staff L2', 'Lv Manager L2')), r::text);
+  r := pg_temp.lv_read('l_mgrB', 'public.leave_balances(NULL, NULL)');
+  PERFORM pg_temp.lv_chk('balances: the manager of l2 sees only l2 people', EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'name' = 'Lv Staff L2') AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'name' = 'Lv Staff S'), r::text);
+  r := pg_temp.act_run('l_mgrB', format('SELECT jsonb_agg(to_jsonb(t)) FROM public.leave_balances(%L, NULL) t', l1), 0);
+  PERFORM pg_temp.lv_chk('balances: a branch outside the manager''s scope raises 42501', pg_temp.act_code(r) = 'raised:42501', r::text);
+  r := pg_temp.lv_read('l_staff', 'public.leave_balances(NULL, NULL)');
+  PERFORM pg_temp.lv_chk('balances: staff see only their own row', jsonb_array_length(r) = 1 AND r -> 0 ->> 'name' = 'Lv Staff S', r::text);
+  r := pg_temp.lv_read('l_prac', 'public.leave_balances(NULL, NULL)');
+  PERFORM pg_temp.lv_chk('balances: the practitioner sees only their own row (by dentist)', jsonb_array_length(r) = 1 AND r -> 0 ->> 'dentist_id' = dl1::text, r::text);
+  r := pg_temp.lv_read('admin_viewer', 'public.leave_balances(NULL, NULL)');
+  PERFORM pg_temp.lv_chk('balances: the viewer sees every branch (both l1 and l2 people)', EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'name' = 'Lv Staff L2') AND EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'name' = 'Lv Staff S'), NULL);
+  r := pg_temp.lv_read('admin_of_OTHER_org', 'public.leave_balances(NULL, NULL)');
+  PERFORM pg_temp.lv_chk('balances: another clinic''s owner sees none of org A', NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'name' LIKE 'Lv %' OR e ->> 'name' LIKE 'Dr Lv%'), r::text);
+  r := pg_temp.act_run('anon', 'SELECT jsonb_agg(to_jsonb(t)) FROM public.leave_balances(NULL, NULL) t', 0);
+  PERFORM pg_temp.lv_chk('balances: anon is denied', pg_temp.act_code(r) = 'raised:42501', r::text);
+  -- team_rules changes the numbers and the year
+  UPDATE team_rules SET annual_days = 20, sick_days = 10, year_start_month = 1, year_start_day = 1 WHERE org_id = oa;
+  r := pg_temp.lv_read('l_mgr', format('public.leave_balances(%L, %L)', l1, date '2020-08-01'));
+  x := (SELECT e FROM jsonb_array_elements(r) e WHERE e ->> 'name' = 'Lv Staff S');
+  PERFORM pg_temp.lv_chk('balances follow team_rules: 20 annual / 10 sick, year from 1 Jan 2020 (label 2020/21): annual 20 - 11 days = 9, sick 10 - 0.5, unpaid 2, 2020-01-01..2020-12-31',
+    (x ->> 'annual_left')::numeric = 9 AND (x ->> 'sick_left')::numeric = 9.5 AND x ->> 'year_start' = '2020-01-01' AND x ->> 'year_end' = '2020-12-31', x::text);
+  UPDATE team_rules SET annual_days = 18, sick_days = 12, year_start_month = 7, year_start_day = 17 WHERE org_id = oa;
+
+  -- ================= grants and logs =================
+  PERFORM pg_temp.lv_chk('no leave action or read is executable by anon or PUBLIC',
+    NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND (p.proname LIKE 'act\_leave\_%' OR p.proname LIKE 'leave\_%' OR p.proname LIKE '\_leave\_%')
+                  AND (has_function_privilege('anon', p.oid, 'EXECUTE') OR EXISTS (SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE'))), NULL);
+  PERFORM pg_temp.lv_chk('the _leave_ helpers are executable by no API role',
+    NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname LIKE '\_leave\_%' AND p.proname <> '_leave_no_overlap'
+                  AND (has_function_privilege('authenticated', p.oid, 'EXECUTE') OR has_function_privilege('service_role', p.oid, 'EXECUTE'))), NULL);
+  PERFORM pg_temp.lv_chk('the reads are not executable by service_role without a user, the five actions are executable by authenticated',
+    NOT has_function_privilege('service_role', 'public.leave_list(uuid,boolean)', 'EXECUTE') AND has_function_privilege('authenticated', 'public.act_leave_approve(uuid,jsonb)', 'EXECUTE'), NULL);
+  PERFORM pg_temp.lv_chk('leave_request still has no write grant for any API role', NOT has_table_privilege('authenticated', 'public.leave_request', 'INSERT') AND NOT has_table_privilege('authenticated', 'public.leave_request', 'UPDATE')
+                           AND NOT has_table_privilege('authenticated', 'public.leave_request', 'DELETE') AND NOT has_table_privilege('service_role', 'public.leave_request', 'INSERT'), NULL);
+  PERFORM pg_temp.lv_chk('every leave.* action_log row targets leave_request and none carries an undo',
+    NOT EXISTS (SELECT 1 FROM action_log a WHERE a.action LIKE 'leave.%' AND (a.target_table IS DISTINCT FROM 'leave_request' OR a.undo IS NOT NULL)), NULL);
+END $lv$;
+
 -- ───────────────────────────── 4. REPORT ─────────────────────────────
 SELECT status || '|' || kind || '|' || caller || '|' || subject || '|' || detail
 FROM t_res WHERE kind <> 'OWN' AND NOT (kind = 'COVERAGE') AND NOT (status = 'PASS' AND :'verbose' = 'off') ORDER BY status, kind, caller, subject;
