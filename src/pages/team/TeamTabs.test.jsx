@@ -5,11 +5,13 @@ import { MemoryRouter } from 'react-router-dom';
 import TeamTabs, { teamTabs } from './TeamTabs';
 
 describe('TeamTabs', () => {
-  it('hides tabs without a screen: People and Attendance never show; Leave only once its page exists (none in this branch)', () => {
-    expect(teamTabs({ canManage: true }).filter((t) => t.visible).map((t) => t.key)).toEqual(['schedule']);
+  it('hides tabs without a screen: People and Attendance never show; Leave shows with its page (CMD-191)', () => {
+    expect(teamTabs({ canManage: true }).filter((t) => t.visible).map((t) => t.key)).toEqual(['schedule', 'leave']);
     expect(teamTabs({ canManage: false }).filter((t) => t.visible)).toEqual([]);
   });
-  it('renders no strip at all while there is only one tab', () => {
-    expect(renderToStaticMarkup(<MemoryRouter><TeamTabs canManage /></MemoryRouter>)).toBe('');
+  it('renders the strip with Schedule and Leave for a manager, and none for someone with no tab', () => {
+    const out = renderToStaticMarkup(<MemoryRouter><TeamTabs canManage /></MemoryRouter>);
+    expect(out).toContain('Schedule'); expect(out).toContain('Leave');
+    expect(renderToStaticMarkup(<MemoryRouter><TeamTabs canManage={false} /></MemoryRouter>)).toBe('');
   });
 });
