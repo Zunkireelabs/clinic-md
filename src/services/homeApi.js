@@ -27,5 +27,7 @@ export const getHomeDoneByAgents = (branchId, since) => call('home_done_by_agent
 export const getHomeAgentsStatus = (branchId) => call('home_agents_status', { p_branch: branchArg(branchId) });
 // who is due when, who is on leave, who checked in (migration-028, CMD-180): one row per person and branch; managers and the owner get everyone, others only themselves
 export const getTeamDay = (branchId, date) => call('team_day', { p_branch: branchArg(branchId), p_date: date ?? null });
+// Setup checklist (migration-029, CMD-162): the owner's steps with their real state. Takes no branch: setup is clinic-level.
+export const getHomeSetup = () => call('home_setup', {});
 // the one write: returns the previous view time (null the first time). Not an action: UI state only.
 export const homeMarkSeen = () => call('home_mark_seen', {});

@@ -14,6 +14,7 @@ import BranchManagerDashboard from "pages/branch-manager-dashboard";
 import AttendanceCalendarPage from "pages/attendance-calendar";
 import ConsultationPage from "pages/consultation";
 import PatientChart from "pages/patient-chart";
+const AgentActivityPage = React.lazy(() => import("pages/agents/ActivityPage"));
 import PhoneEntry from "pages/consultation/PhoneEntry";
 import PhoneGate from "pages/consultation/PhoneGate";
 import PhonePair from "pages/consultation/PhonePair";
@@ -143,6 +144,15 @@ const AppRoutes = () => {
           <TenantWrapper>
             <ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer', 'practitioner']}>
               <PatientChart />
+            </ProtectedRoute>
+          </TenantWrapper>
+        } />
+
+        {/* Agents -> Activity (CMD-172), reached from Home's "See all agent activity". Practitioners are refused here and in the database (42501). */}
+        <Route path="/:orgSlug/agents/activity" element={
+          <TenantWrapper>
+            <ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer']}>
+              <React.Suspense fallback={null}><AgentActivityPage /></React.Suspense>
             </ProtectedRoute>
           </TenantWrapper>
         } />

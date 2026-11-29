@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { countLine, greetingName, greetingWord, homeRole, numberLabel } from './homeCopy';
+import { autonomyCopy, countLine, greetingName, greetingWord, homeRole, numberLabel, pausedAtLabel, blockedReason, notConfirmedSub, whyLine, tomorrowLine, setupSteps } from './homeCopy';
 
 const noon = new Date('2026-11-21T04:30:00Z'); // 10:15 in Kathmandu
 describe('homeCopy', () => {
@@ -87,5 +87,81 @@ describe('attendance (CMD-163)', () => {
     expect(teamRowFor(rows, { kind: 'user', id: 'u1' })).toBe(rows[1]);
     expect(teamRowFor(rows, { kind: 'user', id: 'nobody' })).toBeUndefined();
     expect(teamRowFor(null, { kind: 'user', id: 'u1' })).toBeUndefined();
+  });
+});
+
+describe('setupSteps (Setup checklist, CMD-162)', () => {
+  const step = (key, done, detail) => ({ key, done, detail });
+  const fresh = { done: 0, total: 5, steps: [
+    step('hours', false, { branches: [{ name: 'Lalitpur', open: null, close: null }] }), step('services', false, { count: 0 }), step('team', false, { people: 1, dentists: 0, linked: 0 }),
+    step('channels', false, { channels: [] }), step('reminders', false, { agent_on: false, playbooks: [] })] };
+  it('keeps the board order and only the five steps that have a feature (no pack, brain or import)', () => {
+    expect(setupSteps(fresh).map((r) => r.key)).toEqual(['hours', 'services', 'team', 'channels', 'reminders']);
+    expect(setupSteps(null)).toEqual([]);
+  });
+  it('writes the board sentences for the undone channels and reminders rows', () => {
+    const r = setupSteps(fresh);
+    expect(r[3].text).toBe('SMS sender and WhatsApp, so agents can message patients');
+    expect(r[4].text).toBe('Starts at level 1: you approve each message at first');
+    expect(r.every((x) => !x.done)).toBe(true);
+  });
+  it('builds the done sentences from the data only', () => {
+    const r = setupSteps({ done: 4, total: 5, steps: [
+      step('hours', true, { branches: [{ name: 'Lalitpur', open: '09:00', close: '18:00' }] }), step('services', true, { count: 42 }), step('team', true, { people: 5, dentists: 3, linked: 3 }),
+      step('channels', true, { channels: ['sms', 'whatsapp'] }), step('reminders', false, { agent_on: false, playbooks: [] })] });
+    expect(r[0].text).toBe('Lalitpur · 9:00 to 6:00');
+    expect(r[1].text).toBe('42 services');
+    expect(r[2].text).toBe('5 people · 3 dentists linked to their logins');
+    expect(r[3].text).toBe('SMS, WhatsApp');
+    expect(r.map((x) => x.done)).toEqual([true, true, true, true, false]);
+  });
+  it('says which branch still needs hours, and singulars', () => {
+    const r = setupSteps({ steps: [step('hours', false, { branches: [{ name: 'A', open: '09:00', close: '18:00' }, { name: 'B', open: null, close: null }] }),
+      step('services', true, { count: 1 }), step('team', true, { people: 2, dentists: 1, linked: 1 })] });
+    expect(r[0].text).toBe('Add opening hours for B');
+    expect(r[1].text).toBe('1 service');
+    expect(r[2].text).toBe('2 people · 1 dentist linked to their login');
+  });
+});
+
+it('says when agents paused, in Kathmandu time', () => {
+  const now = new Date('2026-11-21T06:00:00Z');
+  expect(pausedAtLabel('2026-11-21T03:25:00Z', now)).toBe('Paused at 9:10 am');
+  expect(pausedAtLabel('2026-11-20T15:55:00Z', now)).toBe('Paused yesterday at 9:40 pm');
+  expect(pausedAtLabel('2026-11-18T03:25:00Z', now)).toBe('Paused 18 Nov at 9:10 am');
+});
+it('blocks only on the proven consent code', () => {
+  expect(blockedReason('NO_CONSENT', 'whatsapp')).toBe('no consent for WhatsApp');
+  expect(blockedReason('NO_CONSENT')).toBe('no consent for this channel');
+  expect(blockedReason('ITEM_EXPIRED', 'sms')).toBeNull();
+});
+
+it('writes the Why line from the facts and leaves out a missing part', () => {
+  expect(whyLine({ last_visit: '2026-05-18', has_upcoming: false, channel: 'whatsapp', consent: 'agreed' })).toBe('Why: last visit 18 May · no upcoming booking · messages allowed on WhatsApp.');
+  expect(whyLine({ last_visit: null, has_upcoming: true, channel: 'sms', consent: 'stopped' })).toBeNull();
+  expect(whyLine({ last_visit: '2026-05-18', has_upcoming: true, channel: null, consent: null })).toBe('Why: last visit 18 May.');
+  expect(whyLine(null)).toBeNull();
+});
+it('says what tomorrow holds for a practitioner', () => {
+  expect(tomorrowLine(6, '10:00:00')).toBe('Tomorrow you have 6 patients, the first at 10:00.');
+  expect(tomorrowLine(1, null)).toBe('Tomorrow you have 1 patient.');
+  expect(tomorrowLine(0, null)).toBeNull();
+});
+it('says "reminded twice" only when something is not confirmed', () => {
+  expect(notConfirmedSub(3)).toBe('reminded twice');
+  expect(notConfirmedSub(0)).toBeUndefined();
+});
+
+describe('autonomyCopy (CMD-164)', () => {
+  it('writes the board sentences from the numbers', () => {
+    const c = autonomyCopy({ key: 'day_before_reminder', name: 'Day-before reminder', from: 1, to: 2, approved: 42, total: 44 });
+    expect(c.chip).toBe('Reminders playbook · level 1'); expect(c.window).toBe('Last 4 weeks');
+    expect(c.title).toBe('Reminders are ready to send without approval');
+    expect(c.body).toBe('42 of the last 44 reminders were approved unchanged. At level 2 they send on the fixed template without asking. You can move back to level 1 at any time.');
+    expect(c.moveLabel).toBe('Move to level 2'); expect(c.movedToast).toBe('Moved to level 2');
+  });
+  it('names other playbooks after themselves', () => {
+    expect(autonomyCopy({ key: 'booking_confirmation', from: 1, to: 2, approved: 30, total: 30 }).title).toBe('Confirmations are ready to send without approval');
+    expect(autonomyCopy({ key: 'x', name: 'Review request', from: 1, to: 2, approved: 30, total: 30 }).title).toBe('Review request drafts are ready to send without approval');
   });
 });
