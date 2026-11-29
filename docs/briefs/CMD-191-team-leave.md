@@ -75,6 +75,8 @@ Reads (STABLE, `SECURITY DEFINER`, scope inside the function like `team_day`; `a
 
 ## 6. Risks
 
+**Known limits (accepted by the lead):** days are calendar days (weekly days off included; `shortcut:` in `_leave_days`, upgrade to scheduled days via `_team_shifts` once 034 lands); no balance check (over-balance shows "over by N"); the owner cannot request leave, only add it; no undo for leave actions; leave does not block booking slots; test block is `3t` (A's 034 block is `3s`, 185 merges first).
+
 - 035 must run after 028 (needs `leave_request`, `team_rules`); independent of 034 (A) and of 029–032.
 - `tests/tenant-isolation.sql` is appended by A and by me: expect a text merge.
 - No weekly-off awareness in day counts (shortcut above).

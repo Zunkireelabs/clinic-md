@@ -36,6 +36,7 @@ LANGUAGE sql STABLE SET search_path = public AS $$
 $$;
 
 -- days of a leave inside [ys, ye]: a half day is 0.5 on its one date, otherwise calendar days
+-- shortcut: calendar days are counted, weekly days off included; upgrade to count only scheduled days via _team_shifts once 034 (CMD-185) lands
 CREATE FUNCTION public._leave_days(p_from date, p_to date, p_part text, p_ys date, p_ye date) RETURNS numeric
 LANGUAGE sql IMMUTABLE SET search_path = public AS $$
   SELECT CASE WHEN p_part <> 'full' THEN (CASE WHEN p_from BETWEEN p_ys AND p_ye THEN 0.5 ELSE 0 END)

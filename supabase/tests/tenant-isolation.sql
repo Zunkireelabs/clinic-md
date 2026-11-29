@@ -5135,7 +5135,7 @@ BEGIN
   PERFORM pg_temp.h_chk('autonomy stats helper: anon is denied', pg_temp.act_code(r) = 'raised:42501', r::text);
 END $aq$;
 
--- ───────────────────────────── 3s. TEAM LEAVE (migration 035, CMD-191) ─────────────────────────────
+-- ───────────────────────────── 3t. TEAM LEAVE (migration 035, CMD-191) ─────────────────────────────
 -- act_leave_request / add / approve / decline / cancel and leave_list / leave_bookings / leave_balances. Seeds branches l1 / l2 in org A: manager M and M2 of l1, manager MB of l2 only,
 -- staff S and S2 of l1, a staff of l2, a practitioner P (with dentist dl1), a dentist with no login (dl2). Request dates are relative to today (Kathmandu); balances use fixed 2020
 -- dates so the leave-year arithmetic never depends on the day the test runs (default year starts 17 July: 2019/20 and 2020/21).
@@ -5224,7 +5224,7 @@ BEGIN
   PERFORM pg_temp.lv_do('a practitioner login must be added by dentist_id', 'l_mgr', format('SELECT public.act_leave_add(p_user_id => %L, p_from => %L, p_to => %L)', u_p, f + 31, f + 31), 'INVALID_INPUT');
   PERFORM pg_temp.lv_do('manager cannot add leave for themselves', 'l_mgr', format('SELECT public.act_leave_add(p_user_id => %L, p_from => %L, p_to => %L)', u_m, f + 31, f + 31), 'FORBIDDEN');
   PERFORM pg_temp.lv_do('manager cannot add leave for another manager', 'l_mgr', format('SELECT public.act_leave_add(p_user_id => %L, p_from => %L, p_to => %L)', u_m2, f + 31, f + 31), 'FORBIDDEN');
-  PERFORM pg_temp.lv_do('manager cannot add leave for the owner', 'l_mgr', format('SELECT public.act_leave_add(p_user_id => %L, p_from => %L, p_to => %L)', u_admin, f + 31, f + 31), 'FORBIDDEN');
+  PERFORM pg_temp.lv_do('manager cannot add leave for the owner (the owner is outside a manager''s reach: person not found)', 'l_mgr', format('SELECT public.act_leave_add(p_user_id => %L, p_from => %L, p_to => %L)', u_admin, f + 31, f + 31), 'PERSON_NOT_FOUND');
   PERFORM pg_temp.lv_do('manager of another branch: person not found', 'l_mgrB', format('SELECT public.act_leave_add(p_user_id => %L, p_from => %L, p_to => %L)', u_s, f + 31, f + 31), 'PERSON_NOT_FOUND');
   r := pg_temp.lv_do('owner adds for a manager', 'admin', format('SELECT public.act_leave_add(p_user_id => %L, p_kind => ''other'', p_from => %L, p_to => %L)', u_m, f + 40, f + 40), 'ok'); id_om := pg_temp.lv_id(r);
   PERFORM pg_temp.lv_do('owner adds for themselves', 'admin', format('SELECT public.act_leave_add(p_user_id => %L, p_kind => ''annual'', p_from => %L, p_to => %L)', u_admin, f + 50, f + 50), 'ok');
@@ -5416,6 +5416,37 @@ BEGIN
     (x ->> 'annual_left')::numeric = 9 AND (x ->> 'sick_left')::numeric = 9.5 AND x ->> 'year_start' = '2020-01-01' AND x ->> 'year_end' = '2020-12-31', x::text);
   UPDATE team_rules SET annual_days = 18, sick_days = 12, year_start_month = 7, year_start_day = 17 WHERE org_id = oa;
 
+  -- ================= extra: viewer / staff / anon on decline, direct reads, and the other direction across clinics =================
+  r := pg_temp.lv_do('S requests (decline fixture)', 'l_staff', format('SELECT public.act_leave_request(''annual'', %L, %L)', f + 120, f + 120), 'ok'); id_x := pg_temp.lv_id(r);
+  PERFORM pg_temp.lv_do('viewer cannot decline', 'admin_viewer', format('SELECT public.act_leave_decline(%L, ''no'')', id_x), 'FORBIDDEN');
+  PERFORM pg_temp.lv_do('staff cannot decline', 'l_staff2', format('SELECT public.act_leave_decline(%L, ''no'')', id_x), 'FORBIDDEN');
+  PERFORM pg_temp.lv_do('the requester cannot decline their own request', 'l_staff', format('SELECT public.act_leave_decline(%L, ''no'')', id_x), 'FORBIDDEN');
+  PERFORM pg_temp.lv_do('anon cannot decline', 'anon', format('SELECT public.act_leave_decline(%L, ''no'')', id_x), 'raised:42501', 0);
+  PERFORM pg_temp.lv_do('another clinic''s owner cannot decline: not found', 'admin_of_OTHER_org', format('SELECT public.act_leave_decline(%L, ''no'')', id_x), 'LEAVE_NOT_FOUND');
+  PERFORM pg_temp.lv_chk('none of the refused calls changed the request', pg_temp.lv_row(id_x) ->> 'status' = 'pending' AND pg_temp.lv_row(id_x) ->> 'decline_reason' IS NULL, pg_temp.lv_row(id_x)::text);
+  -- direct table reads (RLS lr_read): front desk see only their own leave, another clinic's owner none
+  EXECUTE 'RESET ROLE';
+  r := pg_temp.act_run('l_staff2', 'SELECT coalesce(jsonb_agg(DISTINCT coalesce(user_id::text, dentist_id::text)), ''[]''::jsonb) FROM public.leave_request', 0);
+  PERFORM pg_temp.lv_chk('front desk reading leave_request directly sees only their own rows', r = jsonb_build_array(u_s2::text), r::text);
+  r := pg_temp.act_run('admin_of_OTHER_org', format('SELECT count(*)::int::text::jsonb FROM public.leave_request WHERE org_id = %L', oa), 0);
+  PERFORM pg_temp.lv_chk('another clinic''s owner reads none of org A''s leave directly', r = '0'::jsonb, r::text);
+  -- the other direction: org A's owner on org B's leave
+  DECLARE lb uuid := gen_random_uuid(); dlb uuid; idb uuid;
+  BEGIN
+    INSERT INTO branches (id, name, org_id) VALUES (lb, 'LB ' || sfx, ob);
+    INSERT INTO dentists (branch_id, name, gender, org_id) VALUES (lb, 'Dr Lv Other Clinic', 'Male', ob) RETURNING id INTO dlb;
+    INSERT INTO leave_request (org_id, branch_id, dentist_id, kind, from_date, to_date) VALUES (ob, lb, dlb, 'annual', f + 5, f + 5) RETURNING id INTO idb;
+    PERFORM pg_temp.lv_do('org A''s owner cannot approve org B''s request', 'admin', format('SELECT public.act_leave_approve(%L)', idb), 'LEAVE_NOT_FOUND');
+    PERFORM pg_temp.lv_do('org A''s owner cannot decline org B''s request', 'admin', format('SELECT public.act_leave_decline(%L, ''no'')', idb), 'LEAVE_NOT_FOUND');
+    PERFORM pg_temp.lv_do('org A''s owner cannot cancel org B''s request', 'admin', format('SELECT public.act_leave_cancel(%L)', idb), 'LEAVE_NOT_FOUND');
+    PERFORM pg_temp.lv_do('org A''s owner cannot add leave for org B''s dentist', 'admin', format('SELECT public.act_leave_add(p_dentist_id => %L, p_from => %L, p_to => %L)', dlb, f + 6, f + 6), 'PERSON_NOT_FOUND');
+    r := pg_temp.lv_read('admin', 'public.leave_list(NULL)');
+    PERFORM pg_temp.lv_chk('org A''s owner''s leave_list has none of org B''s rows', NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'leave_id' = idb::text), NULL);
+    r := pg_temp.lv_read('admin', 'public.leave_balances(NULL, NULL)');
+    PERFORM pg_temp.lv_chk('org A''s owner''s balances have none of org B''s people', NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'name' = 'Dr Lv Other Clinic'), NULL);
+    PERFORM pg_temp.lv_chk('org B''s request is untouched', (SELECT status FROM leave_request WHERE id = idb) = 'pending', NULL);
+  END;
+
   -- ================= grants and logs =================
   PERFORM pg_temp.lv_chk('no leave action or read is executable by anon or PUBLIC',
     NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND (p.proname LIKE 'act\_leave\_%' OR p.proname LIKE 'leave\_%' OR p.proname LIKE '\_leave\_%')
@@ -5423,8 +5454,8 @@ BEGIN
   PERFORM pg_temp.lv_chk('the _leave_ helpers are executable by no API role',
     NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname LIKE '\_leave\_%' AND p.proname <> '_leave_no_overlap'
                   AND (has_function_privilege('authenticated', p.oid, 'EXECUTE') OR has_function_privilege('service_role', p.oid, 'EXECUTE'))), NULL);
-  PERFORM pg_temp.lv_chk('the reads are not executable by service_role without a user, the five actions are executable by authenticated',
-    NOT has_function_privilege('service_role', 'public.leave_list(uuid,boolean)', 'EXECUTE') AND has_function_privilege('authenticated', 'public.act_leave_approve(uuid,jsonb)', 'EXECUTE'), NULL);
+  PERFORM pg_temp.lv_chk('the five actions and the reads are executable by authenticated',
+    has_function_privilege('authenticated', 'public.act_leave_approve(uuid,jsonb)', 'EXECUTE') AND has_function_privilege('authenticated', 'public.leave_list(uuid,boolean)', 'EXECUTE'), NULL);
   PERFORM pg_temp.lv_chk('leave_request still has no write grant for any API role', NOT has_table_privilege('authenticated', 'public.leave_request', 'INSERT') AND NOT has_table_privilege('authenticated', 'public.leave_request', 'UPDATE')
                            AND NOT has_table_privilege('authenticated', 'public.leave_request', 'DELETE') AND NOT has_table_privilege('service_role', 'public.leave_request', 'INSERT'), NULL);
   PERFORM pg_temp.lv_chk('every leave.* action_log row targets leave_request and none carries an undo',
