@@ -5135,6 +5135,210 @@ BEGIN
   PERFORM pg_temp.h_chk('autonomy stats helper: anon is denied', pg_temp.act_code(r) = 'raised:42501', r::text);
 END $aq$;
 
+-- ───────────────────────────── 3s. TEAM SCHEDULE (migration 034, CMD-185) ─────────────────────────────
+-- team_week, act_team_set_pattern, act_team_set_day, act_team_clear_day, act_team_copy_week. Own branches s1 / s2 (org A) and s3 (org B). Dates are relative to today
+-- (writes refuse the past): W = the Sunday two weeks ahead. Roles: manager of s1, manager of s2 only, staff, practitioner (login), admin, admin_viewer, another clinic's admin, anon.
+CREATE FUNCTION pg_temp.ts_chk(p_label text, p_ok boolean, p_detail text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO t_res VALUES ('TEAMSCHED', '-', p_label, CASE WHEN COALESCE(p_ok, false) THEN 'PASS' ELSE 'FAIL' END, p_detail);
+  IF NOT COALESCE(p_ok, false) THEN RAISE NOTICE 'FAILED CHECK: % -- %', p_label, left(p_detail, 400); END IF;
+END $$;
+CREATE FUNCTION pg_temp.tw(p_actor text, p_branch uuid, p_from date) RETURNS jsonb LANGUAGE plpgsql AS $$
+BEGIN
+  RETURN pg_temp.act_run(p_actor, format('SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY t.name, t.branch_id, t.day), ''[]''::jsonb) FROM public.team_week(%L, %L) t', p_branch, p_from), 0);
+END $$;
+-- one cell of a team_week result: person name + day
+CREATE FUNCTION pg_temp.tcell(p_rows jsonb, p_name text, p_day date) RETURNS jsonb LANGUAGE sql AS
+$$ SELECT e FROM jsonb_array_elements(p_rows) e WHERE e ->> 'name' = p_name AND e ->> 'day' = p_day::text LIMIT 1 $$;
+
+DO $ts$
+DECLARE
+  oa uuid; ob uuid; s1 uuid := gen_random_uuid(); s2 uuid := gen_random_uuid(); s3 uuid := gen_random_uuid(); sfx text := substr(replace(gen_random_uuid()::text, '-', ''), 1, 8);
+  u_m1 uuid := gen_random_uuid(); u_m2 uuid := gen_random_uuid(); u_st uuid := gen_random_uuid(); u_pr uuid := gen_random_uuid();
+  dp1 uuid; dp2 uuid; dp3 uuid; dpb uuid; u_admin uuid;
+  v_today date := (now() AT TIME ZONE 'Asia/Kathmandu')::date; w date;
+  r jsonb; r2 jsonb; k int; bad int;
+BEGIN
+  IF to_regprocedure('public.team_week(uuid,date)') IS NULL THEN
+    INSERT INTO t_res VALUES ('TEAMSCHED', '-', 'migration-034 checks', 'INFO', 'skipped: 034 not applied'); RETURN;
+  END IF;
+  EXECUTE 'RESET ROLE';
+  w := v_today - extract(dow FROM v_today)::int + 14;
+  SELECT org INTO oa FROM t_actor WHERE name = 'admin'; SELECT org INTO ob FROM t_actor WHERE name = 'admin_of_OTHER_org'; SELECT uid INTO u_admin FROM t_actor WHERE name = 'admin';
+  INSERT INTO branches (id, name, org_id) VALUES (s1, 'S1 ' || sfx, oa), (s2, 'S2 ' || sfx, oa), (s3, 'S3 ' || sfx, ob);
+  INSERT INTO auth.users (id, instance_id, aud, role, email, created_at, updated_at) VALUES
+    (u_m1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'ts-m1-' || sfx || '@test.invalid', now(), now()),
+    (u_m2, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'ts-m2-' || sfx || '@test.invalid', now(), now()),
+    (u_st, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'ts-st-' || sfx || '@test.invalid', now(), now()),
+    (u_pr, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'ts-pr-' || sfx || '@test.invalid', now(), now());
+  INSERT INTO public.users (id, email, full_name, role, branch_id, org_id, is_active) VALUES
+    (u_m1, 'ts-m1-' || sfx || '@test.invalid', 'TS Manager 1', 'manager', s1, oa, true),
+    (u_m2, 'ts-m2-' || sfx || '@test.invalid', 'TS Manager 2', 'manager', s2, oa, true),
+    (u_st, 'ts-st-' || sfx || '@test.invalid', 'TS Staff', 'staff', s1, oa, true),
+    (u_pr, 'ts-pr-' || sfx || '@test.invalid', 'TS Practitioner Login', 'practitioner', s1, oa, true);
+  INSERT INTO dentists (branch_id, name, gender, org_id) VALUES (s1, 'TS Dr One', 'Male', oa) RETURNING id INTO dp1;
+  INSERT INTO dentists (branch_id, name, gender, org_id) VALUES (s1, 'TS Dr Two', 'Female', oa) RETURNING id INTO dp2;
+  INSERT INTO dentists (branch_id, name, gender, org_id) VALUES (s1, 'TS Dr Three', 'Male', oa) RETURNING id INTO dp3;
+  INSERT INTO dentists (branch_id, name, gender, org_id) VALUES (s3, 'TS Dr Other Clinic', 'Male', ob) RETURNING id INTO dpb;
+  UPDATE users SET dentist_id = dp1 WHERE id = u_pr;
+  INSERT INTO t_actor VALUES ('ts_m1', u_m1, oa, 'authenticated'), ('ts_m2', u_m2, oa, 'authenticated'), ('ts_st', u_st, oa, 'authenticated'), ('ts_pr', u_pr, oa, 'authenticated');
+
+  -- ================= set_pattern =================
+  r := pg_temp.act_run('ts_m1', format('SELECT public.act_team_set_pattern(p_dentist_id => %L, p_branch_id => %L, p_days => %L::jsonb, p_applies_from => %L)', dp2, s1,
+        '[{"weekday":0,"start":"09:00","end":"17:00"},{"weekday":1,"start":"09:00","end":"17:00","break_start":"13:00","break_end":"13:30"}]', w), 1);
+  PERFORM pg_temp.ts_chk('set_pattern: the manager sets Sunday and Monday for a practitioner -> ok, 2 days', pg_temp.act_code(r) = 'ok' AND (r #>> '{data,days}')::int = 2, r::text);
+  PERFORM pg_temp.ts_chk('set_pattern: action_log says team.set_pattern, branch s1, actor the manager',
+    EXISTS (SELECT 1 FROM action_log a WHERE a.id = (r ->> 'action_id')::uuid AND a.action = 'team.set_pattern' AND a.branch_id = s1 AND a.actor_user_id = u_m1 AND a.ok), NULL);
+  r := pg_temp.tw('ts_m1', s1, w);
+  PERFORM pg_temp.ts_chk('team_week: Sunday 09:00-17:00 and Monday 09:00 from the pattern, Tuesday empty; the week starts on Sunday W',
+    pg_temp.tcell(r, 'TS Dr Two', w) ->> 'shift_start' = '09:00:00' AND pg_temp.tcell(r, 'TS Dr Two', w) ->> 'shift_source' = 'pattern'
+    AND pg_temp.tcell(r, 'TS Dr Two', w + 1) ->> 'shift_start' = '09:00:00' AND pg_temp.tcell(r, 'TS Dr Two', w + 2) -> 'shift_start' = 'null'::jsonb
+    AND (SELECT count(*) FROM jsonb_array_elements(r) e WHERE e ->> 'name' = 'TS Dr Two') = 7, r::text);
+  PERFORM pg_temp.ts_chk('team_week parity with team_day: same date, same hours',
+    pg_temp.act_run('ts_m1', format('SELECT to_jsonb(t) FROM public.team_day(%L, %L) t WHERE t.name = ''TS Dr Two''', s1, w), 0) ->> 'shift_start' = '09:00:00', NULL);
+  -- replace from W+7: Monday only, 10:00-18:00; the earlier week keeps its Sunday
+  r := pg_temp.act_run('ts_m1', format('SELECT public.act_team_set_pattern(p_dentist_id => %L, p_branch_id => %L, p_days => %L::jsonb, p_applies_from => %L)', dp2, s1,
+        '[{"weekday":1,"start":"10:00","end":"18:00"}]', w + 7), 1);
+  r := pg_temp.tw('ts_m1', s1, w + 7);
+  PERFORM pg_temp.ts_chk('set_pattern replace: from W+7 Sunday is a day off (the old Sunday row was closed), Monday is 10:00',
+    pg_temp.tcell(r, 'TS Dr Two', w + 7) -> 'shift_start' = 'null'::jsonb AND pg_temp.tcell(r, 'TS Dr Two', w + 8) ->> 'shift_start' = '10:00:00', r::text);
+  r := pg_temp.tw('ts_m1', s1, w);
+  PERFORM pg_temp.ts_chk('set_pattern replace: the week before keeps Sunday 09:00 and Monday 09:00 (history untouched)',
+    pg_temp.tcell(r, 'TS Dr Two', w) ->> 'shift_start' = '09:00:00' AND pg_temp.tcell(r, 'TS Dr Two', w + 1) ->> 'shift_start' = '09:00:00', r::text);
+  -- the same start date again: the version is replaced, not duplicated
+  r := pg_temp.act_run('ts_m1', format('SELECT public.act_team_set_pattern(p_dentist_id => %L, p_branch_id => %L, p_days => %L::jsonb, p_applies_from => %L)', dp2, s1,
+        '[{"weekday":2,"start":"08:00","end":"12:00"}]', w + 7), 1);
+  PERFORM pg_temp.ts_chk('set_pattern: the same applies_from replaces that version (one row left from W+7)', pg_temp.act_code(r) = 'ok'
+    AND (SELECT count(*) FROM staff_shift_pattern WHERE dentist_id = dp2 AND branch_id = s1 AND applies_from = w + 7) = 1, r::text);
+  -- every 2 weeks for a login without a practitioner profile
+  r := pg_temp.act_run('ts_m1', format('SELECT public.act_team_set_pattern(p_user_id => %L, p_branch_id => %L, p_days => %L::jsonb, p_applies_from => %L, p_every_n_weeks => 2)', u_st, s1,
+        '[{"weekday":0,"start":"10:00","end":"18:00"}]', w), 1);
+  PERFORM pg_temp.ts_chk('set_pattern: every 2 weeks for a front-desk login -> ok', pg_temp.act_code(r) = 'ok', r::text);
+  PERFORM pg_temp.ts_chk('every 2 weeks: W has the shift, W+7 none, W+14 again; same as team_day on W+14',
+    pg_temp.tcell(pg_temp.tw('ts_m1', s1, w), 'TS Staff', w) ->> 'shift_start' = '10:00:00' AND pg_temp.tcell(pg_temp.tw('ts_m1', s1, w + 7), 'TS Staff', w + 7) -> 'shift_start' = 'null'::jsonb
+    AND pg_temp.tcell(pg_temp.tw('ts_m1', s1, w + 14), 'TS Staff', w + 14) ->> 'shift_start' = '10:00:00'
+    AND pg_temp.act_run('ts_m1', format('SELECT to_jsonb(t) FROM public.team_day(%L, %L) t WHERE t.name = ''TS Staff''', s1, w + 14), 0) ->> 'shift_start' = '10:00:00', NULL);
+  -- manager edits their own schedule
+  r := pg_temp.act_run('ts_m1', format('SELECT public.act_team_set_pattern(p_user_id => %L, p_branch_id => %L, p_days => %L::jsonb, p_applies_from => %L)', u_m1, s1, '[{"weekday":3,"start":"09:00","end":"13:00"}]', w), 1);
+  PERFORM pg_temp.ts_chk('a manager may edit their own pattern', pg_temp.act_code(r) = 'ok', r::text);
+
+  -- ================= set_day / clear_day =================
+  r := pg_temp.act_run('ts_m1', format('SELECT public.act_team_set_day(p_dentist_id => %L, p_branch_id => %L, p_date => %L, p_kind => ''hours'', p_start => ''11:00'', p_end => ''15:00'', p_reason => ''private reason'')', dp2, s1, w + 1), 1);
+  PERFORM pg_temp.ts_chk('set_day hours: ok', pg_temp.act_code(r) = 'ok', r::text);
+  r := pg_temp.tw('ts_m1', s1, w);
+  PERFORM pg_temp.ts_chk('team_week: the change wins over the pattern (11:00, source override, kind hours) and the manager sees the reason',
+    pg_temp.tcell(r, 'TS Dr Two', w + 1) ->> 'shift_start' = '11:00:00' AND pg_temp.tcell(r, 'TS Dr Two', w + 1) ->> 'shift_source' = 'override'
+    AND pg_temp.tcell(r, 'TS Dr Two', w + 1) ->> 'override_kind' = 'hours' AND pg_temp.tcell(r, 'TS Dr Two', w + 1) ->> 'reason' = 'private reason', r::text);
+  r := pg_temp.tw('admin_viewer', s1, w);
+  PERFORM pg_temp.ts_chk('admin_viewer reads the hours through team_week but NOT the reason',
+    pg_temp.tcell(r, 'TS Dr Two', w + 1) ->> 'shift_start' = '11:00:00' AND pg_temp.tcell(r, 'TS Dr Two', w + 1) -> 'reason' = 'null'::jsonb AND jsonb_array_length(r) > 7, left(r::text, 300));
+  r := pg_temp.act_run('admin_viewer', format('SELECT count(*) FROM public.staff_shift_override WHERE branch_id = %L', s1), 0);
+  PERFORM pg_temp.ts_chk('admin_viewer cannot read the override table directly (028 policy): 0 rows', (r #>> '{}')::int = 0 OR r ? 'raised', r::text);
+  r := pg_temp.act_run('ts_m1', format('SELECT public.act_team_set_day(p_user_id => %L, p_branch_id => %L, p_date => %L, p_kind => ''off'')', u_st, s1, w), 1);
+  PERFORM pg_temp.ts_chk('set_day off: ok; team_week shows no hours, kind off; team_day says day_off',
+    pg_temp.act_code(r) = 'ok' AND pg_temp.tcell(pg_temp.tw('ts_m1', s1, w), 'TS Staff', w) -> 'shift_start' = 'null'::jsonb AND pg_temp.tcell(pg_temp.tw('ts_m1', s1, w), 'TS Staff', w) ->> 'override_kind' = 'off'
+    AND pg_temp.act_run('ts_m1', format('SELECT to_jsonb(t) FROM public.team_day(%L, %L) t WHERE t.name = ''TS Staff''', s1, w), 0) ->> 'state' = 'day_off', r::text);
+  r := pg_temp.act_run('ts_m1', format('SELECT public.act_team_set_day(p_dentist_id => %L, p_branch_id => %L, p_date => %L, p_kind => ''extra'', p_start => ''10:00'', p_end => ''14:00'')', dp3, s1, w + 6), 1);
+  PERFORM pg_temp.ts_chk('set_day extra on a day with no pattern: ok, shows 10:00', pg_temp.act_code(r) = 'ok' AND pg_temp.tcell(pg_temp.tw('ts_m1', s1, w), 'TS Dr Three', w + 6) ->> 'shift_start' = '10:00:00', r::text);
+  r := pg_temp.act_run('ts_m1', format('SELECT public.act_team_set_day(p_dentist_id => %L, p_branch_id => %L, p_date => %L, p_kind => ''hours'', p_start => ''12:00'', p_end => ''16:00'')', dp2, s1, w + 1), 1);
+  PERFORM pg_temp.ts_chk('set_day again for the same day replaces (one override row, 12:00)', (SELECT count(*) FROM staff_shift_override WHERE dentist_id = dp2 AND branch_id = s1 AND date = w + 1) = 1
+    AND pg_temp.tcell(pg_temp.tw('ts_m1', s1, w), 'TS Dr Two', w + 1) ->> 'shift_start' = '12:00:00', r::text);
+  r := pg_temp.act_run('ts_m1', format('SELECT public.act_team_clear_day(p_dentist_id => %L, p_branch_id => %L, p_date => %L)', dp2, s1, w + 1), 1);
+  PERFORM pg_temp.ts_chk('clear_day: back to the pattern (09:00), removed 1; clearing again is ok with removed 0',
+    pg_temp.act_code(r) = 'ok' AND (r #>> '{data,removed}')::int = 1 AND pg_temp.tcell(pg_temp.tw('ts_m1', s1, w), 'TS Dr Two', w + 1) ->> 'shift_start' = '09:00:00'
+    AND (pg_temp.act_run('ts_m1', format('SELECT public.act_team_clear_day(p_dentist_id => %L, p_branch_id => %L, p_date => %L)', dp2, s1, w + 1), 1) #>> '{data,removed}')::int = 0, r::text);
+  -- other_branch: the person works at s2 on W+2; s2 sees the row, s1 loses the pattern day
+  r := pg_temp.act_run('admin', format('SELECT public.act_team_set_day(p_dentist_id => %L, p_branch_id => %L, p_date => %L, p_kind => ''other_branch'', p_start => ''10:00'', p_end => ''14:00'')', dp1, s2, w + 2), 1);
+  PERFORM pg_temp.ts_chk('set_day other_branch by the owner at s2: ok; s2 shows 10:00 for the visitor', pg_temp.act_code(r) = 'ok'
+    AND pg_temp.tcell(pg_temp.tw('ts_m2', s2, w), 'TS Dr One', w + 2) ->> 'shift_start' = '10:00:00', r::text);
+
+  -- ================= roles and scope =================
+  r := pg_temp.tw('ts_st', NULL, w);
+  PERFORM pg_temp.ts_chk('team_week as front desk: only their own person (7 rows, all is_me)', jsonb_array_length(r) = 7 AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'is_me' <> 'true'), left(r::text, 300));
+  r := pg_temp.tw('ts_pr', NULL, w);
+  PERFORM pg_temp.ts_chk('team_week as a practitioner: only their own dentist row, no reason column value', jsonb_array_length(r) >= 7 AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'is_me' <> 'true' OR e ->> 'reason' IS NOT NULL), left(r::text, 300));
+  r := pg_temp.act_run('ts_st', format('SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public.team_week(%L, %L) t', s2, w), 0);
+  PERFORM pg_temp.ts_chk('team_week: a branch outside the caller''s scope raises 42501', pg_temp.act_code(r) = 'raised:42501', r::text);
+  r := pg_temp.act_run('ts_m2', format('SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public.team_week(%L, %L) t', s1, w), 0);
+  PERFORM pg_temp.ts_chk('team_week: the manager of s2 asking for s1 raises 42501', pg_temp.act_code(r) = 'raised:42501', r::text);
+  r := pg_temp.act_run('admin_of_OTHER_org', format('SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public.team_week(%L, %L) t', s1, w), 0);
+  PERFORM pg_temp.ts_chk('team_week: another clinic''s admin asking for s1 raises 42501', pg_temp.act_code(r) = 'raised:42501', r::text);
+  r := pg_temp.act_run('anon', format('SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public.team_week(%L, %L) t', s1, w), 0);
+  PERFORM pg_temp.ts_chk('team_week: anon is denied', pg_temp.act_code(r) = 'raised:42501', r::text);
+  PERFORM pg_temp.ts_chk('team_week: the owner sees both branches (every branch of the org)', (SELECT count(DISTINCT e ->> 'branch_id') FROM jsonb_array_elements(pg_temp.tw('admin', NULL, w)) e WHERE e ->> 'branch_id' IN (s1::text, s2::text)) = 2, NULL);
+  PERFORM pg_temp.ts_chk('team_week: no other clinic''s people appear for the owner', NOT EXISTS (SELECT 1 FROM jsonb_array_elements(pg_temp.tw('admin', NULL, w)) e WHERE e ->> 'name' = 'TS Dr Other Clinic'), NULL);
+
+  FOR k IN 1..4 LOOP
+    r := pg_temp.act_run((ARRAY['ts_st', 'ts_pr', 'admin_viewer', 'ts_m2'])[k],
+          format('SELECT public.act_team_set_day(p_dentist_id => %L, p_branch_id => %L, p_date => %L, p_kind => ''off'')', dp3, s1, w + 3), 1);
+    PERFORM pg_temp.ts_chk('set_day as ' || (ARRAY['front desk', 'a practitioner', 'admin_viewer', 'the manager of ANOTHER branch'])[k] || ' -> ' || (ARRAY['FORBIDDEN', 'FORBIDDEN', 'FORBIDDEN', 'BRANCH_NOT_FOUND'])[k]
+      || ' (logged), nothing written', pg_temp.act_code(r) = (ARRAY['FORBIDDEN', 'FORBIDDEN', 'FORBIDDEN', 'BRANCH_NOT_FOUND'])[k]
+      AND NOT EXISTS (SELECT 1 FROM staff_shift_override WHERE dentist_id = dp3 AND date = w + 3), r::text);
+  END LOOP;
+  r := pg_temp.act_run('admin_of_OTHER_org', format('SELECT public.act_team_set_day(p_dentist_id => %L, p_branch_id => %L, p_date => %L, p_kind => ''off'')', dp3, s1, w + 3), 1);
+  PERFORM pg_temp.ts_chk('cross-org: another clinic''s admin on our branch -> BRANCH_NOT_FOUND', pg_temp.act_code(r) = 'BRANCH_NOT_FOUND', r::text);
+  r := pg_temp.act_run('admin_of_OTHER_org', format('SELECT public.act_team_set_day(p_dentist_id => %L, p_branch_id => %L, p_date => %L, p_kind => ''off'')', dp3, s3, w + 3), 1);
+  PERFORM pg_temp.ts_chk('cross-org: another clinic''s admin on THEIR branch but OUR person -> PERSON_NOT_FOUND', pg_temp.act_code(r) = 'PERSON_NOT_FOUND', r::text);
+  r := pg_temp.act_run('ts_m1', format('SELECT public.act_team_set_day(p_dentist_id => %L, p_branch_id => %L, p_date => %L, p_kind => ''off'')', dpb, s1, w + 3), 1);
+  PERFORM pg_temp.ts_chk('cross-org: our manager on another clinic''s person -> PERSON_NOT_FOUND', pg_temp.act_code(r) = 'PERSON_NOT_FOUND', r::text);
+  r := pg_temp.act_run('ts_m2', format('SELECT public.act_team_set_day(p_dentist_id => %L, p_branch_id => %L, p_date => %L, p_kind => ''off'')', dp3, s2, w + 3), 1);
+  PERFORM pg_temp.ts_chk('the manager of s2 may schedule a person AT s2 (a visit) -> ok', pg_temp.act_code(r) = 'ok', r::text);
+  r := pg_temp.act_run('anon', format('SELECT public.act_team_set_day(p_dentist_id => %L, p_branch_id => %L, p_date => %L, p_kind => ''off'')', dp3, s1, w + 4), 0);
+  PERFORM pg_temp.ts_chk('anon cannot call set_day', pg_temp.act_code(r) = 'raised:42501', r::text);
+  r := pg_temp.act_run('service', format('SELECT public.act_team_set_day(p_dentist_id => %L, p_branch_id => %L, p_date => %L, p_kind => ''off'', p_ctx => %L::jsonb)', dp3, s1, w + 4,
+        json_build_object('org_id', oa, 'actor_kind', 'agent', 'agent', 'follow_up')::text), 1);
+  PERFORM pg_temp.ts_chk('an agent (service role) is refused: FORBIDDEN, nothing written', pg_temp.act_code(r) = 'FORBIDDEN' AND NOT EXISTS (SELECT 1 FROM staff_shift_override WHERE dentist_id = dp3 AND date = w + 4), r::text);
+  r := pg_temp.act_run('ts_m1', format('SELECT public.act_team_set_pattern(p_dentist_id => %L, p_branch_id => %L, p_days => ''[]''::jsonb, p_applies_from => %L)', dp3, s2, w), 1);
+  PERFORM pg_temp.ts_chk('set_pattern: the manager of s1 on branch s2 -> BRANCH_NOT_FOUND', pg_temp.act_code(r) = 'BRANCH_NOT_FOUND', r::text);
+
+  -- ================= input checks =================
+  r := pg_temp.act_run('ts_m1', format('SELECT public.act_team_set_day(p_dentist_id => %L, p_branch_id => %L, p_date => %L, p_kind => ''hours'', p_start => ''10:00'', p_end => ''10:00'')', dp3, s1, w + 5), 1);
+  PERFORM pg_temp.ts_chk('set_day: end not after start -> INVALID_INPUT', pg_temp.act_code(r) = 'INVALID_INPUT', r::text);
+  r := pg_temp.act_run('ts_m1', format('SELECT public.act_team_set_day(p_dentist_id => %L, p_branch_id => %L, p_date => %L, p_kind => ''off'', p_start => ''10:00'')', dp3, s1, w + 5), 1);
+  PERFORM pg_temp.ts_chk('set_day: off with hours -> INVALID_INPUT', pg_temp.act_code(r) = 'INVALID_INPUT', r::text);
+  r := pg_temp.act_run('ts_m1', format('SELECT public.act_team_set_day(p_dentist_id => %L, p_branch_id => %L, p_date => %L, p_kind => ''holiday'')', dp3, s1, w + 5), 1);
+  PERFORM pg_temp.ts_chk('set_day: unknown kind -> INVALID_INPUT', pg_temp.act_code(r) = 'INVALID_INPUT', r::text);
+  r := pg_temp.act_run('ts_m1', format('SELECT public.act_team_set_day(p_dentist_id => %L, p_user_id => %L, p_branch_id => %L, p_date => %L, p_kind => ''off'')', dp3, u_st, s1, w + 5), 1);
+  PERFORM pg_temp.ts_chk('set_day: both ids -> INVALID_INPUT', pg_temp.act_code(r) = 'INVALID_INPUT', r::text);
+  r := pg_temp.act_run('ts_m1', format('SELECT public.act_team_set_day(p_user_id => %L, p_branch_id => %L, p_date => %L, p_kind => ''off'')', u_pr, s1, w + 5), 1);
+  PERFORM pg_temp.ts_chk('set_day: a practitioner addressed by their login -> INVALID_INPUT (use dentist_id)', pg_temp.act_code(r) = 'INVALID_INPUT', r::text);
+  r := pg_temp.act_run('ts_m1', format('SELECT public.act_team_set_day(p_dentist_id => %L, p_branch_id => %L, p_date => %L, p_kind => ''off'')', dp3, s1, v_today - 1), 1);
+  PERFORM pg_temp.ts_chk('set_day: yesterday -> PAST_DATE', pg_temp.act_code(r) = 'PAST_DATE', r::text);
+  r := pg_temp.act_run('ts_m1', format('SELECT public.act_team_clear_day(p_dentist_id => %L, p_branch_id => %L, p_date => %L)', dp3, s1, v_today - 1), 1);
+  PERFORM pg_temp.ts_chk('clear_day: yesterday -> PAST_DATE', pg_temp.act_code(r) = 'PAST_DATE', r::text);
+  r := pg_temp.act_run('ts_m1', format('SELECT public.act_team_set_pattern(p_dentist_id => %L, p_branch_id => %L, p_days => ''[]''::jsonb, p_applies_from => %L)', dp3, s1, v_today - 1), 1);
+  PERFORM pg_temp.ts_chk('set_pattern: starting yesterday -> PAST_DATE', pg_temp.act_code(r) = 'PAST_DATE', r::text);
+  r := pg_temp.act_run('ts_m1', format('SELECT public.act_team_set_pattern(p_dentist_id => %L, p_branch_id => %L, p_days => %L::jsonb, p_applies_from => %L)', dp3, s1,
+        '[{"weekday":1,"start":"09:00","end":"17:00"},{"weekday":1,"start":"10:00","end":"12:00"}]', w), 1);
+  PERFORM pg_temp.ts_chk('set_pattern: a weekday listed twice -> INVALID_INPUT and the old pattern is untouched (nothing half-written)', pg_temp.act_code(r) = 'INVALID_INPUT'
+    AND NOT EXISTS (SELECT 1 FROM staff_shift_pattern WHERE dentist_id = dp3), r::text);
+  r := pg_temp.act_run('ts_m1', format('SELECT public.act_team_set_pattern(p_dentist_id => %L, p_branch_id => %L, p_days => %L::jsonb, p_applies_from => %L)', dp3, s1, '[{"weekday":1,"start":"17:00","end":"09:00"}]', w), 1);
+  PERFORM pg_temp.ts_chk('set_pattern: end before start -> INVALID_INPUT', pg_temp.act_code(r) = 'INVALID_INPUT', r::text);
+  r := pg_temp.act_run('ts_m1', format('SELECT public.act_team_set_pattern(p_dentist_id => %L, p_branch_id => %L, p_days => ''[]''::jsonb, p_applies_from => %L, p_every_n_weeks => 3)', dp3, s1, w), 1);
+  PERFORM pg_temp.ts_chk('set_pattern: every 3 weeks -> INVALID_INPUT', pg_temp.act_code(r) = 'INVALID_INPUT', r::text);
+
+  -- ================= copy_week =================
+  -- source week W (patterns, changes made above); copy to W+7. Afterwards every person at s1 resolves the same on both weeks.
+  r := pg_temp.act_run('ts_m1', format('SELECT public.act_team_copy_week(p_branch_id => %L, p_week => %L)', s1, w + 7), 1);
+  PERFORM pg_temp.ts_chk('copy_week: ok and wrote at least one change', pg_temp.act_code(r) = 'ok' AND (r #>> '{data,written}')::int >= 1, r::text);
+  r := pg_temp.tw('ts_m1', s1, w); r2 := pg_temp.tw('ts_m1', s1, w + 7);
+  SELECT count(*) INTO bad FROM jsonb_array_elements(r) a
+    FULL JOIN jsonb_array_elements(r2) b ON a ->> 'name' = b ->> 'name' AND a ->> 'branch_id' = b ->> 'branch_id' AND (a ->> 'day')::date + 7 = (b ->> 'day')::date
+   WHERE (a ->> 'shift_start', a ->> 'shift_end') IS DISTINCT FROM (b ->> 'shift_start', b ->> 'shift_end');
+  PERFORM pg_temp.ts_chk('copy_week: afterwards the week resolves like the week before for every person at s1 (0 differing cells)', bad = 0, 'differing cells: ' || bad);
+  r := pg_temp.act_run('ts_m1', format('SELECT public.act_team_copy_week(p_branch_id => %L, p_week => %L)', s1, w + 7), 1);
+  PERFORM pg_temp.ts_chk('copy_week is idempotent: the second run writes 0', pg_temp.act_code(r) = 'ok' AND (r #>> '{data,written}')::int = 0, r::text);
+  r := pg_temp.act_run('ts_m1', format('SELECT public.act_team_copy_week(p_branch_id => %L, p_week => %L)', s1, v_today - 14), 1);
+  PERFORM pg_temp.ts_chk('copy_week: a week that is over -> PAST_DATE', pg_temp.act_code(r) = 'PAST_DATE', r::text);
+  r := pg_temp.act_run('ts_m2', format('SELECT public.act_team_copy_week(p_branch_id => %L, p_week => %L)', s1, w + 14), 1);
+  PERFORM pg_temp.ts_chk('copy_week: the manager of another branch -> BRANCH_NOT_FOUND', pg_temp.act_code(r) = 'BRANCH_NOT_FOUND', r::text);
+  r := pg_temp.act_run('ts_st', format('SELECT public.act_team_copy_week(p_branch_id => %L, p_week => %L)', s1, w + 14), 1);
+  PERFORM pg_temp.ts_chk('copy_week: front desk -> FORBIDDEN', pg_temp.act_code(r) = 'FORBIDDEN', r::text);
+  PERFORM pg_temp.ts_chk('internal helpers are not callable by signed-in users',
+    pg_temp.act_code(pg_temp.act_run('ts_m1', format('SELECT to_jsonb(count(*)) FROM public._team_shifts(%L, ARRAY[%L]::uuid[], %L, 7)', oa, s1, w), 0)) = 'raised:42501'
+    AND pg_temp.act_code(pg_temp.act_run('ts_m1', format('SELECT public._team_sched_check(NULL, NULL, NULL, %L)', s1), 0)) = 'raised:42501', NULL);
+END $ts$;
+
 -- ───────────────────────────── 3t. TEAM LEAVE (migration 035, CMD-191) ─────────────────────────────
 -- act_leave_request / add / approve / decline / cancel and leave_list / leave_bookings / leave_balances. Seeds branches l1 / l2 in org A: manager M and M2 of l1, manager MB of l2 only,
 -- staff S and S2 of l1, a staff of l2, a practitioner P (with dentist dl1), a dentist with no login (dl2). Request dates are relative to today (Kathmandu); balances use fixed 2020

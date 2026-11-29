@@ -61,6 +61,22 @@ const ACTIONS = {
   'leave.approve': { rpc: 'act_leave_approve', args: ({ leaveId }) => ({ p_leave: leaveId }) },
   'leave.decline': { rpc: 'act_leave_decline', args: ({ leaveId, reason }) => ({ p_leave: leaveId, p_reason: reason }) },
   'leave.cancel': { rpc: 'act_leave_cancel', args: ({ leaveId }) => ({ p_leave: leaveId }) },
+  // ── Team schedule (migration-034, CMD-185): a manager or the owner edits hours. Give exactly one of userId (a login) and dentistId (a practitioner). Nothing in the past. ──
+  // days = [{ weekday 0-6 (0 = Sunday), start 'HH:MM', end, break_start?, break_end? }]; a weekday not listed is a day off.
+  'team.set_pattern': {
+    rpc: 'act_team_set_pattern',
+    args: ({ userId, dentistId, branchId, days, appliesFrom, everyNWeeks }) => ({ p_user_id: userId ?? null, p_dentist_id: dentistId ?? null, p_branch_id: branchId, p_days: days ?? [], p_applies_from: appliesFrom ?? null, p_every_n_weeks: everyNWeeks ?? 1 }),
+  },
+  // kind: hours | off | extra | other_branch; all but off need start and end. The change sits at branchId, the branch where the person works that day.
+  'team.set_day': {
+    rpc: 'act_team_set_day',
+    args: ({ userId, dentistId, branchId, date, kind, start, end, reason }) => ({ p_user_id: userId ?? null, p_dentist_id: dentistId ?? null, p_branch_id: branchId, p_date: date, p_kind: kind, p_start: start ?? null, p_end: end ?? null, p_reason: reason ?? null }),
+  },
+  'team.clear_day': {
+    rpc: 'act_team_clear_day',
+    args: ({ userId, dentistId, branchId, date }) => ({ p_user_id: userId ?? null, p_dentist_id: dentistId ?? null, p_branch_id: branchId, p_date: date }),
+  },
+  'team.copy_week': { rpc: 'act_team_copy_week', args: ({ branchId, week }) => ({ p_branch_id: branchId, p_week: week ?? null }) },
   // ── Home Setup checklist (CMD-162): "Turn on confirmations and reminders" switches the follow-up agent on, then its playbooks. Existing RPCs (016); permissions stay in them. ──
   'agent.set_enabled': {
     rpc: 'act_agent_set_enabled',
