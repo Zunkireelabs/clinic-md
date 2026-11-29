@@ -4495,6 +4495,287 @@ BEGIN
                   AND (has_function_privilege('anon', p.oid, 'EXECUTE') OR EXISTS (SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE'))), NULL);
 END $hm$;
 
+-- ───────────────────────────── 3p. TEAM DATA (migration 028, CMD-180) ─────────────────────────────
+-- users.phone, team_rules, staff_shift_pattern, staff_shift_override, leave_request, team_day, act_attendance_mark_leave. Seeds its own branches t1 / t2 in org A, people and
+-- schedules with the expected states written below. Dates are fixed in the past (Sunday 4 Jan 2026 = D0) so "not checked in" never depends on the time of day; the future
+-- date (Sunday 6 Jan 2030) gives not_due_yet. Roles: manager of t1, manager of t2 only, staff of t1, practitioner 1 and 2 in t1, admin, admin_viewer, another clinic's admin, anon.
+CREATE FUNCTION pg_temp.tm_chk(p_label text, p_ok boolean, p_detail text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO t_res VALUES ('TEAM', '-', p_label, CASE WHEN COALESCE(p_ok, false) THEN 'PASS' ELSE 'FAIL' END, p_detail);
+  IF NOT COALESCE(p_ok, false) THEN RAISE NOTICE 'FAILED CHECK: % -- %', p_label, left(p_detail, 400); END IF;
+END $$;
+CREATE FUNCTION pg_temp.td(p_actor text, p_branch uuid, p_date date) RETURNS jsonb LANGUAGE plpgsql AS $$
+BEGIN
+  RETURN pg_temp.act_run(p_actor, format('SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY t.name, t.branch_id), ''[]''::jsonb) FROM public.team_day(%L, %L) t', p_branch, p_date), 0);
+END $$;
+-- one row of a team_day result by name
+CREATE FUNCTION pg_temp.trow(p_rows jsonb, p_name text) RETURNS jsonb LANGUAGE sql AS
+$$ SELECT e FROM jsonb_array_elements(p_rows) e WHERE e ->> 'name' = p_name LIMIT 1 $$;
+
+DO $tm$
+DECLARE
+  oa uuid; ob uuid; t1 uuid := gen_random_uuid(); t2 uuid := gen_random_uuid(); t3 uuid := gen_random_uuid(); sfx text := substr(replace(gen_random_uuid()::text, '-', ''), 1, 8);
+  u_tm uuid := gen_random_uuid(); u_tm2 uuid := gen_random_uuid(); u_ts uuid := gen_random_uuid(); u_tw uuid := gen_random_uuid(); u_p1 uuid := gen_random_uuid(); u_p2 uuid := gen_random_uuid();
+  u_admin uuid; u_viewer uuid; dt1 uuid; dt2 uuid; dt3 uuid; dt_b uuid;
+  d0 date := date '2026-01-04'; d_fut date := date '2030-01-06'; v_today date := (now() AT TIME ZONE 'Asia/Kathmandu')::date;
+  r jsonb; j jsonb; x jsonb; k int; txt text; lv uuid; lv2 uuid; aid uuid; v_code text;
+BEGIN
+  IF to_regprocedure('public.team_day(uuid,date)') IS NULL THEN
+    INSERT INTO t_res VALUES ('TEAM', '-', 'migration-028 checks', 'INFO', 'skipped: 028 not applied'); RETURN;
+  END IF;
+  EXECUTE 'RESET ROLE';
+  SELECT org INTO oa FROM t_actor WHERE name = 'admin'; SELECT org INTO ob FROM t_actor WHERE name = 'admin_of_OTHER_org';
+  SELECT uid INTO u_admin FROM t_actor WHERE name = 'admin'; SELECT uid INTO u_viewer FROM t_actor WHERE name = 'admin_viewer';
+  INSERT INTO branches (id, name, org_id) VALUES (t1, 'T1 ' || sfx, oa), (t2, 'T2 ' || sfx, oa), (t3, 'T3 ' || sfx, ob);
+  INSERT INTO auth.users (id, instance_id, aud, role, email, created_at, updated_at) VALUES
+    (u_tm,  '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'team-tm-'  || sfx || '@test.invalid', now(), now()),
+    (u_tm2, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'team-tm2-' || sfx || '@test.invalid', now(), now()),
+    (u_ts,  '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'team-ts-'  || sfx || '@test.invalid', now(), now()),
+    (u_tw,  '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'team-tw-'  || sfx || '@test.invalid', now(), now()),
+    (u_p1,  '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'team-p1-'  || sfx || '@test.invalid', now(), now()),
+    (u_p2,  '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'team-p2-'  || sfx || '@test.invalid', now(), now());
+  INSERT INTO public.users (id, email, full_name, role, branch_id, org_id, is_active, phone) VALUES
+    (u_tm,  'team-tm-'  || sfx || '@test.invalid', 'Team Manager T1',   'manager',      t1, oa, true, '+977 9800000101'),
+    (u_tm2, 'team-tm2-' || sfx || '@test.invalid', 'Team Manager T2',   'manager',      t2, oa, true, NULL),
+    (u_ts,  'team-ts-'  || sfx || '@test.invalid', 'Team Staff S',      'staff',        t1, oa, true, '+977 9800000102'),
+    (u_tw,  'team-tw-'  || sfx || '@test.invalid', 'Team Staff W',      'staff',        t1, oa, true, '+977 9800000103'),
+    (u_p1,  'team-p1-'  || sfx || '@test.invalid', 'Team Practitioner 1', 'practitioner', t1, oa, true, '+977 9800000104'),
+    (u_p2,  'team-p2-'  || sfx || '@test.invalid', 'Team Practitioner 2', 'practitioner', t1, oa, true, '+977 9800000105');
+  INSERT INTO dentists (branch_id, name, gender, org_id) VALUES (t1, 'Dr Team 1', 'Male', oa) RETURNING id INTO dt1;
+  INSERT INTO dentists (branch_id, name, gender, org_id) VALUES (t1, 'Dr Team 2', 'Female', oa) RETURNING id INTO dt2;
+  INSERT INTO dentists (branch_id, name, gender, org_id) VALUES (t1, 'Dr Team 3 (no login)', 'Male', oa) RETURNING id INTO dt3;
+  INSERT INTO dentists (branch_id, name, gender, org_id) VALUES (t3, 'Dr Team Other Clinic', 'Male', ob) RETURNING id INTO dt_b;
+  UPDATE users SET dentist_id = dt1 WHERE id = u_p1; UPDATE users SET dentist_id = dt2 WHERE id = u_p2;
+  INSERT INTO t_actor VALUES ('t_mgr', u_tm, oa, 'authenticated'), ('t_mgr2', u_tm2, oa, 'authenticated'), ('t_staff', u_ts, oa, 'authenticated'), ('t_staff_w', u_tw, oa, 'authenticated'),
+    ('t_p1', u_p1, oa, 'authenticated'), ('t_p2', u_p2, oa, 'authenticated');
+
+  -- schedules. ts: Sundays 09:00-17:00 every week; from 2026-02-01 (D0 + 28) Sundays 13:00-17:00. tw: Sundays 10:00-18:00 every 2 weeks from D0.
+  -- dt1: Sundays 09:00-17:00 (break 13:00-13:30). dt2: Sundays 12:00-20:00. dt3: no pattern (works through one-day changes only).
+  INSERT INTO staff_shift_pattern (org_id, branch_id, user_id, weekday, start_time, end_time, applies_from) VALUES (oa, t1, u_ts, 0, '09:00', '17:00', d0);
+  INSERT INTO staff_shift_pattern (org_id, branch_id, user_id, weekday, start_time, end_time, applies_from) VALUES (oa, t1, u_ts, 0, '13:00', '17:00', d0 + 28);
+  INSERT INTO staff_shift_pattern (org_id, branch_id, user_id, weekday, start_time, end_time, every_n_weeks, applies_from) VALUES (oa, t1, u_tw, 0, '10:00', '18:00', 2, d0);
+  INSERT INTO staff_shift_pattern (org_id, branch_id, dentist_id, weekday, start_time, end_time, break_start, break_end, applies_from) VALUES (oa, t1, dt1, 0, '09:00', '17:00', '13:00', '13:30', d0);
+  INSERT INTO staff_shift_pattern (org_id, branch_id, dentist_id, weekday, start_time, end_time, applies_from) VALUES (oa, t1, dt2, 0, '12:00', '20:00', d0);
+  INSERT INTO staff_shift_pattern (org_id, branch_id, dentist_id, weekday, start_time, end_time, applies_from) VALUES (ob, t3, dt_b, 0, '09:00', '17:00', d0);
+  -- one-day changes: ts D0+7 different hours 11:00-15:00; ts D0+14 off; dt3 an extra Monday (D0+1) 08:00-12:00; dt2 works at t2 on D0+21 (other branch) 10:00-14:00
+  INSERT INTO staff_shift_override (org_id, branch_id, user_id, date, kind, start_time, end_time, reason) VALUES (oa, t1, u_ts, d0 + 7, 'hours', '11:00', '15:00', 'family function');
+  INSERT INTO staff_shift_override (org_id, branch_id, user_id, date, kind, reason) VALUES (oa, t1, u_ts, d0 + 14, 'off', 'private reason');
+  INSERT INTO staff_shift_override (org_id, branch_id, dentist_id, date, kind, start_time, end_time) VALUES (oa, t1, dt3, d0 + 1, 'extra', '08:00', '12:00');
+  INSERT INTO staff_shift_override (org_id, branch_id, dentist_id, date, kind, start_time, end_time) VALUES (oa, t2, dt2, d0 + 21, 'other_branch', '10:00', '14:00');
+  -- leave: dt2 sick D0+7 (approved) and a PENDING annual D0+14; dt1 morning half day D0+35 and afternoon half day D0+42
+  INSERT INTO leave_request (org_id, branch_id, dentist_id, kind, from_date, to_date, status, source, decided_by, decided_at) VALUES (oa, t1, dt2, 'sick', d0 + 7, d0 + 7, 'approved', 'manager', u_tm, now());
+  INSERT INTO leave_request (org_id, branch_id, dentist_id, kind, from_date, to_date) VALUES (oa, t1, dt2, 'annual', d0 + 14, d0 + 14);
+  INSERT INTO leave_request (org_id, branch_id, dentist_id, kind, from_date, to_date, part, status, source, decided_by, decided_at) VALUES (oa, t1, dt1, 'annual', d0 + 35, d0 + 35, 'morning', 'approved', 'manager', u_tm, now());
+  INSERT INTO leave_request (org_id, branch_id, dentist_id, kind, from_date, to_date, part, status, source, decided_by, decided_at) VALUES (oa, t1, dt1, 'annual', d0 + 42, d0 + 42, 'afternoon', 'approved', 'manager', u_tm, now());
+  -- check-ins on D0 (the old tables): ts 09:10 (exactly the grace: on time), tw 10:11 (11 min: late), dt1 09:25 (late 25)
+  INSERT INTO attendance (user_id, branch_id, date, check_in) VALUES (u_ts, t1, d0, (d0 + time '09:10') AT TIME ZONE 'Asia/Kathmandu'), (u_tw, t1, d0, (d0 + time '10:11') AT TIME ZONE 'Asia/Kathmandu');
+  INSERT INTO dentist_attendance (branch_id, dentist_id, date, status, check_in_time) VALUES (t1, dt1, d0, 'Present', (d0 + time '09:25') AT TIME ZONE 'Asia/Kathmandu');
+
+  -- ================= team_day values =================
+  r := pg_temp.td('t_mgr', t1, d0);
+  PERFORM pg_temp.tm_chk('D0, manager of t1: 4 people (ts, tw, dt1, dt2); nobody else', jsonb_array_length(r) = 4 AND pg_temp.trow(r, 'Dr Team 3 (no login)') IS NULL AND pg_temp.trow(r, 'Dr Team Other Clinic') IS NULL, r::text);
+  x := pg_temp.trow(r, 'Team Staff S');
+  PERFORM pg_temp.tm_chk('ts: pattern 09:00-17:00, checked in 09:10 = exactly the grace (10 min) = on_time, no late minutes', x ->> 'shift_start' = '09:00:00' AND x ->> 'shift_end' = '17:00:00' AND x ->> 'shift_source' = 'pattern' AND x ->> 'state' = 'on_time' AND x -> 'late_minutes' = 'null'::jsonb, x::text);
+  x := pg_temp.trow(r, 'Team Staff W');
+  PERFORM pg_temp.tm_chk('tw: every 2 weeks, week 0 applies; checked in 10:11 = 11 min late', x ->> 'state' = 'late' AND (x ->> 'late_minutes')::int = 11, x::text);
+  x := pg_temp.trow(r, 'Dr Team 1');
+  PERFORM pg_temp.tm_chk('dt1 (practitioner with a login, keyed by dentist): late 25 min from dentist_attendance, phone of the linked login shown to the manager', x ->> 'state' = 'late' AND (x ->> 'late_minutes')::int = 25 AND x ->> 'phone' = '+977 9800000104' AND x ->> 'person_kind' = 'dentist', x::text);
+  x := pg_temp.trow(r, 'Dr Team 2');
+  PERFORM pg_temp.tm_chk('dt2: 12:00 shift, no check-in, the day is in the past: not_checked_in', x ->> 'state' = 'not_checked_in' AND x ->> 'shift_start' = '12:00:00', x::text);
+  r := pg_temp.td('t_mgr', t1, d0 + 7);
+  PERFORM pg_temp.tm_chk('D0+7: tw (every 2 weeks) is NOT scheduled; ts has the one-day change 11:00-15:00 from source override', pg_temp.trow(r, 'Team Staff W') IS NULL AND pg_temp.trow(r, 'Team Staff S') ->> 'shift_start' = '11:00:00' AND pg_temp.trow(r, 'Team Staff S') ->> 'shift_source' = 'override', r::text);
+  PERFORM pg_temp.tm_chk('D0+7: dt2 has approved sick leave: on_leave, kind sick', pg_temp.trow(r, 'Dr Team 2') ->> 'state' = 'on_leave' AND pg_temp.trow(r, 'Dr Team 2') ->> 'leave_kind' = 'sick', pg_temp.trow(r, 'Dr Team 2')::text);
+  r := pg_temp.td('t_mgr', t1, d0 + 14);
+  PERFORM pg_temp.tm_chk('D0+14: tw is back (even week); ts has a day-off change: state day_off with no hours', pg_temp.trow(r, 'Team Staff W') IS NOT NULL AND pg_temp.trow(r, 'Team Staff S') ->> 'state' = 'day_off' AND pg_temp.trow(r, 'Team Staff S') -> 'shift_start' = 'null'::jsonb, r::text);
+  PERFORM pg_temp.tm_chk('D0+14: dt2 has only a PENDING leave: not on leave (not_checked_in)', pg_temp.trow(r, 'Dr Team 2') ->> 'state' = 'not_checked_in', pg_temp.trow(r, 'Dr Team 2')::text);
+  r := pg_temp.td('t_mgr', t1, d0 + 1);
+  PERFORM pg_temp.tm_chk('D0+1 (Monday): dt3 works an extra day 08:00-12:00 from an override, with no weekly pattern', pg_temp.trow(r, 'Dr Team 3 (no login)') ->> 'shift_start' = '08:00:00' AND pg_temp.trow(r, 'Dr Team 3 (no login)') ->> 'shift_source' = 'override', r::text);
+  r := pg_temp.td('t_mgr', t1, d0 + 21);
+  PERFORM pg_temp.tm_chk('D0+21: dt2 works at t2 that day, so no pattern shift at t1', pg_temp.trow(r, 'Dr Team 2') IS NULL, r::text);
+  r := pg_temp.td('t_mgr2', t2, d0 + 21);
+  PERFORM pg_temp.tm_chk('D0+21, manager of t2: dt2 has a 10:00 shift at t2 (a row at that branch)', jsonb_array_length(r) = 1 AND r -> 0 ->> 'name' = 'Dr Team 2' AND r -> 0 ->> 'shift_start' = '10:00:00' AND r -> 0 ->> 'branch_id' = t2::text, r::text);
+  r := pg_temp.td('t_mgr', t1, d0 + 28);
+  PERFORM pg_temp.tm_chk('D0+28: the later pattern (applies_from D0+28) wins for ts: 13:00; D0+21 still had 09:00', pg_temp.trow(r, 'Team Staff S') ->> 'shift_start' = '13:00:00' AND pg_temp.trow(pg_temp.td('t_mgr', t1, d0 + 21), 'Team Staff S') ->> 'shift_start' = '09:00:00', r::text);
+  r := pg_temp.td('t_mgr', t1, d0 + 35);
+  PERFORM pg_temp.tm_chk('half day, morning leave: dt1 is due at the midpoint 13:00 (shift 09:00-17:00), part morning', pg_temp.trow(r, 'Dr Team 1') ->> 'shift_start' = '13:00:00' AND pg_temp.trow(r, 'Dr Team 1') ->> 'leave_part' = 'morning' AND pg_temp.trow(r, 'Dr Team 1') ->> 'state' = 'on_leave', pg_temp.trow(r, 'Dr Team 1')::text);
+  r := pg_temp.td('t_mgr', t1, d0 + 42);
+  PERFORM pg_temp.tm_chk('half day, afternoon leave: dt1 shift ends at the midpoint 13:00, part afternoon', pg_temp.trow(r, 'Dr Team 1') ->> 'shift_end' = '13:00:00' AND pg_temp.trow(r, 'Dr Team 1') ->> 'leave_part' = 'afternoon', pg_temp.trow(r, 'Dr Team 1')::text);
+  r := pg_temp.td('t_mgr', t1, d_fut);
+  PERFORM pg_temp.tm_chk('a future day: scheduled people with no check-in are not_due_yet (never not_checked_in)', pg_temp.trow(r, 'Team Staff S') ->> 'state' = 'not_due_yet' AND pg_temp.trow(r, 'Dr Team 1') ->> 'state' = 'not_due_yet', r::text);
+  -- the grace comes from team_rules
+  INSERT INTO team_rules (org_id, late_grace_minutes) VALUES (oa, 30);
+  r := pg_temp.td('t_mgr', t1, d0);
+  PERFORM pg_temp.tm_chk('team_rules grace 30: dt1 (25 min) and tw (11 min) are on_time', pg_temp.trow(r, 'Dr Team 1') ->> 'state' = 'on_time' AND pg_temp.trow(r, 'Team Staff W') ->> 'state' = 'on_time', r::text);
+  DELETE FROM team_rules WHERE org_id = oa;
+  r := pg_temp.td('t_mgr', t1, d0);
+  PERFORM pg_temp.tm_chk('no team_rules row: back to the default grace 10 (dt1 late again)', pg_temp.trow(r, 'Dr Team 1') ->> 'state' = 'late', r::text);
+  -- old dentist_attendance statuses still count
+  INSERT INTO dentist_attendance (branch_id, dentist_id, date, status) VALUES (t1, dt3, d0, 'Absent'), (t1, dt2, d0 + 63, 'Sick Leave'), (t1, dt1, d0 + 70, 'Day Off');
+  r := pg_temp.td('t_mgr', t1, d0);
+  PERFORM pg_temp.tm_chk('an old dentist_attendance row of Absent shows as absent', pg_temp.trow(r, 'Dr Team 3 (no login)') ->> 'state' = 'absent', r::text);
+  DELETE FROM dentist_attendance WHERE dentist_id = dt3 AND date = d0;   -- keep D0 at its four people for the role checks below
+  r := pg_temp.td('t_mgr', t1, d0 + 63);
+  PERFORM pg_temp.tm_chk('an old dentist_attendance row of Sick Leave shows as on_leave (kind sick) without any leave_request', pg_temp.trow(r, 'Dr Team 2') ->> 'state' = 'on_leave' AND pg_temp.trow(r, 'Dr Team 2') ->> 'leave_kind' = 'sick' AND pg_temp.trow(r, 'Dr Team 2') -> 'leave_id' = 'null'::jsonb, r::text);
+  r := pg_temp.td('t_mgr', t1, d0 + 70);
+  PERFORM pg_temp.tm_chk('an old dentist_attendance row of Day Off shows as day_off', pg_temp.trow(r, 'Dr Team 1') ->> 'state' = 'day_off', r::text);
+
+  -- ================= who sees what =================
+  r := pg_temp.td('t_mgr', t1, d0);
+  PERFORM pg_temp.tm_chk('manager gets phones of ts and tw', pg_temp.trow(r, 'Team Staff S') ->> 'phone' = '+977 9800000102' AND pg_temp.trow(r, 'Team Staff W') ->> 'phone' = '+977 9800000103', r::text);
+  r := pg_temp.td('t_mgr', NULL, d0);
+  PERFORM pg_temp.tm_chk('manager with no branch asked: only the manager''s own branches (t1), never t2 / t3 rows', pg_temp.trow(r, 'Dr Team Other Clinic') IS NULL AND jsonb_array_length(r) = 4, r::text);
+  r := pg_temp.td('t_mgr', t2, d0);
+  PERFORM pg_temp.tm_chk('manager of t1 asking for t2: 42501', pg_temp.act_code(r) = 'raised:42501', r::text);
+  r := pg_temp.td('t_mgr2', t1, d0);
+  PERFORM pg_temp.tm_chk('manager of t2 only asking for t1: 42501', pg_temp.act_code(r) = 'raised:42501', r::text);
+  r := pg_temp.td('t_mgr2', t2, d0);
+  PERFORM pg_temp.tm_chk('manager of t2: nothing of t1 on D0 (0 rows)', jsonb_array_length(r) = 0, r::text);
+  r := pg_temp.td('t_staff', t1, d0);
+  PERFORM pg_temp.tm_chk('front desk: ONLY their own row (1), with their own phone', jsonb_array_length(r) = 1 AND r -> 0 ->> 'name' = 'Team Staff S' AND r -> 0 ->> 'phone' = '+977 9800000102', r::text);
+  r := pg_temp.td('t_staff_w', t1, d0 + 7);
+  PERFORM pg_temp.tm_chk('front desk W on a day they have no shift: 0 rows (they do not see ts)', jsonb_array_length(r) = 0, r::text);
+  r := pg_temp.td('t_p1', t1, d0);
+  PERFORM pg_temp.tm_chk('practitioner 1: only their own row (dt1)', jsonb_array_length(r) = 1 AND r -> 0 ->> 'name' = 'Dr Team 1', r::text);
+  r := pg_temp.td('t_p2', t1, d0);
+  PERFORM pg_temp.tm_chk('practitioner 2: only their own row (dt2), not practitioner 1', jsonb_array_length(r) = 1 AND r -> 0 ->> 'name' = 'Dr Team 2', r::text);
+  r := pg_temp.td('admin', NULL, d0);
+  PERFORM pg_temp.tm_chk('admin, no branch: every branch of the clinic (t1 people) and nothing of the other clinic', jsonb_array_length(r) >= 4 AND pg_temp.trow(r, 'Dr Team Other Clinic') IS NULL, left(r::text, 300));
+  r := pg_temp.td('admin_viewer', t1, d0);
+  PERFORM pg_temp.tm_chk('admin_viewer reads the day (4 people) but gets no phones', jsonb_array_length(r) = 4 AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'phone' IS NOT NULL), r::text);
+  r := pg_temp.td('admin_of_OTHER_org', t1, d0);
+  PERFORM pg_temp.tm_chk('another clinic''s admin asking for t1: 42501', pg_temp.act_code(r) = 'raised:42501', r::text);
+  r := pg_temp.td('admin_of_OTHER_org', NULL, d0);
+  PERFORM pg_temp.tm_chk('another clinic''s admin, no branch: sees none of this clinic''s people', NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'name' ~ '^(Team |Dr Team [123])'), left(r::text, 200));
+  r := pg_temp.td('anon', t1, d0);
+  PERFORM pg_temp.tm_chk('team_day: anon denied', pg_temp.act_code(r) = 'raised:42501', r::text);
+  r := pg_temp.td('customer_no_staff_row', t1, d0);
+  PERFORM pg_temp.tm_chk('team_day: a login with no staff row is refused (42501)', pg_temp.act_code(r) = 'raised:42501', r::text);
+
+  -- the tables: own rows, branch managers, admins; overrides only for managers and the owner; nobody writes directly
+  r := pg_temp.act_run('t_mgr', 'SELECT jsonb_build_object(''p'', (SELECT count(*) FROM public.staff_shift_pattern), ''o'', (SELECT count(*) FROM public.staff_shift_override), ''l'', (SELECT count(*) FROM public.leave_request))', 0);
+  PERFORM pg_temp.tm_chk('manager of t1 reads t1 rows: 5 patterns, 3 one-day changes at t1 (the t2 one stays hidden), 4 leaves', (r ->> 'p') = '5' AND (r ->> 'o') = '3' AND (r ->> 'l') = '4', r::text);
+  r := pg_temp.act_run('t_mgr2', 'SELECT jsonb_build_object(''p'', (SELECT count(*) FROM public.staff_shift_pattern), ''o'', (SELECT count(*) FROM public.staff_shift_override), ''l'', (SELECT count(*) FROM public.leave_request))', 0);
+  PERFORM pg_temp.tm_chk('manager of t2 reads nothing of t1 (0 patterns, 1 change recorded at t2, 0 leaves)', (r ->> 'p') = '0' AND (r ->> 'o') = '1' AND (r ->> 'l') = '0', r::text);
+  r := pg_temp.act_run('t_staff', 'SELECT jsonb_build_object(''p'', (SELECT count(*) FROM public.staff_shift_pattern), ''o'', (SELECT count(*) FROM public.staff_shift_override), ''l'', (SELECT count(*) FROM public.leave_request))', 0);
+  PERFORM pg_temp.tm_chk('front desk reads only their own 2 patterns, no one-day changes (the reason is not theirs to read), no leave of others', (r ->> 'p') = '2' AND (r ->> 'o') = '0' AND (r ->> 'l') = '0', r::text);
+  r := pg_temp.act_run('t_p1', 'SELECT jsonb_build_object(''p'', (SELECT count(*) FROM public.staff_shift_pattern), ''l'', (SELECT count(*) FROM public.leave_request))', 0);
+  PERFORM pg_temp.tm_chk('practitioner 1 reads their own pattern (1) and their own 2 half-day leaves, nothing of practitioner 2', (r ->> 'p') = '1' AND (r ->> 'l') = '2', r::text);
+  r := pg_temp.act_run('t_p2', 'SELECT jsonb_build_object(''p'', (SELECT count(*) FROM public.staff_shift_pattern), ''l'', (SELECT count(*) FROM public.leave_request))', 0);
+  PERFORM pg_temp.tm_chk('practitioner 2 reads their own pattern (1) and their own 2 leaves (the sick one and the pending one)', (r ->> 'p') = '1' AND (r ->> 'l') = '2', r::text);
+  r := pg_temp.act_run('admin_viewer', 'SELECT jsonb_build_object(''p'', (SELECT count(*) FROM public.staff_shift_pattern WHERE org_id = (SELECT org_id FROM public.users WHERE id = auth.uid())), ''o'', (SELECT count(*) FROM public.staff_shift_override))', 0);
+  PERFORM pg_temp.tm_chk('admin_viewer reads the patterns but no one-day changes (reasons are for managers and the owner)', (r ->> 'p')::int >= 5 AND (r ->> 'o') = '0', r::text);
+  r := pg_temp.act_run('admin', 'SELECT jsonb_build_object(''o'', (SELECT count(*) FROM public.staff_shift_override WHERE reason IS NOT NULL))', 0);
+  PERFORM pg_temp.tm_chk('the owner reads the one-day changes with their reasons', (r ->> 'o')::int >= 2, r::text);
+  r := pg_temp.act_run('admin_of_OTHER_org', 'SELECT jsonb_build_object(''n'', (SELECT count(*) FROM public.staff_shift_pattern WHERE org_id <> (SELECT org_id FROM public.users WHERE id = auth.uid())) + (SELECT count(*) FROM public.leave_request WHERE org_id <> (SELECT org_id FROM public.users WHERE id = auth.uid())) + (SELECT count(*) FROM public.staff_shift_override WHERE org_id <> (SELECT org_id FROM public.users WHERE id = auth.uid())))', 0);
+  PERFORM pg_temp.tm_chk('another clinic''s admin reads none of this clinic''s schedule, change or leave rows', (r ->> 'n') = '0', r::text);
+  PERFORM pg_temp.tm_chk('anon cannot read any of the four tables',
+    pg_temp.fn_try('anon', 'SELECT * FROM public.staff_shift_pattern') = 'denied' AND pg_temp.fn_try('anon', 'SELECT * FROM public.staff_shift_override') = 'denied'
+    AND pg_temp.fn_try('anon', 'SELECT * FROM public.leave_request') = 'denied' AND pg_temp.fn_try('anon', 'SELECT * FROM public.team_rules') = 'denied', NULL);
+  PERFORM pg_temp.tm_chk('team_rules: a signed-in clinic member reads their clinic''s row only (none yet = 0); the other clinic sees 0',
+    pg_temp.act_run('t_staff', 'SELECT jsonb_build_object(''n'', count(*)) FROM public.team_rules', 0) ->> 'n' = '0', NULL);
+  PERFORM pg_temp.tm_chk('no direct write on any of the four tables for a manager or the owner (INSERT / UPDATE / DELETE denied)',
+    pg_temp.fn_try('t_mgr', format('INSERT INTO public.leave_request (org_id, branch_id, user_id, kind, from_date, to_date) VALUES (%L, %L, %L, ''annual'', current_date, current_date)', oa, t1, u_ts)) = 'denied'
+    AND pg_temp.fn_try('admin', format('INSERT INTO public.staff_shift_pattern (org_id, branch_id, user_id, weekday, start_time, end_time, applies_from) VALUES (%L, %L, %L, 1, ''09:00'', ''17:00'', current_date)', oa, t1, u_ts)) = 'denied'
+    AND pg_temp.fn_try('t_mgr', 'UPDATE public.leave_request SET status = ''declined''') = 'denied' AND pg_temp.fn_try('t_mgr', 'DELETE FROM public.staff_shift_override') = 'denied'
+    AND pg_temp.fn_try('admin', format('INSERT INTO public.team_rules (org_id) VALUES (%L)', ob)) = 'denied' AND pg_temp.fn_try('t_staff', 'UPDATE public.staff_shift_pattern SET end_time = ''23:00''') = 'denied', NULL);
+  -- users.phone is as private as users: a front desk person does not read a colleague's number
+  r := pg_temp.act_run('t_staff', format('SELECT jsonb_build_object(''n'', count(*)) FROM public.users WHERE id = %L AND phone IS NOT NULL', u_tm), 0);
+  PERFORM pg_temp.tm_chk('front desk cannot read the manager''s phone number from users', (r ->> 'n') = '0', r::text);
+  BEGIN UPDATE public.users SET phone = 'call me' WHERE id = u_ts; PERFORM pg_temp.tm_chk('users.phone refuses a value that is not a phone number', false, 'accepted'); EXCEPTION WHEN check_violation THEN PERFORM pg_temp.tm_chk('users.phone refuses a value that is not a phone number (23514)', true, NULL); END;
+
+  -- ================= constraints =================
+  v_code := NULL; BEGIN INSERT INTO staff_shift_pattern (org_id, branch_id, user_id, dentist_id, weekday, start_time, end_time, applies_from) VALUES (oa, t1, u_ts, dt3, 1, '09:00', '17:00', d0); EXCEPTION WHEN OTHERS THEN v_code := SQLSTATE; END;
+  PERFORM pg_temp.tm_chk('pattern: user_id AND dentist_id together refused', v_code = '23514', COALESCE(v_code, 'accepted'));
+  v_code := NULL; BEGIN INSERT INTO staff_shift_pattern (org_id, branch_id, weekday, start_time, end_time, applies_from) VALUES (oa, t1, 1, '09:00', '17:00', d0); EXCEPTION WHEN OTHERS THEN v_code := SQLSTATE; END;
+  PERFORM pg_temp.tm_chk('pattern: neither user_id nor dentist_id refused', v_code = '23514', COALESCE(v_code, 'accepted'));
+  v_code := NULL; BEGIN INSERT INTO staff_shift_pattern (org_id, branch_id, user_id, weekday, start_time, end_time, applies_from) VALUES (oa, t1, u_p1, 1, '09:00', '17:00', d0); EXCEPTION WHEN OTHERS THEN v_code := SQLSTATE; END;
+  PERFORM pg_temp.tm_chk('pattern: a practitioner with a login keyed by user_id refused (key by dentist_id)', v_code = '23514', COALESCE(v_code, 'accepted'));
+  v_code := NULL; BEGIN INSERT INTO staff_shift_pattern (org_id, branch_id, user_id, weekday, start_time, end_time, applies_from) VALUES (oa, t1, u_ts, 1, '17:00', '09:00', d0); EXCEPTION WHEN OTHERS THEN v_code := SQLSTATE; END;
+  PERFORM pg_temp.tm_chk('pattern: end before start refused', v_code = '23514', COALESCE(v_code, 'accepted'));
+  v_code := NULL; BEGIN INSERT INTO staff_shift_pattern (org_id, branch_id, user_id, weekday, start_time, end_time, break_start, break_end, applies_from) VALUES (oa, t1, u_ts, 1, '09:00', '17:00', '16:00', '18:00', d0); EXCEPTION WHEN OTHERS THEN v_code := SQLSTATE; END;
+  PERFORM pg_temp.tm_chk('pattern: a break that runs past the shift refused', v_code = '23514', COALESCE(v_code, 'accepted'));
+  v_code := NULL; BEGIN INSERT INTO staff_shift_pattern (org_id, branch_id, user_id, weekday, start_time, end_time, applies_from) VALUES (oa, t1, u_ts, 0, '08:00', '12:00', d0); EXCEPTION WHEN OTHERS THEN v_code := SQLSTATE; END;
+  PERFORM pg_temp.tm_chk('pattern: a second row for the same person, branch, weekday and applies_from refused (unique)', v_code = '23505', COALESCE(v_code, 'accepted'));
+  v_code := NULL; BEGIN INSERT INTO staff_shift_pattern (org_id, branch_id, user_id, weekday, start_time, end_time, applies_from) VALUES (oa, t3, u_ts, 1, '09:00', '17:00', d0); EXCEPTION WHEN OTHERS THEN v_code := SQLSTATE; END;
+  PERFORM pg_temp.tm_chk('pattern: a branch of ANOTHER clinic with this clinic''s person refused (composite foreign key)', v_code = '23503', COALESCE(v_code, 'accepted'));
+  v_code := NULL; BEGIN INSERT INTO staff_shift_override (org_id, branch_id, user_id, date, kind, start_time, end_time) VALUES (oa, t1, u_tw, d0, 'off', '09:00', '10:00'); EXCEPTION WHEN OTHERS THEN v_code := SQLSTATE; END;
+  PERFORM pg_temp.tm_chk('one-day change: kind off with hours refused', v_code = '23514', COALESCE(v_code, 'accepted'));
+  v_code := NULL; BEGIN INSERT INTO staff_shift_override (org_id, branch_id, user_id, date, kind) VALUES (oa, t1, u_tw, d0, 'hours'); EXCEPTION WHEN OTHERS THEN v_code := SQLSTATE; END;
+  PERFORM pg_temp.tm_chk('one-day change: kind hours without hours refused', v_code = '23514', COALESCE(v_code, 'accepted'));
+  v_code := NULL; BEGIN INSERT INTO staff_shift_override (org_id, branch_id, user_id, date, kind, start_time, end_time) VALUES (oa, t1, u_ts, d0 + 7, 'extra', '09:00', '10:00'); EXCEPTION WHEN OTHERS THEN v_code := SQLSTATE; END;
+  PERFORM pg_temp.tm_chk('one-day change: two changes for one person, branch and day refused', v_code = '23505', COALESCE(v_code, 'accepted'));
+  v_code := NULL; BEGIN INSERT INTO leave_request (org_id, branch_id, user_id, kind, from_date, to_date, part) VALUES (oa, t1, u_tw, 'sick', d0, d0 + 1, 'morning'); EXCEPTION WHEN OTHERS THEN v_code := SQLSTATE; END;
+  PERFORM pg_temp.tm_chk('leave: a half day over two days refused', v_code = '23514', COALESCE(v_code, 'accepted'));
+  v_code := NULL; BEGIN INSERT INTO leave_request (org_id, branch_id, user_id, kind, from_date, to_date) VALUES (oa, t1, u_tw, 'sick', d0 + 3, d0 + 2); EXCEPTION WHEN OTHERS THEN v_code := SQLSTATE; END;
+  PERFORM pg_temp.tm_chk('leave: to before from refused', v_code = '23514', COALESCE(v_code, 'accepted'));
+  v_code := NULL; BEGIN INSERT INTO leave_request (org_id, branch_id, user_id, kind, from_date, to_date, status) VALUES (oa, t1, u_tw, 'sick', d0, d0, 'approved'); EXCEPTION WHEN OTHERS THEN v_code := SQLSTATE; END;
+  PERFORM pg_temp.tm_chk('leave: approved without who decided and when refused', v_code = '23514', COALESCE(v_code, 'accepted'));
+  v_code := NULL; BEGIN INSERT INTO leave_request (org_id, branch_id, dentist_id, kind, from_date, to_date, status, source, decided_by, decided_at) VALUES (oa, t1, dt2, 'annual', d0 + 6, d0 + 8, 'approved', 'manager', u_tm, now()); EXCEPTION WHEN OTHERS THEN v_code := SQLSTATE; END;
+  PERFORM pg_temp.tm_chk('leave: an approved leave overlapping another approved leave of the same person refused (23P01)', v_code = '23P01', COALESCE(v_code, 'accepted'));
+  v_code := NULL; BEGIN INSERT INTO leave_request (org_id, branch_id, dentist_id, kind, from_date, to_date, status, source, decided_by, decided_at) VALUES (oa, t1, dt2, 'annual', d0 + 8, d0 + 9, 'approved', 'manager', u_tm, now()); EXCEPTION WHEN OTHERS THEN v_code := SQLSTATE; END;
+  PERFORM pg_temp.tm_chk('leave: an approved leave starting the day after another is allowed', v_code IS NULL, COALESCE(v_code, 'ok'));
+  v_code := NULL; BEGIN INSERT INTO leave_request (org_id, branch_id, dentist_id, kind, from_date, to_date) VALUES (oa, t1, dt2, 'annual', d0 + 7, d0 + 7); EXCEPTION WHEN OTHERS THEN v_code := SQLSTATE; END;
+  PERFORM pg_temp.tm_chk('leave: a PENDING request over approved leave is allowed (only approved ones exclude each other)', v_code IS NULL, COALESCE(v_code, 'ok'));
+  v_code := NULL; BEGIN INSERT INTO team_rules (org_id, year_start_month, year_start_day) VALUES (oa, 2, 30); EXCEPTION WHEN OTHERS THEN v_code := SQLSTATE; END;
+  PERFORM pg_temp.tm_chk('team_rules: 30 February refused', v_code = '23514', COALESCE(v_code, 'accepted'));
+
+  -- ================= act_attendance_mark_leave =================
+  r := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_mark_leave(p_user_id => %L, p_date => %L)', u_tw, d0 + 70), 1);
+  PERFORM pg_temp.tm_chk('mark leave: the manager marks tw on D0+70 -> ok, one action_log row', pg_temp.act_code(r) = 'ok', r::text);
+  lv := (r #>> '{data,leave_id}')::uuid;
+  PERFORM pg_temp.tm_chk('mark leave: the row is approved, source manager, kind other, decided by the manager, full day, branch t1',
+    EXISTS (SELECT 1 FROM leave_request l WHERE l.id = lv AND l.status = 'approved' AND l.source = 'manager' AND l.kind = 'other' AND l.part = 'full' AND l.decided_by = u_tm AND l.branch_id = t1 AND l.user_id = u_tw AND l.from_date = d0 + 70 AND l.to_date = d0 + 70), NULL);
+  PERFORM pg_temp.tm_chk('mark leave: action_log says attendance.mark_leave, target leave_request, actor the manager, ok, no undo',
+    EXISTS (SELECT 1 FROM action_log a WHERE a.id = (r ->> 'action_id')::uuid AND a.action = 'attendance.mark_leave' AND a.target_table = 'leave_request' AND a.target_id = lv AND a.actor_user_id = u_tm AND a.ok AND a.undo IS NULL AND a.branch_id = t1), NULL);
+  r := pg_temp.td('t_mgr', t1, d0 + 70);
+  PERFORM pg_temp.tm_chk('mark leave: team_day on that day (tw''s week 0) now says on_leave, kind other', pg_temp.trow(r, 'Team Staff W') ->> 'state' = 'on_leave' AND pg_temp.trow(r, 'Team Staff W') ->> 'leave_kind' = 'other', r::text);
+  r := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_mark_leave(p_user_id => %L, p_date => %L)', u_tw, d0 + 70), 1);
+  PERFORM pg_temp.tm_chk('mark leave: again for the same day -> LEAVE_OVERLAP (the failure is logged too), still one leave row', pg_temp.act_code(r) = 'LEAVE_OVERLAP' AND (SELECT count(*) FROM leave_request WHERE user_id = u_tw AND from_date = d0 + 70) = 1, r::text);
+  r := pg_temp.act_run('admin', format('SELECT public.act_attendance_mark_leave(p_dentist_id => %L, p_date => %L, p_kind => ''annual'', p_part => ''morning'', p_note => ''dentist appointment'')', dt3, d0 + 71), 1);
+  PERFORM pg_temp.tm_chk('mark leave: the owner marks a dentist''s morning half day, annual, with a note -> ok', pg_temp.act_code(r) = 'ok' AND EXISTS (SELECT 1 FROM leave_request l WHERE l.dentist_id = dt3 AND l.part = 'morning' AND l.kind = 'annual' AND l.note = 'dentist appointment'), r::text);
+  r := pg_temp.act_run('t_staff', format('SELECT public.act_attendance_mark_leave(p_user_id => %L, p_date => %L)', u_tw, d0 + 80), 1);
+  PERFORM pg_temp.tm_chk('mark leave: front desk -> FORBIDDEN (logged), no leave written', pg_temp.act_code(r) = 'FORBIDDEN' AND NOT EXISTS (SELECT 1 FROM leave_request WHERE from_date = d0 + 80), r::text);
+  r := pg_temp.act_run('t_p1', format('SELECT public.act_attendance_mark_leave(p_dentist_id => %L, p_date => %L)', dt1, d0 + 80), 1);
+  PERFORM pg_temp.tm_chk('mark leave: a practitioner -> FORBIDDEN (not even for themself)', pg_temp.act_code(r) = 'FORBIDDEN' AND NOT EXISTS (SELECT 1 FROM leave_request WHERE from_date = d0 + 80), r::text);
+  r := pg_temp.act_run('admin_viewer', format('SELECT public.act_attendance_mark_leave(p_user_id => %L, p_date => %L)', u_tw, d0 + 80), 1);
+  PERFORM pg_temp.tm_chk('mark leave: admin_viewer -> FORBIDDEN', pg_temp.act_code(r) = 'FORBIDDEN', r::text);
+  r := pg_temp.act_run('t_mgr2', format('SELECT public.act_attendance_mark_leave(p_user_id => %L, p_date => %L)', u_tw, d0 + 80), 1);
+  PERFORM pg_temp.tm_chk('mark leave: the manager of ANOTHER branch -> PERSON_NOT_FOUND', pg_temp.act_code(r) = 'PERSON_NOT_FOUND' AND NOT EXISTS (SELECT 1 FROM leave_request WHERE from_date = d0 + 80), r::text);
+  r := pg_temp.act_run('admin_of_OTHER_org', format('SELECT public.act_attendance_mark_leave(p_user_id => %L, p_date => %L)', u_tw, d0 + 80), 1);
+  PERFORM pg_temp.tm_chk('mark leave: another clinic''s admin -> PERSON_NOT_FOUND', pg_temp.act_code(r) = 'PERSON_NOT_FOUND' AND NOT EXISTS (SELECT 1 FROM leave_request WHERE from_date = d0 + 80), r::text);
+  r := pg_temp.act_run('anon', format('SELECT public.act_attendance_mark_leave(p_user_id => %L, p_date => %L)', u_tw, d0 + 80), 0);
+  PERFORM pg_temp.tm_chk('mark leave: anon denied (not executable)', pg_temp.act_code(r) = 'raised:42501', r::text);
+  r := pg_temp.act_run('customer_no_staff_row', format('SELECT public.act_attendance_mark_leave(p_user_id => %L, p_date => %L)', u_tw, d0 + 80), 0);
+  PERFORM pg_temp.tm_chk('mark leave: a login with no staff row -> FORBIDDEN (nothing logged: no actor)', pg_temp.act_code(r) = 'FORBIDDEN', r::text);
+  r := pg_temp.act_run('service', format('SELECT public.act_attendance_mark_leave(p_user_id => %L, p_date => %L, p_ctx => %L::jsonb)', u_tw, d0 + 80, jsonb_build_object('org_id', oa, 'actor_kind', 'agent', 'agent', 'follow_up')), 1);
+  PERFORM pg_temp.tm_chk('mark leave: an agent through the service role -> FORBIDDEN (a human decision)', pg_temp.act_code(r) = 'FORBIDDEN' AND NOT EXISTS (SELECT 1 FROM leave_request WHERE from_date = d0 + 80), r::text);
+  r := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_mark_leave(p_user_id => %L, p_dentist_id => %L, p_date => %L)', u_tw, dt3, d0 + 80), 1);
+  PERFORM pg_temp.tm_chk('mark leave: both ids -> INVALID_INPUT', pg_temp.act_code(r) = 'INVALID_INPUT', r::text);
+  r := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_mark_leave(p_date => %L)', d0 + 80), 1);
+  PERFORM pg_temp.tm_chk('mark leave: no id -> INVALID_INPUT', pg_temp.act_code(r) = 'INVALID_INPUT', r::text);
+  r := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_mark_leave(p_user_id => %L, p_date => %L, p_kind => ''holiday'')', u_tw, d0 + 80), 1);
+  PERFORM pg_temp.tm_chk('mark leave: an unknown kind -> INVALID_INPUT', pg_temp.act_code(r) = 'INVALID_INPUT', r::text);
+  r := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_mark_leave(p_user_id => %L, p_date => %L)', u_p1, d0 + 80), 1);
+  PERFORM pg_temp.tm_chk('mark leave: a practitioner given by user_id -> INVALID_INPUT (use dentist_id)', pg_temp.act_code(r) = 'INVALID_INPUT', r::text);
+  INSERT INTO attendance (user_id, branch_id, date, check_in) VALUES (u_ts, t1, v_today, now());
+  INSERT INTO dentist_attendance (branch_id, dentist_id, date, status, check_in_time) VALUES (t1, dt1, v_today, 'Present', now());
+  r := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_mark_leave(p_user_id => %L)', u_ts), 1);
+  PERFORM pg_temp.tm_chk('mark leave: today, for a person who already checked in -> ALREADY_CHECKED_IN', pg_temp.act_code(r) = 'ALREADY_CHECKED_IN', r::text);
+  r := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_mark_leave(p_dentist_id => %L)', dt1), 1);
+  PERFORM pg_temp.tm_chk('mark leave: today, for a dentist already marked present -> ALREADY_CHECKED_IN', pg_temp.act_code(r) = 'ALREADY_CHECKED_IN', r::text);
+  r := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_mark_leave(p_dentist_id => %L)', dt3), 1);
+  PERFORM pg_temp.tm_chk('mark leave: today, for a dentist who has not checked in (the Home card case) -> ok', pg_temp.act_code(r) = 'ok', r::text);
+  r := pg_temp.act_run('t_mgr', format('SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public.team_day(%L, NULL) t WHERE t.dentist_id = %L', t1, dt3), 0);
+  PERFORM pg_temp.tm_chk('mark leave: team_day today now lists that dentist as on_leave', jsonb_array_length(r) = 1 AND r -> 0 ->> 'state' = 'on_leave', r::text);
+  PERFORM pg_temp.tm_chk('no team function is executable by anon or PUBLIC',
+    NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND (p.proname IN ('team_day', 'act_attendance_mark_leave', '_team_person_guard', '_leave_no_overlap'))
+                  AND (has_function_privilege('anon', p.oid, 'EXECUTE') OR EXISTS (SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE'))), NULL);
+  PERFORM pg_temp.tm_chk('the helpers (_team_person_guard, _leave_no_overlap) are executable by no API role',
+    NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('_team_person_guard', '_leave_no_overlap')
+                  AND (has_function_privilege('authenticated', p.oid, 'EXECUTE') OR has_function_privilege('service_role', p.oid, 'EXECUTE'))), NULL);
+  PERFORM pg_temp.tm_chk('team_day itself wrote nothing to action_log', NOT EXISTS (SELECT 1 FROM action_log WHERE action LIKE 'team%'), NULL);
+END $tm$;
+
 -- ───────────────────────────── 4. REPORT ─────────────────────────────
 SELECT status || '|' || kind || '|' || caller || '|' || subject || '|' || detail
 FROM t_res WHERE kind <> 'OWN' AND NOT (kind = 'COVERAGE') AND NOT (status = 'PASS' AND :'verbose' = 'off') ORDER BY status, kind, caller, subject;
