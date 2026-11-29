@@ -69,8 +69,6 @@ import CheckBookingPanel from '../branch-staff-dashboard/components/CheckBooking
 import { AIAssistantPanel } from '../../components/ui/AIAssistant';
 import { useAIAssistant } from '../../contexts/AIAssistantContext';
 
-// CMD-79: the only ?view= values a practitioner can reach.
-
 // CMD-76: with the new-shell flag on, the dashboard view is Home. Inline env test so a flag-off build drops the chunk (same trick as components/ui/AppShell.jsx).
 const HomePage = import.meta.env.VITE_ENABLE_NEW_SHELL === 'true' ? lazy(() => import('../home/HomePage')) : null;
 

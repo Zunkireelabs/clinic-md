@@ -20,8 +20,18 @@ import { useBranch, OVERALL_BRANCH_ID } from 'contexts/BranchContext';
 import { useIndustry } from 'hooks/useIndustry';
 import { useTransferFeature } from 'hooks/useTransferFeature';
 import { fetchPendingApprovalCount } from 'services/api';
-import { getNewNav } from 'navigation/newShellRegistry';
+import { getNewNav, getPhoneNav } from 'navigation/newShellRegistry';
 import { landingView } from 'navigation/navRegistry';
+import PhoneBottomBar from './PhoneBottomBar';
+import MorePage from './MorePage';
+
+// Below md the sidebar becomes the bottom bar (DESIGN-DIRECTION §6). shortcut: the two trees differ, so crossing 768px remounts the page; fine for rotating a phone.
+const usePhone = () => {
+  const q = '(max-width: 767px)';
+  const [phone, setPhone] = useState(() => window.matchMedia(q).matches);
+  useEffect(() => { const m = window.matchMedia(q); const f = () => setPhone(m.matches); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, []);
+  return phone;
+};
 
 // SideNavItem links through this so a click is a router navigation, not a page load.
 const RouterLink = forwardRef(({ href, ...props }, ref) => <Link ref={ref} to={href} {...props} />);
@@ -138,6 +148,34 @@ const NewShellChrome = ({ header = {}, banner = null, floating = null, children 
       endContent={item.id === 'home' && pending > 0 ? <Badge label={pending > 99 ? '99+' : String(pending)} variant="neutral" /> : undefined}
     />
   );
+
+  const phone = usePhone();
+  if (phone) {
+    const { tabs, more } = getPhoneNav({ role, isOverall, transfersAvailable, staffLabelPlural });
+    const initialsOf = initials(profile?.full_name);
+    return (
+      <Theme theme={clinicTheme} mode="light">
+        {/* header.leftExtra (the old dashboard's period filter) is dropped on phone; CMD-76's Home hides that filter. */}
+        <div className="app-tokens" style={{ height: '100dvh', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+          <header style={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 4, minHeight: 56, boxSizing: 'border-box', padding: '0 8px 0 8px', borderBottom: '1px solid var(--color-border)', background: 'var(--color-background-body)' }}>
+            <div style={{ flex: '1 1 auto', minWidth: 0 }}><BranchMenu /></div>
+            <Link to={`${basePath}?view=more`} aria-label="Your account" style={{ flex: '0 0 44px', height: 44, display: 'flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none', color: 'inherit' }}>
+              <span style={{ width: 32, height: 32, borderRadius: 9999, background: 'var(--color-border)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 600, fontSize: 12 }}>{initialsOf}</span>
+            </Link>
+          </header>
+          {banner}
+          {floating}
+          <div style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+            {currentView === 'more'
+              ? <div style={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto' }}><MorePage more={more} basePath={basePath} onToggleAssistant={header.onToggleAssistant} /></div>
+              : children}
+          </div>
+          {/* Inbox takes this badge when it exists (it is on Home today, as in the sidebar). */}
+          <PhoneBottomBar tabs={tabs} basePath={basePath} currentView={currentView} badges={{ home: pending }} />
+        </div>
+      </Theme>
+    );
+  }
 
   return (
     <Theme theme={clinicTheme} mode="light">
