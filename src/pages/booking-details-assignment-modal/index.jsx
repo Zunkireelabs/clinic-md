@@ -407,7 +407,9 @@ const BookingDetailsAssignmentModal = () => {
         <PaymentModal
           booking={{
             id: booking.id,
+            bookingId: booking.bookingId,   // the uuid: PaymentModal's wallet/package/membership lookups need it, not the BK- number
             booking_number: booking.id,
+            treatment: booking.treatment,
             base_amount: booking.baseAmount,
             discount_amount: booking.discountAmount,
             final_amount: booking.finalAmount,
