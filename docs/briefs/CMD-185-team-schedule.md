@@ -17,6 +17,19 @@ TeamSchedWeek (grid), TeamSchedPattern (weekly pattern editor), TeamSchedOneOff 
 - Enforcing bookable-inside-shift in the booking path.
 - **Limit:** people with no login and no practitioner profile (an assistant) are not representable (028), so they are not on the grid.
 
+## Also not built (found while reading the boards)
+- "Ask for a change" on My schedule (needs a request table and a Home card): the button is not rendered.
+- "N bookings fall outside the new hours / Move to Dr X / Save and move bookings" in the one-day drawer and "No booked patient falls outside the new hours" in the pattern drawer: no rebooking logic exists. Saving never moves a booking.
+- Leave cells on the grid (CMD-191 adds them from its own read); the Leave tab and the My-leave card appear only when `pages/team/leave/LeavePage.jsx` and `MyLeaveCard.jsx` exist (`import.meta.glob`, no build break).
+
+## Known limits
+- `other_branch` for a person does not clear a one-day change that person already has at their home branch the same day.
+- A person without a login or practitioner profile is not on the grid (028).
+- A practitioner is addressed by `dentist_id`; passing their login's `user_id` is refused.
+
+## Routes and files
+`/:org/team` forwards (manager, owner, viewer to schedule; others to me); `/:org/team/schedule`; `/:org/team/me`. `src/pages/team/` (TeamTabs, TeamEntry, MyWorkPage, teamCopy), `src/pages/team/schedule/` (SchedulePage, PatternDrawer, DayDrawer), `src/services/teamApi.js`. No sidebar item yet (the nav registry is the shell ticket's).
+
 ## Rules (decided)
 - Person key: `user_id` XOR `dentist_id` (a practitioner with a login is keyed by dentist_id). Weekday 0 = Sunday. Times Asia/Kathmandu.
 - Roles: admin (all branches), manager (own branches, may edit their own schedule), `admin_viewer` read only through `team_week` (hours, no override reason), staff / practitioner see only their own row. Agents and every other role are refused writes.
