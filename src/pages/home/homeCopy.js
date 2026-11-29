@@ -134,3 +134,45 @@ export function setupSteps(setup) {
   if (rem) rows.push({ key: 'reminders', title: 'Turn on confirmations and reminders', done: rem.done, text: rem.done ? 'Confirmations and reminders are on' : 'Starts at level 1: you approve each message at first', detail: rem.detail });
   return rows;
 }
+
+// "Paused at 8:40 am" for today, "Paused yesterday at 9:40 pm" / "Paused 27 Nov at 9:40 pm" otherwise. Only called when the pause has a start time.
+export function pausedAtLabel(since, now = new Date()) {
+  const t = stamp(since, now);
+  return t.startsWith('Yesterday ') ? `Paused yesterday at ${t.slice(10)}` : /^\d+ \w+ /.test(t) ? t.replace(/^(\d+ \w+) /, 'Paused $1 at ') : `Paused at ${t}`;
+}
+
+// The board's "Why:" line on a draft, written from the facts home_needs_you returns (payload.why). A part whose fact is missing is left out; no parts = no line.
+export function whyLine(why) {
+  if (!why) return null;
+  const parts = [];
+  if (why.last_visit) parts.push(`last visit ${new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${why.last_visit}T00:00:00Z`))}`);
+  if (why.has_upcoming === false) parts.push('no upcoming booking');
+  if (why.consent === 'agreed' && why.channel) parts.push(`messages allowed on ${channelLabel(why.channel)}`);
+  return parts.length ? `Why: ${parts.join(' · ')}.` : null;
+}
+
+// Practitioner's empty Today: tomorrow's own bookings and the first start; null when there is nothing to say.
+export function tomorrowLine(total, first) {
+  if (!total) return null;
+  return `Tomorrow you have ${total} ${total === 1 ? 'patient' : 'patients'}${first ? `, the first at ${shortClock(first)}` : ''}.`;
+}
+
+// The manager tile's sub-line: an open not_confirmed flag is only raised after two reminders, so say so; nothing to say about zero.
+export const notConfirmedSub = (n) => (n > 0 ? 'reminded twice' : undefined);
+
+// Approve failures that are the code's decision, not a delivery fault (board FND · Agent patterns, "Blocked"). Only codes proven in act_message_send.
+export const BLOCKED_CODES = { NO_CONSENT: (channel) => `no consent for ${channelLabel(channel) || 'this channel'}` };
+export const blockedReason = (code, channel) => (BLOCKED_CODES[code] ? BLOCKED_CODES[code](channel) : null);
+
+// ── Autonomy suggestion (CMD-164; board HomeManagerNormal): the sentences from the payload's numbers only. The board names the reminders playbook; other follow-up playbooks get their own noun.
+const NOUNS = { day_before_reminder: 'reminders', booking_confirmation: 'confirmations', aftercare_check_in: 'aftercare check-ins' };
+export function autonomyCopy(p) {
+  const noun = NOUNS[p.key] || (p.name ? `${String(p.name).toLowerCase()} drafts` : 'drafts');
+  const cap = `${noun.charAt(0).toUpperCase()}${noun.slice(1)}`;
+  return {
+    chip: `${cap} playbook · level ${p.from}`, window: 'Last 4 weeks',
+    title: `${cap} are ready to send without approval`,
+    body: `${p.approved} of the last ${p.total} ${noun} were approved unchanged. At level ${p.to} they send on the fixed template without asking. You can move back to level ${p.from} at any time.`,
+    moveLabel: `Move to level ${p.to}`, movedToast: `Moved to level ${p.to}`,
+  };
+}

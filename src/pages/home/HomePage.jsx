@@ -19,9 +19,10 @@ import { NeedsSkeleton, TodaySkeleton, DoneSkeleton, HeaderLineSkeleton, HeaderN
 import ActivityRow from './components/ActivityRow';
 import ApprovalCard from './components/ApprovalCard';
 import SetupChecklist from './components/SetupChecklist';
+import AutonomyCard from './components/AutonomyCard';
 import { NeedsCard, WhoActed, SmallButton, MainButton, useRun, timeOf } from './components/cards';
 import './home.css';
-import { homeRole, greetingWord, greetingName, countLine, numberLabel, activitySentence, sinceLabel, shortClock, agentLabel, dayWord, reasonLabel, channelLabel } from './homeCopy';
+import { homeRole, notConfirmedSub, pausedAtLabel, tomorrowLine, greetingWord, greetingName, countLine, numberLabel, activitySentence, sinceLabel, shortClock, agentLabel, dayWord, reasonLabel, channelLabel } from './homeCopy';
 
 // Banner copy (HomeFrontDeskPaused). AI_OFF is the clinic's own switch, per the lead; the outage reason has no data source yet.
 const PAUSE = {
@@ -30,17 +31,18 @@ const PAUSE = {
   BUDGET_USED_UP: { lead: 'Agents are paused.', reason: "This month's AI budget is used up." },
 };
 
+// No Open/View conversation button yet: there is no Inbox route. It comes back with the Inbox (CMD-165).
 function HandoffCard({ item, onChanged }) {
-  const p = item.payload; const toast = useToast(); const [busy, run] = useRun();
+  const p = item.payload; const toast = useToast(); const [busy, run] = useRun(); const { orgSlug } = useParams();
   const take = () => run(async () => {
     const r = await runAction('conversation.take_over', { conversationId: item.ref.conversation_id });
     if (r.ok) { toast({ body: 'You took over this conversation' }); onChanged(); } else toast({ body: r.error?.message || 'Could not take over', type: 'error' });
   });
   return (
     <NeedsCard
-      chips={<>{item.urgent ? <Badge variant="red" label="Urgent" /> : null}<WhoActed kind="agent" label={`${agentLabel(p.agent)} handed off`} />{p.channel ? <Text type="caption" color="secondary">{channelLabel(p.channel)}</Text> : null}</>}
+      chips={<>{item.urgent ? <Badge variant="red" label="Urgent" /> : null}<WhoActed kind="agent" label={`${agentLabel(p.agent)} handed off`} />{p.assigned_by_name ? <Badge variant="neutral" label={`Assigned by ${p.assigned_by_name.trim().split(/\s+/)[0]}`} /> : null}{p.channel ? <Text type="caption" color="secondary">{channelLabel(p.channel)}</Text> : null}</>}
       time={timeOf(item.created_at)} title={p.patient_name ? `${p.patient_name}${reasonLabel(p.reason) ? ` · ${reasonLabel(p.reason)}` : ''}` : (reasonLabel(p.reason) || 'Conversation needs a person')}
-      actions={<><MainButton label="Take over" isLoading={busy} onClick={take} />{p.patient_phone ? <SmallButton label="Call" href={`tel:${p.patient_phone}`} /> : null}</>}
+      actions={<><MainButton label="Take over" isLoading={busy} onClick={take} />{item.ref.customer_id ? <SmallButton label="Open patient" href={`/${orgSlug}/patients/${item.ref.customer_id}`} /> : null}{p.patient_phone ? <SmallButton label="Call" href={`tel:${p.patient_phone}`} /> : null}</>}
     >{p.summary ? <Text color="secondary">{p.summary}</Text> : null}</NeedsCard>
   );
 }
@@ -64,7 +66,7 @@ function GenericCard({ item }) {
   return <NeedsCard chips={<Badge variant="neutral" label={item.kind} />} title={p.title || item.kind} />;
 }
 
-const KINDS = { handoff: HandoffCard, approval: ApprovalCard, not_confirmed: NotConfirmedCard };
+const KINDS = { handoff: HandoffCard, approval: ApprovalCard, not_confirmed: NotConfirmedCard, autonomy_suggestion: AutonomyCard };
 
 const SectionHead = ({ title, badge, right }) => (
   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
@@ -121,9 +123,9 @@ function TodayManager({ d }) {
       <VStack gap={3}>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
           <Tile label="Bookings" value={t.bookings} sub={`${t.confirmed} confirmed`} />
-          {t.chairs_in_use_pct != null ? <Tile label="Chairs in use" value={`${t.chairs_in_use_pct}%`} sub={`${t.chairs} chairs`} /> : null}
+          {t.chairs_in_use_pct != null ? <Tile label="Chairs in use" value={`${t.chairs_in_use_pct}%`} sub={t.open_time ? `${t.chairs} chairs, ${shortClock(t.open_time)} to ${shortClock(t.close_time)}` : `${t.chairs} chairs`} /> : null}
           {t.collected != null ? <Tile label="Collected so far" value={npr(t.collected)} sub={`of ${npr(t.expected)} expected`} /> : null}
-          <Tile label="Not confirmed" value={t.not_confirmed} />
+          <Tile label="Not confirmed" value={t.not_confirmed} sub={notConfirmedSub(t.not_confirmed)} />
         </div>
         <VStack gap={0}>{(d.staff || []).map((m, i) => (
           <div key={m.id} style={{ ...rowLine, ...(i ? divider : {}) }}>
@@ -161,7 +163,7 @@ function Today({ section, role, branchName, setupOpen }) {
   return (
     <VStack gap={3}>
       <SectionHead title={title} right={<a className="home-link" href="?view=calendar"><Text weight="semibold">{role === 'practitioner' ? 'Open my column' : 'Open calendar'}</Text></a>} />
-      <SectionState skeleton={<TodaySkeleton />} section={section} isEmpty={empty} errorTitle="Today's schedule did not load" errorText="Your bookings are safe. This is a connection problem on our side." errorExtra={<Button size="sm" variant="ghost" label="Open calendar" href="?view=calendar" />} emptyTitle={firstUse ? 'No bookings yet' : 'No more patients today'} emptyIcon={firstUse ? 'Calendar' : 'Moon'} emptyTone="gray" emptyActions={firstUse ? <MainButton label="New booking" href="?view=calendar" /> : undefined} emptyText={firstUse ? 'Bookings made by your team, online or by agents will appear here.' : d ? `${d.seen_today} seen, ${d.no_shows_today} no-show. Tomorrow has ${d.tomorrow_total} bookings, ${d.tomorrow_confirmed} of them confirmed.` : undefined}>
+      <SectionState skeleton={<TodaySkeleton />} section={section} isEmpty={empty} errorTitle="Today's schedule did not load" errorText="Your bookings are safe. This is a connection problem on our side." errorExtra={<Button size="sm" variant="ghost" label="Open calendar" href="?view=calendar" />} emptyTitle={firstUse ? 'No bookings yet' : 'No more patients today'} emptyIcon={firstUse ? 'Calendar' : 'Moon'} emptyTone="gray" emptyActions={firstUse ? <MainButton label="New booking" href="?view=calendar" /> : undefined} emptyText={firstUse ? 'Bookings made by your team, online or by agents will appear here.' : d && role === 'practitioner' && tomorrowLine(d.tomorrow_total, d.tomorrow_first) ? tomorrowLine(d.tomorrow_total, d.tomorrow_first) : d ? `${d.seen_today} seen, ${d.no_shows_today} no-show. Tomorrow has ${d.tomorrow_total} bookings, ${d.tomorrow_confirmed} of them confirmed.` : undefined}>
         {d?.view === 'manager' ? <TodayManager d={d} /> : d?.view === 'owner' ? <TodayOwner d={d} /> : <Card padding={4}><TodayRows rows={rows} /></Card>}
       </SectionState>
       {d?.view === 'owner' && d.my_patients ? (
@@ -174,15 +176,16 @@ function Today({ section, role, branchName, setupOpen }) {
   );
 }
 
-function DoneByAgents({ section, onChanged, agentsNotOn }) {
-  const toast = useToast(); const rows = section.data?.rows || [];
+function DoneByAgents({ section, onChanged, agentsNotOn, pausedSince, showAll }) {
+  const toast = useToast(); const { orgSlug } = useParams(); const rows = section.data?.rows || [];
   const undo = async (id) => { const r = await runAction('undo', { actionId: id }); if (r.ok) { toast({ body: 'Undone' }); onChanged(); } else toast({ body: r.error?.message || 'Could not undo', type: 'error' }); };
   return (
     <VStack gap={3}>
-      <SectionHead title="Done by agents" right={section.data?.since ? <Text type="caption" color="secondary">{sinceLabel(section.data.since)}</Text> : null} />
+      <SectionHead title="Done by agents" right={pausedSince ? <Text type="caption" color="secondary">{pausedAtLabel(pausedSince)}</Text> : section.data?.since ? <Text type="caption" color="secondary">{sinceLabel(section.data.since)}</Text> : null} />
       <SectionState skeleton={<DoneSkeleton />} section={section} isEmpty={!!section.data && rows.length === 0} errorTitle="Agent activity did not load" errorText="Agents are still working. Only this list is affected." emptyTitle={agentsNotOn ? 'Agents are not on yet' : `Nothing new ${sinceLabel(section.data?.since)?.toLowerCase() || 'since you last looked'}`} emptyText={agentsNotOn ? 'They start with the last setup step, once a channel is connected.' : undefined} emptyIcon="Sparkles" emptyTone="agent" skeletonRows={2}>
         <Card padding={4}><VStack gap={0}>{rows.map((r, i) => { const s = activitySentence(r); return <ActivityRow key={r.action_id} first={i === 0} what={s.what} meta={`${s.who} · ${timeOf(r.created_at)}`} onUndo={r.undo_available ? () => undo(r.action_id) : null} />; })}</VStack></Card>
       </SectionState>
+      {showAll ? <a className="home-link" href={`/${orgSlug}/agents/activity`}><Text weight="semibold">See all agent activity</Text></a> : null}
     </VStack>
   );
 }
@@ -236,7 +239,7 @@ export default function HomePage() {
             {hideNeeds ? null : <NeedsYou section={home.needsYou} onChanged={refreshNeeds} />}
             {role === 'owner' ? <Setup section={home.setup} orgName={orgName} canAct={profile?.role === 'admin'} onChanged={refreshSetup} /> : null}
           </VStack>
-          <VStack gap={6}><Today section={home.today} role={role} branchName={branchName} setupOpen={setupOpen} /><DoneByAgents section={home.done} onChanged={refreshNeeds} agentsNotOn={agentsNotOn} /></VStack>
+          <VStack gap={6}><Today section={home.today} role={role} branchName={branchName} setupOpen={setupOpen} /><DoneByAgents section={home.done} onChanged={refreshNeeds} agentsNotOn={agentsNotOn} pausedSince={paused ? home.status.data?.since : null} showAll={role !== 'practitioner'} /></VStack>
         </div>
       </VStack>
       </div>

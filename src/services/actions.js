@@ -51,6 +51,9 @@ const ACTIONS = {
     args: ({ agent, branchId, enabled }) => ({ p_agent: agent, p_branch: branchId ?? null, p_enabled: enabled }),
   },
   'playbook.set_enabled': { rpc: 'act_playbook_set_enabled', args: ({ playbookId, enabled }) => ({ p_playbook: playbookId, p_enabled: enabled }) },
+  // ── Home autonomy suggestion (CMD-164): "Move to level 2" is the existing 016 playbook action; "Not now" writes one audit row (031) that starts a 14-day quiet period. ──
+  'playbook.set_level': { rpc: 'act_playbook_set_level', args: ({ playbookId, level }) => ({ p_playbook: playbookId, p_level: level }) },
+  'autonomy.dismiss': { rpc: 'act_autonomy_dismiss', args: ({ playbookId }) => ({ p_playbook: playbookId }) },
 
   // ── Patients (migration-019, CMD-100). Every write is an action with an audit row; nothing here writes the tables directly. ──
   // `data` is the patient's fields (full_name, phone, ...). An existing phone comes back as ok:false, error.code PHONE_EXISTS and
