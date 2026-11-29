@@ -24,8 +24,6 @@ import { getNewNav, getPhoneNav } from 'navigation/newShellRegistry';
 import { landingView } from 'navigation/navRegistry';
 import PhoneBottomBar from './PhoneBottomBar';
 import MorePage from './MorePage';
-import NotificationBell from 'components/ui/NotificationBell';
-import RealtimeStatus from 'components/ui/RealtimeStatus';
 
 // Below md the sidebar becomes the bottom bar (DESIGN-DIRECTION §6). shortcut: the two trees differ, so crossing 768px remounts the page; fine for rotating a phone.
 const usePhone = () => {
@@ -161,10 +159,6 @@ const NewShellChrome = ({ header = {}, banner = null, floating = null, children 
         <div className="app-tokens" style={{ height: '100dvh', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
           <header style={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 4, minHeight: 56, boxSizing: 'border-box', padding: '0 8px 0 8px', borderBottom: '1px solid var(--color-border)', background: 'var(--color-background-body)' }}>
             <div style={{ flex: '1 1 auto', minWidth: 0 }}><BranchMenu /></div>
-            <RealtimeStatus status={header.realtimeStatus} phone />
-            <div className="[&>button]:h-11 [&>button]:w-11 [&>button]:p-0 [&>button]:flex [&>button]:items-center [&>button]:justify-center [&>button]:rounded-full">
-              <NotificationBell notifications={header.notifications} unreadCount={header.unreadCount} onMarkAllRead={header.onMarkAllRead} onItemClick={header.onItemClick} />
-            </div>
             <Link to={`${basePath}?view=more`} aria-label="Your account" style={{ flex: '0 0 44px', height: 44, display: 'flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none', color: 'inherit' }}>
               <span style={{ width: 32, height: 32, borderRadius: 9999, background: 'var(--color-border)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 600, fontSize: 12 }}>{initialsOf}</span>
             </Link>
