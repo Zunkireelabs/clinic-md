@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { countLine, greetingName, greetingWord, homeRole, numberLabel, pausedAtLabel, blockedReason, whyLine, tomorrowLine } from './homeCopy';
+import { countLine, greetingName, greetingWord, homeRole, numberLabel, pausedAtLabel, blockedReason, notConfirmedSub, whyLine, tomorrowLine } from './homeCopy';
 
 const noon = new Date('2026-11-21T04:30:00Z'); // 10:15 in Kathmandu
 describe('homeCopy', () => {
@@ -83,4 +83,8 @@ it('says what tomorrow holds for a practitioner', () => {
   expect(tomorrowLine(6, '10:00:00')).toBe('Tomorrow you have 6 patients, the first at 10:00.');
   expect(tomorrowLine(1, null)).toBe('Tomorrow you have 1 patient.');
   expect(tomorrowLine(0, null)).toBeNull();
+});
+it('says "reminded twice" only when something is not confirmed', () => {
+  expect(notConfirmedSub(3)).toBe('reminded twice');
+  expect(notConfirmedSub(0)).toBeUndefined();
 });
