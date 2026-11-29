@@ -64,6 +64,34 @@ export function activitySentence(row) {
 }
 export const ACTIVITY_ACTIONS = Object.keys(SENTENCES);
 
+// Grouped rows (CMD-166): plain (action, actor_agent), newest first, no time window. Counts only: no action that agents or rules write
+// to action_log carries an amount or a total in inputs/result (checked in supabase/migration-012…025), so there is nothing to sum.
+export const HOME_DONE_CAP = 50; // keep in step with the LIMIT in home_done_by_agents (025 §7)
+const PLURALS = {
+  'booking.set_status': (n, rows) => { const st = new Set(rows.map((r) => r.inputs?.status)); return st.size === 1 && rows[0].inputs?.status ? `Marked ${n} bookings ${String(rows[0].inputs.status).toLowerCase()}` : `Changed the status of ${n} bookings`; },
+  'booking.reschedule': (n) => `Moved ${n} bookings`,
+  'booking.flag_not_confirmed': (n) => `Flagged ${n} bookings as not confirmed`,
+  'conversation.handoff': (n) => `Handed ${n} conversations to a person`,
+  'conversation.hand_back': (n) => `Took ${n} conversations back from a person`,
+  'message.send': (n) => `Sent ${n} messages`,
+  'message.receive': (n) => `Received ${n} messages`,
+};
+export function groupActivity(rows = []) {
+  const groups = new Map();
+  rows.forEach((r) => { const k = `${r.action}|${r.actor_agent || r.actor_kind}`; const g = groups.get(k); if (g) g.rows.push(r); else groups.set(k, { key: k, row: r, rows: [r] }); });
+  // shortcut: when the read hit its 50-row cap every count is a floor ("12+"); a count-per-group read would fix it, only if the cap is hit often in real use.
+  const capped = rows.length >= HOME_DONE_CAP;
+  return [...groups.values()].map((g) => ({ ...g, count: g.rows.length, capped }));
+}
+// one button cannot safely undo several actions: only a group of exactly one row may offer Undo, and only when the data says so.
+export const groupUndoable = (g) => g.count === 1 && !!g.row.undo_available;
+export function groupSentence(g) {
+  if (g.count === 1) return activitySentence(g.row);
+  const n = `${g.count}${g.capped ? '+' : ''}`;
+  const f = PLURALS[g.row.action];
+  return { what: f ? f(n, g.rows) : `${label(g.row.action)} ×${n}`, who: agentName(g.row) };
+}
+
 // "Since 6:00 pm yesterday" while the window is the default one, "Since you last looked" when a stored last view moved it (brief §6).
 export function sinceLabel(since, now = new Date()) {
   if (!since) return null;
