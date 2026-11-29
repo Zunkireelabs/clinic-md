@@ -4510,6 +4510,77 @@ BEGIN
   r := pg_temp.act_run('admin_of_OTHER_org', format('SELECT public._home_pause(%L)', oa), 0);
   PERFORM pg_temp.h_chk('helper _home_pause: another clinic''s admin asking for THIS clinic gets paused NULL', jsonb_typeof(r -> 'paused') = 'null', r::text);
   UPDATE organizations SET ai_consultation_enabled = COALESCE(v_ai_was, false) WHERE id = oa;
+  -- ================= agent_activity (migration-032, CMD-172) =================
+  -- seeded (search 'aa_' keeps the other Home rows out): a1 agent follow_up today | a2 rule today, undo (flag, future) | a3 agent FAILED today (NO_CONSENT) | a4 agent YESTERDAY, undone by the front desk |
+  --   a5 system today | a10 agent today on X1 (Kiran One), approved by the manager | NOT shown to h1: a6 (h2), a9 (no branch), a7 (3 days ago, out of the window), a8 (a person's own action)
+  DECLARE
+    t0 timestamptz := (v_today::timestamp AT TIME ZONE 'Asia/Kathmandu'); a4 uuid; und uuid; pg1 jsonb; pg2 jsonb; pg3 jsonb;
+  BEGIN
+    INSERT INTO action_log (org_id, branch_id, action, actor_kind, ok, actor_user_id, created_at) VALUES (oa, h1, 'aa_undo', 'person', true, u_hs, t0 + interval '10 minutes') RETURNING id INTO und;
+    INSERT INTO action_log (org_id, branch_id, action, actor_kind, actor_agent, ok, undo, created_at) VALUES
+      (oa, h1, 'aa_1', 'agent', 'follow_up', true, NULL, t0 + interval '1 minute'),
+      (oa, h1, 'aa_2', 'rule', NULL, true, jsonb_build_object('kind', 'flag', 'expires_at', now() + interval '1 day'), t0 + interval '2 minutes'),
+      (oa, h1, 'aa_5', 'system', NULL, true, NULL, t0 + interval '4 minutes'),
+      (oa, h2, 'aa_6', 'agent', 'front_desk', true, NULL, t0 + interval '5 minutes'),
+      (oa, h1, 'aa_7', 'agent', 'front_desk', true, NULL, t0 - interval '3 days');
+    INSERT INTO action_log (org_id, branch_id, action, actor_kind, actor_agent, ok, error_code, result, created_at) VALUES
+      (oa, h1, 'aa_3', 'agent', 'front_desk', false, 'NO_CONSENT', '{"ok": false, "error": {"code": "NO_CONSENT", "message": "The patient has not agreed to service messages on this channel."}}', t0 + interval '3 minutes');
+    INSERT INTO action_log (org_id, branch_id, action, actor_kind, actor_agent, ok, created_at) VALUES (oa, h1, 'aa_8', 'person', NULL, true, t0 + interval '7 minutes');
+    INSERT INTO action_log (org_id, branch_id, action, actor_kind, ok, created_at) VALUES (oa, NULL, 'aa_9', 'system', true, t0 + interval '6 minutes');
+    INSERT INTO action_log (org_id, branch_id, action, actor_kind, actor_agent, ok, undone_by_action, undone_reason, created_at) VALUES (oa, h1, 'aa_4', 'agent', 'front_desk', true, und, 'Wrong time', t0 - interval '2 hours');
+    INSERT INTO action_log (org_id, branch_id, action, actor_kind, actor_agent, ok, approved_by, target_table, target_id, created_at) VALUES (oa, h1, 'aa_10', 'agent', 'front_desk', true, u_hm, 'bookings', x1, t0 + interval '8 minutes');
+
+    r := pg_temp.act_run('h_staff', $q$SELECT public.agent_activity(NULL, 'all', NULL, 'aa_')$q$, 0);
+    PERFORM pg_temp.h_chk('activity, front desk: 6 rows of its own branch (not h2, not the no-branch one, not the 3-day-old one, not a person''s action), newest first',
+      jsonb_array_length(r -> 'rows') = 6 AND (r -> 'rows' -> 0 ->> 'action') = 'aa_10' AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r -> 'rows') e WHERE e ->> 'action' IN ('aa_6', 'aa_7', 'aa_8', 'aa_9')) AND (r ->> 'has_more') = 'false', r::text);
+    PERFORM pg_temp.h_chk('activity, front desk: counts 6 / 5 went through / 1 failed / 1 undone in the window; today 5 / 4 / 1 (the undone one is yesterday''s)',
+      (r #>> '{counts,actions}') = '6' AND (r #>> '{counts,went_through}') = '5' AND (r #>> '{counts,failed}') = '1' AND (r #>> '{counts,undone}') = '1'
+      AND (r #>> '{today,actions}') = '5' AND (r #>> '{today,went_through}') = '4' AND (r #>> '{today,failed}') = '1', r::text);
+    PERFORM pg_temp.h_chk('activity: the patient name and the approver show on the booking row; the failure carries its own message; the undone row names who undid it and why; undo is offered on the flag row only',
+      (SELECT e ->> 'patient_name' FROM jsonb_array_elements(r -> 'rows') e WHERE e ->> 'action' = 'aa_10') = 'Kiran One'
+      AND (SELECT e ->> 'approved' FROM jsonb_array_elements(r -> 'rows') e WHERE e ->> 'action' = 'aa_10') = 'true' AND (SELECT e ->> 'approved_by_name' FROM jsonb_array_elements(pg_temp.act_run('h_mgr', $q$SELECT public.agent_activity(NULL, 'all', NULL, 'aa_')$q$, 0) -> 'rows') e WHERE e ->> 'action' = 'aa_10') IS NOT NULL
+      AND (SELECT e ->> 'error_message' FROM jsonb_array_elements(r -> 'rows') e WHERE e ->> 'action' = 'aa_3') LIKE 'The patient has not agreed%'
+      AND (SELECT e ->> 'undone_by_name' FROM jsonb_array_elements(r -> 'rows') e WHERE e ->> 'action' = 'aa_4') IS NOT NULL AND (SELECT e ->> 'undone_reason' FROM jsonb_array_elements(r -> 'rows') e WHERE e ->> 'action' = 'aa_4') = 'Wrong time'
+      AND (SELECT count(*) FROM jsonb_array_elements(r -> 'rows') e WHERE e ->> 'undo_available' = 'true') = 1 AND (SELECT e ->> 'undo_available' FROM jsonb_array_elements(r -> 'rows') e WHERE e ->> 'action' = 'aa_2') = 'true', r::text);
+    r := pg_temp.act_run('h_staff', $q$SELECT public.agent_activity(NULL, 'failed', NULL, 'aa_')$q$, 0);
+    PERFORM pg_temp.h_chk('activity: the Failed chip shows only the failed row, and the counts keep their numbers', jsonb_array_length(r -> 'rows') = 1 AND (r -> 'rows' -> 0 ->> 'action') = 'aa_3' AND (r #>> '{counts,actions}') = '6', r::text);
+    r := pg_temp.act_run('h_staff', $q$SELECT public.agent_activity(NULL, 'undone', NULL, 'aa_')$q$, 0);
+    PERFORM pg_temp.h_chk('activity: the Undone chip shows only the undone row', jsonb_array_length(r -> 'rows') = 1 AND (r -> 'rows' -> 0 ->> 'action') = 'aa_4', r::text);
+    r := pg_temp.act_run('h_staff', $q$SELECT public.agent_activity(NULL, 'all', 'follow_up', 'aa_')$q$, 0);
+    PERFORM pg_temp.h_chk('activity: the agent filter keeps only that agent''s rows', jsonb_array_length(r -> 'rows') = 1 AND (r -> 'rows' -> 0 ->> 'action') = 'aa_1', r::text);
+    r := pg_temp.act_run('h_staff', $q$SELECT public.agent_activity(NULL, 'all', NULL, 'kiran one')$q$, 0);
+    PERFORM pg_temp.h_chk('activity: search finds a patient by name (case-insensitive), not only by action', (SELECT count(*) FROM jsonb_array_elements(r -> 'rows') e WHERE e ->> 'action' = 'aa_10') = 1, r::text);
+    -- keyset paging, 2 per page: 6 rows = 3 pages, no gap, no repeat
+    pg1 := pg_temp.act_run('h_staff', $q$SELECT public.agent_activity(NULL, 'all', NULL, 'aa_', NULL, NULL, 2)$q$, 0);
+    pg2 := pg_temp.act_run('h_staff', format($q$SELECT public.agent_activity(NULL, 'all', NULL, 'aa_', %L, %L, 2)$q$, pg1 -> 'rows' -> 1 ->> 'created_at', pg1 -> 'rows' -> 1 ->> 'action_id'), 0);
+    pg3 := pg_temp.act_run('h_staff', format($q$SELECT public.agent_activity(NULL, 'all', NULL, 'aa_', %L, %L, 2)$q$, pg2 -> 'rows' -> 1 ->> 'created_at', pg2 -> 'rows' -> 1 ->> 'action_id'), 0);
+    PERFORM pg_temp.h_chk('activity: paging by (created_at, id): three pages of 2, has_more true, true, false, six different rows in order',
+      (pg1 ->> 'has_more') = 'true' AND (pg2 ->> 'has_more') = 'true' AND (pg3 ->> 'has_more') = 'false' AND jsonb_array_length(pg3 -> 'rows') = 2
+      AND (SELECT count(DISTINCT e ->> 'action_id') FROM jsonb_array_elements((pg1 -> 'rows') || (pg2 -> 'rows') || (pg3 -> 'rows')) e) = 6
+      AND (pg1 -> 'rows' -> 0 ->> 'action') = 'aa_10' AND (pg3 -> 'rows' -> 1 ->> 'action') = 'aa_4', pg1::text || pg2::text || pg3::text);
+    r := pg_temp.act_run('h_mgr', $q$SELECT public.agent_activity(NULL, 'all', NULL, 'aa_')$q$, 0);
+    PERFORM pg_temp.h_chk('activity, manager: the same 6 rows of h1', jsonb_array_length(r -> 'rows') = 6, r::text);
+    r := pg_temp.act_run('admin', $q$SELECT public.agent_activity(NULL, 'all', NULL, 'aa_')$q$, 0);
+    PERFORM pg_temp.h_chk('activity, admin, all branches: 8 rows (h1''s 6, h2''s aa_6 and the org-level aa_9) with the branch name',
+      jsonb_array_length(r -> 'rows') = 8 AND EXISTS (SELECT 1 FROM jsonb_array_elements(r -> 'rows') e WHERE e ->> 'action' = 'aa_9') AND (SELECT e ->> 'branch_name' FROM jsonb_array_elements(r -> 'rows') e WHERE e ->> 'action' = 'aa_6') IS NOT NULL, r::text);
+    r := pg_temp.act_run('admin', format($q$SELECT public.agent_activity(%L, 'all', NULL, 'aa_')$q$, h2), 0);
+    PERFORM pg_temp.h_chk('activity, admin with one branch: only that branch''s row (no org-level row)', jsonb_array_length(r -> 'rows') = 1 AND (r -> 'rows' -> 0 ->> 'action') = 'aa_6', r::text);
+    r := pg_temp.act_run('admin_viewer', $q$SELECT public.agent_activity(NULL, 'all', NULL, 'aa_')$q$, 0);
+    PERFORM pg_temp.h_chk('activity, admin_viewer: sees the 8 rows, can undo none', jsonb_array_length(r -> 'rows') = 8 AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r -> 'rows') e WHERE e ->> 'undo_available' = 'true'), r::text);
+    r := pg_temp.act_run('h_staff', format($q$SELECT public.agent_activity(%L)$q$, h2), 0);
+    PERFORM pg_temp.h_chk('activity: front desk asking for a branch outside their scope is refused (42501)', pg_temp.act_code(r) = 'raised:42501', r::text);
+    r := pg_temp.act_run('h_p1', $q$SELECT public.agent_activity()$q$, 0);
+    PERFORM pg_temp.h_chk('activity: a practitioner is refused (42501)', pg_temp.act_code(r) = 'raised:42501', r::text);
+    r := pg_temp.act_run('admin_of_OTHER_org', $q$SELECT public.agent_activity(NULL, 'all', NULL, 'aa_')$q$, 0);
+    PERFORM pg_temp.h_chk('activity: another organization''s admin sees no row of this clinic', jsonb_array_length(r -> 'rows') = 0 AND (r #>> '{counts,actions}') = '0', r::text);
+    r := pg_temp.act_run('anon', $q$SELECT public.agent_activity()$q$, 0);
+    PERFORM pg_temp.h_chk('activity: anon is denied', pg_temp.act_code(r) = 'raised:42501', r::text);
+    r := pg_temp.act_run('h_staff', $q$SELECT public.agent_activity(NULL, 'nonsense')$q$, 0);
+    PERFORM pg_temp.h_chk('activity: an unknown filter is refused (22023)', pg_temp.act_code(r) = 'raised:22023', r::text);
+    PERFORM pg_temp.h_chk('activity: agent_activity is not executable by anon or PUBLIC',
+      NOT has_function_privilege('anon', 'public.agent_activity(uuid, text, text, text, timestamptz, uuid, int)'::regprocedure, 'EXECUTE')
+      AND NOT EXISTS (SELECT 1 FROM aclexplode(COALESCE((SELECT proacl FROM pg_proc WHERE oid = 'public.agent_activity(uuid, text, text, text, timestamptz, uuid, int)'::regprocedure), acldefault('f', 'postgres'::regrole))) a WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE'), 'x');
+  END;
   PERFORM pg_temp.h_chk('the Home functions wrote nothing to action_log (UI state and reads are not actions)', NOT EXISTS (SELECT 1 FROM public.action_log WHERE action LIKE 'home%'), NULL);
   PERFORM pg_temp.h_chk('no Home function is executable by anon or PUBLIC',
     NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND (p.proname LIKE 'home\_%' OR p.proname LIKE '\_home\_%')

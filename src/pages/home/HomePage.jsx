@@ -171,8 +171,8 @@ function Today({ section, role, branchName }) {
   );
 }
 
-function DoneByAgents({ section, onChanged, pausedSince }) {
-  const toast = useToast(); const rows = section.data?.rows || [];
+function DoneByAgents({ section, onChanged, pausedSince, showAll }) {
+  const toast = useToast(); const { orgSlug } = useParams(); const rows = section.data?.rows || [];
   const undo = async (id) => { const r = await runAction('undo', { actionId: id }); if (r.ok) { toast({ body: 'Undone' }); onChanged(); } else toast({ body: r.error?.message || 'Could not undo', type: 'error' }); };
   return (
     <VStack gap={3}>
@@ -180,6 +180,7 @@ function DoneByAgents({ section, onChanged, pausedSince }) {
       <SectionState skeleton={<DoneSkeleton />} section={section} isEmpty={!!section.data && rows.length === 0} errorTitle="Agent activity did not load" errorText="Agents are still working. Only this list is affected." emptyTitle={`Nothing new ${sinceLabel(section.data?.since)?.toLowerCase() || 'since you last looked'}`} emptyIcon="Sparkles" emptyTone="agent" skeletonRows={2}>
         <Card padding={4}><VStack gap={0}>{rows.map((r, i) => { const s = activitySentence(r); return <ActivityRow key={r.action_id} first={i === 0} what={s.what} meta={`${s.who} · ${timeOf(r.created_at)}`} onUndo={r.undo_available ? () => undo(r.action_id) : null} />; })}</VStack></Card>
       </SectionState>
+      {showAll ? <a className="home-link" href={`/${orgSlug}/agents/activity`}><Text weight="semibold">See all agent activity</Text></a> : null}
     </VStack>
   );
 }
@@ -214,7 +215,7 @@ export default function HomePage() {
         ) : null}
         <div className="home-columns">
           <NeedsYou section={home.needsYou} onChanged={refreshNeeds} />
-          <VStack gap={6}><Today section={home.today} role={role} branchName={branchName} /><DoneByAgents section={home.done} onChanged={refreshNeeds} pausedSince={paused ? home.status.data?.since : null} /></VStack>
+          <VStack gap={6}><Today section={home.today} role={role} branchName={branchName} /><DoneByAgents section={home.done} onChanged={refreshNeeds} pausedSince={paused ? home.status.data?.since : null} showAll={role !== 'practitioner'} /></VStack>
         </div>
       </VStack>
       </div>
