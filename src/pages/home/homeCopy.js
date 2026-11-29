@@ -130,3 +130,16 @@ export function tomorrowLine(total, first) {
 // Approve failures that are the code's decision, not a delivery fault (board FND · Agent patterns, "Blocked"). Only codes proven in act_message_send.
 export const BLOCKED_CODES = { NO_CONSENT: (channel) => `no consent for ${channelLabel(channel) || 'this channel'}` };
 export const blockedReason = (code, channel) => (BLOCKED_CODES[code] ? BLOCKED_CODES[code](channel) : null);
+
+// ── Autonomy suggestion (CMD-164; board HomeManagerNormal): the sentences from the payload's numbers only. The board names the reminders playbook; other follow-up playbooks get their own noun.
+const NOUNS = { day_before_reminder: 'reminders', booking_confirmation: 'confirmations', aftercare_check_in: 'aftercare check-ins' };
+export function autonomyCopy(p) {
+  const noun = NOUNS[p.key] || (p.name ? `${String(p.name).toLowerCase()} drafts` : 'drafts');
+  const cap = `${noun.charAt(0).toUpperCase()}${noun.slice(1)}`;
+  return {
+    chip: `${cap} playbook · level ${p.from}`, window: 'Last 4 weeks',
+    title: `${cap} are ready to send without approval`,
+    body: `${p.approved} of the last ${p.total} ${noun} were approved unchanged. At level ${p.to} they send on the fixed template without asking. You can move back to level ${p.from} at any time.`,
+    moveLabel: `Move to level ${p.to}`, movedToast: `Moved to level ${p.to}`,
+  };
+}

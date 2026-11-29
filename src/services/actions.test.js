@@ -24,14 +24,14 @@ describe('runAction', () => {
   it('knows the booking actions and the patient actions', () => {
     expect([...ACTION_NAMES].sort()).toEqual([
       'alert.add', 'alert.confirm', 'alert.remove', 'alert.update',
-      'approval.approve', 'approval.reject',
+      'approval.approve', 'approval.reject', 'autonomy.dismiss',
       'booking.flag_not_confirmed', 'booking.reschedule', 'booking.set_status',
       'consent.record_marketing_yes',
       'conversation.assign', 'conversation.take_over',
       'duplicates.dismiss', 'duplicates.link_family', 'duplicates.merge',
       'family.link', 'family.set_contact', 'family.unlink',
       'form.record_typed', 'form.send_link', 'form.start_on_device',
-      'patient.archive', 'patient.create', 'patient.erase', 'patient.restore', 'patient.undo', 'patient.update',
+      'patient.archive', 'patient.create', 'patient.erase', 'patient.restore', 'patient.undo', 'patient.update', 'playbook.set_level',
       'undo',
     ]);
   });

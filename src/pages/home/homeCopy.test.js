@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { countLine, greetingName, greetingWord, homeRole, numberLabel, pausedAtLabel, blockedReason, whyLine, tomorrowLine } from './homeCopy';
+import { autonomyCopy, countLine, greetingName, greetingWord, homeRole, numberLabel, pausedAtLabel, blockedReason, whyLine, tomorrowLine } from './homeCopy';
 
 const noon = new Date('2026-11-21T04:30:00Z'); // 10:15 in Kathmandu
 describe('homeCopy', () => {
@@ -83,4 +83,18 @@ it('says what tomorrow holds for a practitioner', () => {
   expect(tomorrowLine(6, '10:00:00')).toBe('Tomorrow you have 6 patients, the first at 10:00.');
   expect(tomorrowLine(1, null)).toBe('Tomorrow you have 1 patient.');
   expect(tomorrowLine(0, null)).toBeNull();
+});
+
+describe('autonomyCopy (CMD-164)', () => {
+  it('writes the board sentences from the numbers', () => {
+    const c = autonomyCopy({ key: 'day_before_reminder', name: 'Day-before reminder', from: 1, to: 2, approved: 42, total: 44 });
+    expect(c.chip).toBe('Reminders playbook · level 1'); expect(c.window).toBe('Last 4 weeks');
+    expect(c.title).toBe('Reminders are ready to send without approval');
+    expect(c.body).toBe('42 of the last 44 reminders were approved unchanged. At level 2 they send on the fixed template without asking. You can move back to level 1 at any time.');
+    expect(c.moveLabel).toBe('Move to level 2'); expect(c.movedToast).toBe('Moved to level 2');
+  });
+  it('names other playbooks after themselves', () => {
+    expect(autonomyCopy({ key: 'booking_confirmation', from: 1, to: 2, approved: 30, total: 30 }).title).toBe('Confirmations are ready to send without approval');
+    expect(autonomyCopy({ key: 'x', name: 'Review request', from: 1, to: 2, approved: 30, total: 30 }).title).toBe('Review request drafts are ready to send without approval');
+  });
 });
