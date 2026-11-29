@@ -3341,6 +3341,9 @@ BEGIN
   INSERT INTO consultations (org_id, branch_id, booking_id, customer_id, patient_name, doctor_notes, transcript, audio_paths, status)
     VALUES (oa, a1, bkm, perase, 'Erase Me', 'kept consult', 'spoken words', ARRAY[oa::text || '/' || bkm::text || '/rec-' || sfx || '.webm'], 'completed');
   INSERT INTO storage.objects (bucket_id, name) VALUES ('consultation-audio', oa::text || '/' || bkm::text || '/rec-' || sfx || '.webm');
+  -- 027 (CMD-175): the note is SIGNED and lists an X-ray and a photo that exist in storage
+  UPDATE consultations SET xray_image_paths = ARRAY[oa::text || '/' || bkm::text || '/xray-' || sfx || '.jpg'], photo_image_paths = ARRAY[oa::text || '/' || bkm::text || '/photo-' || sfx || '.jpg'], signed_at = now() WHERE customer_id = perase;
+  INSERT INTO storage.objects (bucket_id, name) VALUES ('consultation-images', oa::text || '/' || bkm::text || '/xray-' || sfx || '.jpg'), ('consultation-images', oa::text || '/' || bkm::text || '/photo-' || sfx || '.jpg');
   INSERT INTO patient_alerts (org_id, customer_id, type, text, source) VALUES (oa, perase, 'allergy', 'kept alert', 'practitioner');
   INSERT INTO conversations (org_id, branch_id, channel, address, customer_id) VALUES (oa, a1, 'sms', '9704000001', perase);
   INSERT INTO patient_channels (org_id, customer_id, channel, address, purpose, status, source) VALUES (oa, perase, 'sms', '9704000001', 'service', 'agreed', 'booking');
@@ -3363,6 +3366,12 @@ BEGIN
   DELETE FROM storage.objects WHERE bucket_id = 'consultation-audio' AND name LIKE '%rec-' || sfx || '.webm';
   PERFORM set_config('storage.allow_delete_query', 'false', true);
   r := pg_temp.pt_a('admin', format('SELECT public.act_patient_erase(%L, %L, ''  erase   ME %s'')', perase, oa::text || '/' || perase::text || '/request.pdf', sfx));
+  PERFORM pg_temp.act_chk('ERASE (027): while the X-ray / photo files still exist in storage the SQL refuses (IMAGE_FILES_REMAIN), nothing erased',
+    pg_temp.act_code(r) = 'IMAGE_FILES_REMAIN' AND (SELECT erased_at IS NULL FROM customers WHERE id = perase) AND (SELECT cardinality(xray_image_paths) = 1 FROM consultations WHERE customer_id = perase), r::text);
+  PERFORM set_config('storage.allow_delete_query', 'true', true);
+  DELETE FROM storage.objects WHERE bucket_id = 'consultation-images' AND (name LIKE '%xray-' || sfx || '.jpg' OR name LIKE '%photo-' || sfx || '.jpg');
+  PERFORM set_config('storage.allow_delete_query', 'false', true);
+  r := pg_temp.pt_a('admin', format('SELECT public.act_patient_erase(%L, %L, ''  erase   ME %s'')', perase, oa::text || '/' || perase::text || '/request.pdf', sfx));
   PERFORM pg_temp.act_chk('ERASE: the owner erases (typed name normalised)', pg_temp.pt_ok(r), r::text);
   PERFORM pg_temp.act_chk('ERASE: personal fields, family link, threads, channels and recordings are gone',
     (SELECT full_name = 'Erased patient P-' || lpad(patient_no::text, 5, '0') AND phone IS NULL AND email IS NULL AND notes IS NULL AND address IS NULL AND family_id IS NULL AND erased_at IS NOT NULL FROM customers WHERE id = perase)
@@ -3380,6 +3389,36 @@ BEGIN
   r := pg_temp.pt_a('staff', format('SELECT public.act_patient_update(%L, ''{"address":"x"}''::jsonb)', perase));  PERFORM pg_temp.act_chk('ERASE: an erased patient cannot be edited', pg_temp.act_code(r) = 'PATIENT_ERASED', r::text);
   r := pg_temp.pt_a('admin', format('SELECT public.act_patient_erase(%L, %L, ''x'')', perase, oa::text || '/' || perase::text || '/request.pdf'));
   PERFORM pg_temp.act_chk('ERASE: twice is refused', pg_temp.act_code(r) = 'ALREADY_ERASED', r::text);
+  PERFORM pg_temp.act_chk('ERASE (027): a SIGNED note of the erased patient: image paths cleared, note kept, still signed',
+    (SELECT xray_image_paths = '{}' AND photo_image_paths = '{}' AND audio_paths = '{}' AND transcript IS NULL AND doctor_notes = 'kept consult' AND signed_at IS NOT NULL FROM consultations WHERE customer_id = perase), 'signed');
+  DECLARE
+    pn2 uuid; g boolean; msg text;
+  BEGIN
+    -- authenticated clients: the five erase columns on a signed row, erased patient or not
+    PERFORM pg_temp.act_chk('GUARD (027): a client cannot change the erase columns of a signed note, erased patient or not',
+      pg_temp.fn_try('admin', format('UPDATE consultations SET patient_name = ''x'' WHERE customer_id = %L', perase)) <> 'ok:1'
+      AND pg_temp.fn_try('admin', format('UPDATE consultations SET xray_image_paths = ARRAY[''a''] WHERE customer_id = %L', perase)) <> 'ok:1'
+      AND pg_temp.fn_try('admin', format('UPDATE consultations SET transcript = ''x'' WHERE customer_id = %L', perase)) <> 'ok:1'
+      AND (SELECT patient_name LIKE 'Erased patient P-%' AND transcript IS NULL AND xray_image_paths = '{}' FROM consultations WHERE customer_id = perase), 'client');
+    -- a definer-style (non-client) writer on the ERASED patient's signed note: blanking passes, writing content or touching another column does not
+    BEGIN UPDATE consultations SET transcript = 'secret' WHERE customer_id = perase; g := false; EXCEPTION WHEN others THEN GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT; g := msg LIKE 'SIGNED_LOCKED%'; END;
+    PERFORM pg_temp.act_chk('GUARD (027): a non-client writer cannot write a transcript into an erased patient''s signed note', g, coalesce(msg, 'no error'));
+    BEGIN UPDATE consultations SET doctor_notes = 'rewritten' WHERE customer_id = perase; g := false; EXCEPTION WHEN others THEN GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT; g := msg LIKE 'SIGNED_LOCKED%'; END;
+    PERFORM pg_temp.act_chk('GUARD (027): ... nor change the clinical note', g, coalesce(msg, 'no error'));
+    BEGIN UPDATE consultations SET patient_name = 'Someone else' WHERE customer_id = perase; g := false; EXCEPTION WHEN others THEN GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT; g := msg LIKE 'SIGNED_LOCKED%'; END;
+    PERFORM pg_temp.act_chk('GUARD (027): ... nor relabel it to anything but the erased label', g, coalesce(msg, 'no error'));
+    -- a signed note of a NON-erased patient stays locked against the same blanking
+    INSERT INTO customers (branch_id, org_id, full_name, phone) VALUES (a1, oa, 'Signed Keep ' || sfx, '9704000077') RETURNING id INTO pn2;
+    INSERT INTO consultations (org_id, branch_id, booking_id, customer_id, patient_name, doctor_notes, transcript, status)
+      VALUES (oa, a1, bkm, pn2, 'Signed Keep ' || sfx, 'keep', 'words', 'completed');
+    UPDATE consultations SET signed_at = now() WHERE customer_id = pn2;
+    BEGIN UPDATE consultations SET patient_name = (SELECT full_name FROM customers WHERE id = pn2), transcript = NULL, audio_paths = '{}', xray_image_paths = '{}', photo_image_paths = '{}' WHERE customer_id = pn2; g := false;
+    EXCEPTION WHEN others THEN GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT; g := msg LIKE 'SIGNED_LOCKED%'; END;
+    PERFORM pg_temp.act_chk('GUARD (027): a signed note of a patient who is NOT erased stays locked, blanking included', g, coalesce(msg, 'no error'));
+    UPDATE customers SET erased_at = now() WHERE id = pn2;   -- erased, but the label is not the erase label and the transcript is not blanked: still locked
+    BEGIN UPDATE consultations SET transcript = NULL WHERE customer_id = pn2; g := false; EXCEPTION WHEN others THEN GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT; g := msg LIKE 'SIGNED_LOCKED%'; END;
+    PERFORM pg_temp.act_chk('GUARD (027): erased flag alone is not enough: the label must match too', g, coalesce(msg, 'no error'));
+  END;
   PERFORM pg_temp.act_chk('ERASE: front desk cannot read the erase requests bucket', pg_temp.fn_try('staff', 'SELECT * FROM storage.objects WHERE bucket_id = ''erase-requests''') = 'ok:0'
                           AND pg_temp.fn_try('admin', 'SELECT * FROM storage.objects WHERE bucket_id = ''erase-requests''') = 'ok:1', 'bucket');
 
