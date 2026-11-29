@@ -19,7 +19,7 @@ import ActivityRow from './components/ActivityRow';
 import ApprovalCard from './components/ApprovalCard';
 import { NeedsCard, WhoActed, SmallButton, MainButton, useRun, timeOf } from './components/cards';
 import './home.css';
-import { homeRole, pausedAtLabel, greetingWord, greetingName, countLine, numberLabel, activitySentence, sinceLabel, shortClock, agentLabel, dayWord, reasonLabel, channelLabel } from './homeCopy';
+import { homeRole, notConfirmedSub, pausedAtLabel, greetingWord, greetingName, countLine, numberLabel, activitySentence, sinceLabel, shortClock, agentLabel, dayWord, reasonLabel, channelLabel } from './homeCopy';
 
 // Banner copy (HomeFrontDeskPaused). AI_OFF is the clinic's own switch, per the lead; the outage reason has no data source yet.
 const PAUSE = {
@@ -122,7 +122,7 @@ function TodayManager({ d }) {
           <Tile label="Bookings" value={t.bookings} sub={`${t.confirmed} confirmed`} />
           {t.chairs_in_use_pct != null ? <Tile label="Chairs in use" value={`${t.chairs_in_use_pct}%`} sub={`${t.chairs} chairs`} /> : null}
           {t.collected != null ? <Tile label="Collected so far" value={npr(t.collected)} sub={`of ${npr(t.expected)} expected`} /> : null}
-          <Tile label="Not confirmed" value={t.not_confirmed} sub="reminded twice" />
+          <Tile label="Not confirmed" value={t.not_confirmed} sub={notConfirmedSub(t.not_confirmed)} />
         </div>
         <VStack gap={0}>{(d.staff || []).map((m, i) => (
           <div key={m.id} style={{ ...rowLine, ...(i ? divider : {}) }}>

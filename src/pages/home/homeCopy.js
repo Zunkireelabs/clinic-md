@@ -111,6 +111,9 @@ export function pausedAtLabel(since, now = new Date()) {
   return t.startsWith('Yesterday ') ? `Paused yesterday at ${t.slice(10)}` : /^\d+ \w+ /.test(t) ? t.replace(/^(\d+ \w+) /, 'Paused $1 at ') : `Paused at ${t}`;
 }
 
+// The manager tile's sub-line: an open not_confirmed flag is only raised after two reminders, so say so; nothing to say about zero.
+export const notConfirmedSub = (n) => (n > 0 ? 'reminded twice' : undefined);
+
 // Approve failures that are the code's decision, not a delivery fault (board FND · Agent patterns, "Blocked"). Only codes proven in act_message_send.
 export const BLOCKED_CODES = { NO_CONSENT: (channel) => `no consent for ${channelLabel(channel) || 'this channel'}` };
 export const blockedReason = (code, channel) => (BLOCKED_CODES[code] ? BLOCKED_CODES[code](channel) : null);

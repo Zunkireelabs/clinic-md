@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { countLine, greetingName, greetingWord, homeRole, numberLabel, pausedAtLabel, blockedReason } from './homeCopy';
+import { countLine, greetingName, greetingWord, homeRole, numberLabel, pausedAtLabel, blockedReason, notConfirmedSub } from './homeCopy';
 
 const noon = new Date('2026-11-21T04:30:00Z'); // 10:15 in Kathmandu
 describe('homeCopy', () => {
@@ -71,4 +71,9 @@ it('blocks only on the proven consent code', () => {
   expect(blockedReason('NO_CONSENT', 'whatsapp')).toBe('no consent for WhatsApp');
   expect(blockedReason('NO_CONSENT')).toBe('no consent for this channel');
   expect(blockedReason('ITEM_EXPIRED', 'sms')).toBeNull();
+});
+
+it('says "reminded twice" only when something is not confirmed', () => {
+  expect(notConfirmedSub(3)).toBe('reminded twice');
+  expect(notConfirmedSub(0)).toBeUndefined();
 });
