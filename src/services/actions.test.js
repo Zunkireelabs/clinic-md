@@ -23,8 +23,9 @@ beforeEach(() => { rpc.mockReset(); invoke.mockReset(); vi.spyOn(console, 'error
 describe('runAction', () => {
   it('knows the booking actions and the patient actions', () => {
     expect([...ACTION_NAMES].sort()).toEqual([
+      'agent.set_enabled',
       'alert.add', 'alert.confirm', 'alert.remove', 'alert.update',
-      'approval.approve', 'approval.reject',
+      'approval.approve', 'approval.reject', 'autonomy.dismiss',
       'booking.flag_not_confirmed', 'booking.reschedule', 'booking.set_status',
       'consent.record_marketing_yes',
       'conversation.assign', 'conversation.take_over',
@@ -32,6 +33,7 @@ describe('runAction', () => {
       'family.link', 'family.set_contact', 'family.unlink',
       'form.record_typed', 'form.send_link', 'form.start_on_device',
       'patient.archive', 'patient.create', 'patient.erase', 'patient.restore', 'patient.undo', 'patient.update',
+      'playbook.set_enabled', 'playbook.set_level',
       'undo',
     ]);
   });

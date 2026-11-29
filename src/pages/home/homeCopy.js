@@ -104,3 +104,75 @@ export const REJECT_REASONS = ['Wrong patient', 'Wrong timing', 'Wrong wording',
 
 const CHANNELS = { sms: 'SMS', whatsapp: 'WhatsApp', viber: 'Viber', messenger: 'Messenger', email: 'Email' };
 export const channelLabel = (c) => CHANNELS[String(c).toLowerCase()] || c;
+
+// ── Setup checklist (CMD-162; board HomeOwnerEmpty). Wording of done rows and of the two undone rows the board draws (channels, reminders) is the board's.
+// Undone copy for hours / services / team is not on the board (it draws those three done): short plain lines, flagged to the lead.
+// shortcut: three board steps are NOT built because their features do not exist yet: "Pick a specialty pack", "Teach the clinic brain the basics", "Import patients".
+// home_setup() does not return them (CMD-150: hide what has no feature, no stubs). Add them back here, in board order, when packs, the brain and patient import ship.
+const range = (b) => `${b.name} · ${shortClock(b.open)} to ${shortClock(b.close)}`;
+export function setupSteps(setup) {
+  const by = Object.fromEntries((setup?.steps || []).map((s) => [s.key, s]));
+  const rows = [];
+  const hours = by.hours;
+  if (hours) {
+    const bs = hours.detail?.branches || [];
+    const missing = bs.filter((b) => !b.open || !b.close);
+    rows.push({ key: 'hours', title: 'Branches and hours', done: hours.done,
+      text: hours.done ? bs.map(range).join(' · ') : bs.length === 0 ? 'Add a branch and its opening hours' : `Add opening hours for ${missing.map((b) => b.name).join(', ')}` });
+  }
+  const svc = by.services;
+  if (svc) rows.push({ key: 'services', title: 'Services and prices', done: svc.done, text: svc.done ? plural(svc.detail?.count ?? 0, 'service', 'services') : 'Add the treatments you offer, with their prices' });
+  const team = by.team;
+  if (team) {
+    const d = team.detail || {};
+    rows.push({ key: 'team', title: 'Team', done: team.done,
+      text: team.done ? `${plural(d.people ?? 0, 'person', 'people')} · ${d.linked ?? 0} ${d.linked === 1 ? 'dentist' : 'dentists'} linked to ${d.linked === 1 ? 'their login' : 'their logins'}` : 'Add your dentists and invite the people who will use ClinicMD' });
+  }
+  const ch = by.channels;
+  if (ch) rows.push({ key: 'channels', title: 'Connect channels', done: ch.done, text: ch.done ? (ch.detail?.channels || []).map(channelLabel).join(', ') : 'SMS sender and WhatsApp, so agents can message patients' });
+  const rem = by.reminders;
+  if (rem) rows.push({ key: 'reminders', title: 'Turn on confirmations and reminders', done: rem.done, text: rem.done ? 'Confirmations and reminders are on' : 'Starts at level 1: you approve each message at first', detail: rem.detail });
+  return rows;
+}
+
+// "Paused at 8:40 am" for today, "Paused yesterday at 9:40 pm" / "Paused 27 Nov at 9:40 pm" otherwise. Only called when the pause has a start time.
+export function pausedAtLabel(since, now = new Date()) {
+  const t = stamp(since, now);
+  return t.startsWith('Yesterday ') ? `Paused yesterday at ${t.slice(10)}` : /^\d+ \w+ /.test(t) ? t.replace(/^(\d+ \w+) /, 'Paused $1 at ') : `Paused at ${t}`;
+}
+
+// The board's "Why:" line on a draft, written from the facts home_needs_you returns (payload.why). A part whose fact is missing is left out; no parts = no line.
+export function whyLine(why) {
+  if (!why) return null;
+  const parts = [];
+  if (why.last_visit) parts.push(`last visit ${new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${why.last_visit}T00:00:00Z`))}`);
+  if (why.has_upcoming === false) parts.push('no upcoming booking');
+  if (why.consent === 'agreed' && why.channel) parts.push(`messages allowed on ${channelLabel(why.channel)}`);
+  return parts.length ? `Why: ${parts.join(' · ')}.` : null;
+}
+
+// Practitioner's empty Today: tomorrow's own bookings and the first start; null when there is nothing to say.
+export function tomorrowLine(total, first) {
+  if (!total) return null;
+  return `Tomorrow you have ${total} ${total === 1 ? 'patient' : 'patients'}${first ? `, the first at ${shortClock(first)}` : ''}.`;
+}
+
+// The manager tile's sub-line: an open not_confirmed flag is only raised after two reminders, so say so; nothing to say about zero.
+export const notConfirmedSub = (n) => (n > 0 ? 'reminded twice' : undefined);
+
+// Approve failures that are the code's decision, not a delivery fault (board FND · Agent patterns, "Blocked"). Only codes proven in act_message_send.
+export const BLOCKED_CODES = { NO_CONSENT: (channel) => `no consent for ${channelLabel(channel) || 'this channel'}` };
+export const blockedReason = (code, channel) => (BLOCKED_CODES[code] ? BLOCKED_CODES[code](channel) : null);
+
+// ── Autonomy suggestion (CMD-164; board HomeManagerNormal): the sentences from the payload's numbers only. The board names the reminders playbook; other follow-up playbooks get their own noun.
+const NOUNS = { day_before_reminder: 'reminders', booking_confirmation: 'confirmations', aftercare_check_in: 'aftercare check-ins' };
+export function autonomyCopy(p) {
+  const noun = NOUNS[p.key] || (p.name ? `${String(p.name).toLowerCase()} drafts` : 'drafts');
+  const cap = `${noun.charAt(0).toUpperCase()}${noun.slice(1)}`;
+  return {
+    chip: `${cap} playbook · level ${p.from}`, window: 'Last 4 weeks',
+    title: `${cap} are ready to send without approval`,
+    body: `${p.approved} of the last ${p.total} ${noun} were approved unchanged. At level ${p.to} they send on the fixed template without asking. You can move back to level ${p.from} at any time.`,
+    moveLabel: `Move to level ${p.to}`, movedToast: `Moved to level ${p.to}`,
+  };
+}

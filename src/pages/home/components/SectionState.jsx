@@ -33,7 +33,7 @@ export function EmptyCard({ icon, tone = 'gray', title, text, actions }) {
   );
 }
 
-export default function SectionState({ skeleton, section, isEmpty, errorTitle, errorText, errorExtra, emptyTitle, emptyText, emptyIcon = 'Check', emptyTone = 'green', skeletonRows = 3, children }) {
+export default function SectionState({ skeleton, section, isEmpty, errorTitle, errorText, errorExtra, emptyTitle, emptyText, emptyActions, emptyIcon = 'Check', emptyTone = 'green', skeletonRows = 3, children }) {
   const late = useAfter(300, section.loading);
   if (section.loading && !section.data) {
     return late ? (skeleton || <VStack gap={3} aria-busy="true">{Array.from({ length: skeletonRows }, (_, i) => <Skeleton key={i} height={72} index={i} />)}</VStack>) : null;
@@ -41,6 +41,6 @@ export default function SectionState({ skeleton, section, isEmpty, errorTitle, e
   if (section.error) {
     return <EmptyCard icon="CircleAlert" tone="error" title={errorTitle} text={errorText} actions={<HStack gap={2}><Button label="Try again" variant="secondary" size="sm" onClick={section.retry} />{errorExtra}</HStack>} />;
   }
-  if (isEmpty) return <EmptyCard icon={emptyIcon} tone={emptyTone} title={emptyTitle} text={emptyText} />;
+  if (isEmpty) return <EmptyCard icon={emptyIcon} tone={emptyTone} title={emptyTitle} text={emptyText} actions={emptyActions} />;
   return children;
 }
