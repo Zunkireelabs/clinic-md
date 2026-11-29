@@ -127,6 +127,9 @@ export function tomorrowLine(total, first) {
   return `Tomorrow you have ${total} ${total === 1 ? 'patient' : 'patients'}${first ? `, the first at ${shortClock(first)}` : ''}.`;
 }
 
+// The manager tile's sub-line: an open not_confirmed flag is only raised after two reminders, so say so; nothing to say about zero.
+export const notConfirmedSub = (n) => (n > 0 ? 'reminded twice' : undefined);
+
 // Approve failures that are the code's decision, not a delivery fault (board FND · Agent patterns, "Blocked"). Only codes proven in act_message_send.
 export const BLOCKED_CODES = { NO_CONSENT: (channel) => `no consent for ${channelLabel(channel) || 'this channel'}` };
 export const blockedReason = (code, channel) => (BLOCKED_CODES[code] ? BLOCKED_CODES[code](channel) : null);
