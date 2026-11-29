@@ -111,6 +111,22 @@ export function pausedAtLabel(since, now = new Date()) {
   return t.startsWith('Yesterday ') ? `Paused yesterday at ${t.slice(10)}` : /^\d+ \w+ /.test(t) ? t.replace(/^(\d+ \w+) /, 'Paused $1 at ') : `Paused at ${t}`;
 }
 
+// The board's "Why:" line on a draft, written from the facts home_needs_you returns (payload.why). A part whose fact is missing is left out; no parts = no line.
+export function whyLine(why) {
+  if (!why) return null;
+  const parts = [];
+  if (why.last_visit) parts.push(`last visit ${new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${why.last_visit}T00:00:00Z`))}`);
+  if (why.has_upcoming === false) parts.push('no upcoming booking');
+  if (why.consent === 'agreed' && why.channel) parts.push(`messages allowed on ${channelLabel(why.channel)}`);
+  return parts.length ? `Why: ${parts.join(' · ')}.` : null;
+}
+
+// Practitioner's empty Today: tomorrow's own bookings and the first start; null when there is nothing to say.
+export function tomorrowLine(total, first) {
+  if (!total) return null;
+  return `Tomorrow you have ${total} ${total === 1 ? 'patient' : 'patients'}${first ? `, the first at ${shortClock(first)}` : ''}.`;
+}
+
 // Approve failures that are the code's decision, not a delivery fault (board FND · Agent patterns, "Blocked"). Only codes proven in act_message_send.
 export const BLOCKED_CODES = { NO_CONSENT: (channel) => `no consent for ${channelLabel(channel) || 'this channel'}` };
 export const blockedReason = (code, channel) => (BLOCKED_CODES[code] ? BLOCKED_CODES[code](channel) : null);
