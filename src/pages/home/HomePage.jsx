@@ -11,12 +11,14 @@ import { Theme } from '@astryxdesign/core/theme';
 import { clinicTheme } from 'theme/clinic';
 import { useAuth } from '../../contexts/AuthContext';
 import { useBranch } from '../../contexts/BranchContext';
+import { useOrg } from '../../contexts/OrgContext';
 import { runAction } from '../../services/actions';
 import { useHomeData } from './useHomeData';
 import SectionState, { useAfter } from './components/SectionState';
 import { NeedsSkeleton, TodaySkeleton, DoneSkeleton, HeaderLineSkeleton, HeaderNumberSkeleton } from './components/skeletons';
 import ActivityRow from './components/ActivityRow';
 import ApprovalCard from './components/ApprovalCard';
+import SetupChecklist from './components/SetupChecklist';
 import { NeedsCard, WhoActed, SmallButton, MainButton, useRun, timeOf } from './components/cards';
 import './home.css';
 import { homeRole, greetingWord, greetingName, countLine, numberLabel, activitySentence, sinceLabel, shortClock, agentLabel, dayWord, reasonLabel, channelLabel } from './homeCopy';
@@ -149,14 +151,17 @@ function TodayOwner({ d }) {
   );
 }
 
-function Today({ section, role, branchName }) {
+// Owner, new clinic (board HomeOwnerEmpty): while setup is open and no branch has a booking today, the branch rows give way to the board's first-use card.
+const noBookingsYet = (d, setupOpen) => !!(setupOpen && d?.view === 'owner' && (d.branches || []).every((b) => !b.bookings) && !(d.my_patients?.rows || []).length);
+function Today({ section, role, branchName, setupOpen }) {
   const d = section.data; const rows = d?.rows || [];
-  const empty = d && (role === 'front_desk' || role === 'practitioner') && rows.length === 0;
+  const firstUse = noBookingsYet(d, setupOpen);
+  const empty = firstUse || (d && (role === 'front_desk' || role === 'practitioner') && rows.length === 0);
   const title = role === 'practitioner' ? 'My patients today' : role === 'manager' && branchName ? `Today at ${branchName}` : 'Today';
   return (
     <VStack gap={3}>
       <SectionHead title={title} right={<a className="home-link" href="?view=calendar"><Text weight="semibold">{role === 'practitioner' ? 'Open my column' : 'Open calendar'}</Text></a>} />
-      <SectionState skeleton={<TodaySkeleton />} section={section} isEmpty={empty} errorTitle="Today's schedule did not load" errorText="Your bookings are safe. This is a connection problem on our side." errorExtra={<Button size="sm" variant="ghost" label="Open calendar" href="?view=calendar" />} emptyTitle="No more patients today" emptyIcon="Moon" emptyTone="gray" emptyText={d ? `${d.seen_today} seen, ${d.no_shows_today} no-show. Tomorrow has ${d.tomorrow_total} bookings, ${d.tomorrow_confirmed} of them confirmed.` : undefined}>
+      <SectionState skeleton={<TodaySkeleton />} section={section} isEmpty={empty} errorTitle="Today's schedule did not load" errorText="Your bookings are safe. This is a connection problem on our side." errorExtra={<Button size="sm" variant="ghost" label="Open calendar" href="?view=calendar" />} emptyTitle={firstUse ? 'No bookings yet' : 'No more patients today'} emptyIcon={firstUse ? 'Calendar' : 'Moon'} emptyTone="gray" emptyActions={firstUse ? <MainButton label="New booking" href="?view=calendar" /> : undefined} emptyText={firstUse ? 'Bookings made by your team, online or by agents will appear here.' : d ? `${d.seen_today} seen, ${d.no_shows_today} no-show. Tomorrow has ${d.tomorrow_total} bookings, ${d.tomorrow_confirmed} of them confirmed.` : undefined}>
         {d?.view === 'manager' ? <TodayManager d={d} /> : d?.view === 'owner' ? <TodayOwner d={d} /> : <Card padding={4}><TodayRows rows={rows} /></Card>}
       </SectionState>
       {d?.view === 'owner' && d.my_patients ? (
@@ -169,30 +174,46 @@ function Today({ section, role, branchName }) {
   );
 }
 
-function DoneByAgents({ section, onChanged }) {
+function DoneByAgents({ section, onChanged, agentsNotOn }) {
   const toast = useToast(); const rows = section.data?.rows || [];
   const undo = async (id) => { const r = await runAction('undo', { actionId: id }); if (r.ok) { toast({ body: 'Undone' }); onChanged(); } else toast({ body: r.error?.message || 'Could not undo', type: 'error' }); };
   return (
     <VStack gap={3}>
       <SectionHead title="Done by agents" right={section.data?.since ? <Text type="caption" color="secondary">{sinceLabel(section.data.since)}</Text> : null} />
-      <SectionState skeleton={<DoneSkeleton />} section={section} isEmpty={!!section.data && rows.length === 0} errorTitle="Agent activity did not load" errorText="Agents are still working. Only this list is affected." emptyTitle={`Nothing new ${sinceLabel(section.data?.since)?.toLowerCase() || 'since you last looked'}`} emptyIcon="Sparkles" emptyTone="agent" skeletonRows={2}>
+      <SectionState skeleton={<DoneSkeleton />} section={section} isEmpty={!!section.data && rows.length === 0} errorTitle="Agent activity did not load" errorText="Agents are still working. Only this list is affected." emptyTitle={agentsNotOn ? 'Agents are not on yet' : `Nothing new ${sinceLabel(section.data?.since)?.toLowerCase() || 'since you last looked'}`} emptyText={agentsNotOn ? 'They start with the last setup step, once a channel is connected.' : undefined} emptyIcon="Sparkles" emptyTone="agent" skeletonRows={2}>
         <Card padding={4}><VStack gap={0}>{rows.map((r, i) => { const s = activitySentence(r); return <ActivityRow key={r.action_id} first={i === 0} what={s.what} meta={`${s.who} · ${timeOf(r.created_at)}`} onUndo={r.undo_available ? () => undo(r.action_id) : null} />; })}</VStack></Card>
       </SectionState>
     </VStack>
   );
 }
 
+// Owner only. Own loading and error (a failing Setup never takes Home down); gone once every step is done, so Needs you has the column to itself again.
+function Setup({ section, orgName, canAct, onChanged }) {
+  if (section.data && section.data.done >= section.data.total) return null;
+  return (
+    <SectionState section={section} errorTitle="Setup steps did not load" errorText="Nothing was lost. Your clinic works as before.">
+      {section.data ? <SetupChecklist setup={section.data} orgName={orgName} canAct={canAct} onChanged={onChanged} /> : null}
+    </SectionState>
+  );
+}
+
 export default function HomePage() {
   const { profile } = useAuth();
   const { branchId, branchName, isOverall } = useBranch();
+  const { orgName } = useOrg();
   const role = homeRole(profile?.role);
-  const home = useHomeData(branchId);
+  const home = useHomeData(branchId, role === 'owner');
   const now = useMemo(() => new Date(), []);
   const needsCount = home.needsYou.data ? home.needsYou.data.length : null;
   const line = countLine({ role, now, counts: home.counts.data, needsCount, branchName });
   const num = home.number.data ? numberLabel(role, home.number.data, isOverall) : null;
   const paused = home.status.data?.paused;
   const lateHeader = useAfter(300, home.counts.loading || home.needsYou.loading || home.number.loading);
+  const setupOpen = !!home.setup.data && home.setup.data.done < home.setup.data.total;
+  const agentsNotOn = setupOpen && home.setup.data.steps.some((s) => s.key === 'reminders' && !s.done);
+  // Needs you comes first when it has items; with nothing to show the Setup card takes its place (board: new clinic). Loading or failing, Needs you stays.
+  const hideNeeds = setupOpen && !!home.needsYou.data && home.needsYou.data.length === 0 && !home.needsYou.error;
+  const refreshSetup = () => { home.setup.retry(); home.status.retry(); home.done.retry(); };
   const refreshNeeds = () => { home.needsYou.retry(); home.done.retry(); };
   return (
     // shortcut: the content area's .app-tokens (tailwind.css) re-asserts the app's colours over Astryx's; every new Astryx page inside it needs this same Theme wrapper, until the colliding names are renamed (CMD-149 follow-up).
@@ -211,8 +232,11 @@ export default function HomePage() {
           </div>
         ) : null}
         <div className="home-columns">
-          <NeedsYou section={home.needsYou} onChanged={refreshNeeds} />
-          <VStack gap={6}><Today section={home.today} role={role} branchName={branchName} /><DoneByAgents section={home.done} onChanged={refreshNeeds} /></VStack>
+          <VStack gap={6}>
+            {hideNeeds ? null : <NeedsYou section={home.needsYou} onChanged={refreshNeeds} />}
+            {role === 'owner' ? <Setup section={home.setup} orgName={orgName} canAct={profile?.role === 'admin'} onChanged={refreshSetup} /> : null}
+          </VStack>
+          <VStack gap={6}><Today section={home.today} role={role} branchName={branchName} setupOpen={setupOpen} /><DoneByAgents section={home.done} onChanged={refreshNeeds} agentsNotOn={agentsNotOn} /></VStack>
         </div>
       </VStack>
       </div>

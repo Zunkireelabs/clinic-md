@@ -104,3 +104,33 @@ export const REJECT_REASONS = ['Wrong patient', 'Wrong timing', 'Wrong wording',
 
 const CHANNELS = { sms: 'SMS', whatsapp: 'WhatsApp', viber: 'Viber', messenger: 'Messenger', email: 'Email' };
 export const channelLabel = (c) => CHANNELS[String(c).toLowerCase()] || c;
+
+// ── Setup checklist (CMD-162; board HomeOwnerEmpty). Wording of done rows and of the two undone rows the board draws (channels, reminders) is the board's.
+// Undone copy for hours / services / team is not on the board (it draws those three done): short plain lines, flagged to the lead.
+// shortcut: three board steps are NOT built because their features do not exist yet: "Pick a specialty pack", "Teach the clinic brain the basics", "Import patients".
+// home_setup() does not return them (CMD-150: hide what has no feature, no stubs). Add them back here, in board order, when packs, the brain and patient import ship.
+const range = (b) => `${b.name} · ${shortClock(b.open)} to ${shortClock(b.close)}`;
+export function setupSteps(setup) {
+  const by = Object.fromEntries((setup?.steps || []).map((s) => [s.key, s]));
+  const rows = [];
+  const hours = by.hours;
+  if (hours) {
+    const bs = hours.detail?.branches || [];
+    const missing = bs.filter((b) => !b.open || !b.close);
+    rows.push({ key: 'hours', title: 'Branches and hours', done: hours.done,
+      text: hours.done ? bs.map(range).join(' · ') : bs.length === 0 ? 'Add a branch and its opening hours' : `Add opening hours for ${missing.map((b) => b.name).join(', ')}` });
+  }
+  const svc = by.services;
+  if (svc) rows.push({ key: 'services', title: 'Services and prices', done: svc.done, text: svc.done ? plural(svc.detail?.count ?? 0, 'service', 'services') : 'Add the treatments you offer, with their prices' });
+  const team = by.team;
+  if (team) {
+    const d = team.detail || {};
+    rows.push({ key: 'team', title: 'Team', done: team.done,
+      text: team.done ? `${plural(d.people ?? 0, 'person', 'people')} · ${d.linked ?? 0} ${d.linked === 1 ? 'dentist' : 'dentists'} linked to ${d.linked === 1 ? 'their login' : 'their logins'}` : 'Add your dentists and invite the people who will use ClinicMD' });
+  }
+  const ch = by.channels;
+  if (ch) rows.push({ key: 'channels', title: 'Connect channels', done: ch.done, text: ch.done ? (ch.detail?.channels || []).map(channelLabel).join(', ') : 'SMS sender and WhatsApp, so agents can message patients' });
+  const rem = by.reminders;
+  if (rem) rows.push({ key: 'reminders', title: 'Turn on confirmations and reminders', done: rem.done, text: rem.done ? 'Confirmations and reminders are on' : 'Starts at level 1: you approve each message at first', detail: rem.detail });
+  return rows;
+}

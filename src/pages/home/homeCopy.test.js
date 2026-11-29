@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { countLine, greetingName, greetingWord, homeRole, numberLabel } from './homeCopy';
+import { countLine, greetingName, greetingWord, homeRole, numberLabel, setupSteps } from './homeCopy';
 
 const noon = new Date('2026-11-21T04:30:00Z'); // 10:15 in Kathmandu
 describe('homeCopy', () => {
@@ -60,3 +60,37 @@ it('labels hand-off reasons and ignores unknown ones', () => { expect(reasonLabe
 
 import { channelLabel } from './homeCopy';
 it('names channels as the boards do', () => { expect(channelLabel('whatsapp')).toBe('WhatsApp'); expect(channelLabel('sms')).toBe('SMS'); });
+
+describe('setupSteps (Setup checklist, CMD-162)', () => {
+  const step = (key, done, detail) => ({ key, done, detail });
+  const fresh = { done: 0, total: 5, steps: [
+    step('hours', false, { branches: [{ name: 'Lalitpur', open: null, close: null }] }), step('services', false, { count: 0 }), step('team', false, { people: 1, dentists: 0, linked: 0 }),
+    step('channels', false, { channels: [] }), step('reminders', false, { agent_on: false, playbooks: [] })] };
+  it('keeps the board order and only the five steps that have a feature (no pack, brain or import)', () => {
+    expect(setupSteps(fresh).map((r) => r.key)).toEqual(['hours', 'services', 'team', 'channels', 'reminders']);
+    expect(setupSteps(null)).toEqual([]);
+  });
+  it('writes the board sentences for the undone channels and reminders rows', () => {
+    const r = setupSteps(fresh);
+    expect(r[3].text).toBe('SMS sender and WhatsApp, so agents can message patients');
+    expect(r[4].text).toBe('Starts at level 1: you approve each message at first');
+    expect(r.every((x) => !x.done)).toBe(true);
+  });
+  it('builds the done sentences from the data only', () => {
+    const r = setupSteps({ done: 4, total: 5, steps: [
+      step('hours', true, { branches: [{ name: 'Lalitpur', open: '09:00', close: '18:00' }] }), step('services', true, { count: 42 }), step('team', true, { people: 5, dentists: 3, linked: 3 }),
+      step('channels', true, { channels: ['sms', 'whatsapp'] }), step('reminders', false, { agent_on: false, playbooks: [] })] });
+    expect(r[0].text).toBe('Lalitpur · 9:00 to 6:00');
+    expect(r[1].text).toBe('42 services');
+    expect(r[2].text).toBe('5 people · 3 dentists linked to their logins');
+    expect(r[3].text).toBe('SMS, WhatsApp');
+    expect(r.map((x) => x.done)).toEqual([true, true, true, true, false]);
+  });
+  it('says which branch still needs hours, and singulars', () => {
+    const r = setupSteps({ steps: [step('hours', false, { branches: [{ name: 'A', open: '09:00', close: '18:00' }, { name: 'B', open: null, close: null }] }),
+      step('services', true, { count: 1 }), step('team', true, { people: 2, dentists: 1, linked: 1 })] });
+    expect(r[0].text).toBe('Add opening hours for B');
+    expect(r[1].text).toBe('1 service');
+    expect(r[2].text).toBe('2 people · 1 dentist linked to their login');
+  });
+});

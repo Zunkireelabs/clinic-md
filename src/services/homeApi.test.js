@@ -60,6 +60,14 @@ describe('Done by agents and the last view', () => {
   });
 });
 
+describe('Setup checklist', () => {
+  it('getHomeSetup calls home_setup with no arguments (clinic-level: no branch)', async () => {
+    rpc.mockResolvedValue({ data: { steps: [], done: 0, total: 5 }, error: null });
+    expect(await home.getHomeSetup(BRANCH)).toEqual({ data: { steps: [], done: 0, total: 5 }, error: null });
+    expect(rpc).toHaveBeenCalledWith('home_setup', {});
+  });
+});
+
 describe('errors', () => {
   it('maps a database error to { code, message } and data null', async () => {
     rpc.mockResolvedValue({ data: null, error: { code: '42501', message: 'home: that branch is outside your scope' } });
@@ -74,7 +82,7 @@ describe('errors', () => {
     expect(res.error.message).toMatch(/could not load/i);
   });
 
-  it.each([...READS.map(([fn]) => fn), 'getHomeDoneByAgents', 'homeMarkSeen'])('%s never throws, even when the call itself throws', async (fn) => {
+  it.each([...READS.map(([fn]) => fn), 'getHomeDoneByAgents', 'homeMarkSeen', 'getHomeSetup'])('%s never throws, even when the call itself throws', async (fn) => {
     rpc.mockRejectedValue(new Error('network down'));
     const res = await home[fn](BRANCH);
     expect(res).toEqual({ data: null, error: { code: 'HOME_FAILED', message: 'network down' } });

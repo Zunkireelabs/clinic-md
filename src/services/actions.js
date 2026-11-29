@@ -45,6 +45,13 @@ const ACTIONS = {
     args: ({ conversationId, userId, note }) => ({ p_conversation: conversationId, p_user: userId, p_note: note ?? null }),
   },
 
+  // ── Home Setup checklist (CMD-162): "Turn on confirmations and reminders" switches the follow-up agent on, then its playbooks. Existing RPCs (016); permissions stay in them. ──
+  'agent.set_enabled': {
+    rpc: 'act_agent_set_enabled',
+    args: ({ agent, branchId, enabled }) => ({ p_agent: agent, p_branch: branchId ?? null, p_enabled: enabled }),
+  },
+  'playbook.set_enabled': { rpc: 'act_playbook_set_enabled', args: ({ playbookId, enabled }) => ({ p_playbook: playbookId, p_enabled: enabled }) },
+
   // ── Patients (migration-019, CMD-100). Every write is an action with an audit row; nothing here writes the tables directly. ──
   // `data` is the patient's fields (full_name, phone, ...). An existing phone comes back as ok:false, error.code PHONE_EXISTS and
   // data.matches (the screen asks "same family?"); call again with joinCustomerId to add the new patient to that family.
