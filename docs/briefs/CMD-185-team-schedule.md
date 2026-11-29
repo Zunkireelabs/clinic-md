@@ -40,4 +40,13 @@ TeamSchedWeek (grid), TeamSchedPattern (weekly pattern editor), TeamSchedOneOff 
 ## Acceptance (SQL, checkpoint 1)
 `npm run test:rls` 3x, rollback round trip, value tests: role matrix (admin, manager own / other branch, staff, practitioner, admin_viewer), cross-org refusal, past-date refusal, pattern replace and day-off, every-2-weeks parity vs `team_day`, copy-last-week idempotency, admin_viewer sees no reason, `team_week` agrees with `team_day` for the same date.
 
-## Not verified (to be filled at handback)
+## Gates at handback (tip below)
+- Shared local DB with 034 applied: `test:rls` x3 = PASS 3589 each, 0 FAIL. Private-copy rollback round trip: 0 functions after rollback, re-apply ok. `npm test` 616 pass, `npm run build` ok.
+- `team_week` timing (rolled-back seed, shared DB): Bright Smile branch-week 42 rows ~1 ms; 56 people with a 6-day pattern each + 10 one-day changes = 392 rows ~2-3 ms.
+
+## Not verified
+- **No screen has been opened in a browser.** agent-browser's saved logins do not fit the two-step login form (email, then password), and I would not put a test password on a command line. The grid, both drawers and My work are covered by the build and `teamCopy` tests only. The lead or the owner should open /team/schedule as manager, owner, admin_viewer and /team/me as a practitioner.
+- Not compared against the boards pixel by pixel; the cell colours use theme tokens, not the board's exact greys.
+- The Astryx Drawer / SegmentedControl props were read from source, not seen rendering.
+- Nothing was written through the screens (no click-through of save, clear, copy week); the SQL behind them is tested.
+- `other_branch` limit (see Known limits). Booked patients are never moved or counted.
