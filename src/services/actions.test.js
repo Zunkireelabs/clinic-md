@@ -24,7 +24,7 @@ describe('runAction', () => {
   it('knows the booking actions and the patient actions', () => {
     expect([...ACTION_NAMES].sort()).toEqual([
       'alert.add', 'alert.confirm', 'alert.remove', 'alert.update',
-      'approval.approve', 'approval.reject',
+      'approval.approve', 'approval.reject', 'attendance.mark_leave',
       'booking.flag_not_confirmed', 'booking.reschedule', 'booking.set_status',
       'consent.record_marketing_yes',
       'conversation.assign', 'conversation.take_over',
@@ -49,6 +49,16 @@ describe('runAction', () => {
       ['act_work_reject', { p_item: 'w1', p_reason: 'wrong' }],
       ['act_conversation_take_over', { p_conversation: 'c1' }],
       ['act_conversation_assign', { p_conversation: 'c1', p_user: 'u1', p_note: null }],
+    ]);
+  });
+
+  it('sends attendance.mark_leave to act_attendance_mark_leave: a person by login or by practitioner, kind other and a full day by default', async () => {
+    rpc.mockResolvedValue(ok({ leave_id: 'l1' }));
+    await runAction('attendance.mark_leave', { userId: 'u1' });
+    await runAction('attendance.mark_leave', { dentistId: 'd1', date: '2026-11-29', kind: 'sick', part: 'morning', note: 'flu' });
+    expect(rpc.mock.calls).toEqual([
+      ['act_attendance_mark_leave', { p_user_id: 'u1', p_dentist_id: null, p_date: null, p_kind: 'other', p_part: 'full', p_note: null }],
+      ['act_attendance_mark_leave', { p_user_id: null, p_dentist_id: 'd1', p_date: '2026-11-29', p_kind: 'sick', p_part: 'morning', p_note: 'flu' }],
     ]);
   });
 

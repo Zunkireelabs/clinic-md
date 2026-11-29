@@ -45,6 +45,13 @@ const ACTIONS = {
     args: ({ conversationId, userId, note }) => ({ p_conversation: conversationId, p_user: userId, p_note: note ?? null }),
   },
 
+  // ── Team (migration-028, CMD-180): a manager or the owner marks one person on leave for one day (default today), approved at once. No undo yet. ──
+  // Give exactly one of userId (a login) and dentistId (a practitioner). `kind` defaults to 'other', `part` to 'full' (full | morning | afternoon).
+  'attendance.mark_leave': {
+    rpc: 'act_attendance_mark_leave',
+    args: ({ userId, dentistId, date, kind, part, note }) => ({ p_user_id: userId ?? null, p_dentist_id: dentistId ?? null, p_date: date ?? null, p_kind: kind ?? 'other', p_part: part ?? 'full', p_note: note ?? null }),
+  },
+
   // ── Patients (migration-019, CMD-100). Every write is an action with an audit row; nothing here writes the tables directly. ──
   // `data` is the patient's fields (full_name, phone, ...). An existing phone comes back as ok:false, error.code PHONE_EXISTS and
   // data.matches (the screen asks "same family?"); call again with joinCustomerId to add the new patient to that family.

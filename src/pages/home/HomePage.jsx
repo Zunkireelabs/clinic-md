@@ -17,9 +17,10 @@ import SectionState, { useAfter } from './components/SectionState';
 import { NeedsSkeleton, TodaySkeleton, DoneSkeleton, HeaderLineSkeleton, HeaderNumberSkeleton } from './components/skeletons';
 import ActivityRow from './components/ActivityRow';
 import ApprovalCard from './components/ApprovalCard';
+import AttendanceCard from './components/AttendanceCard';
 import { NeedsCard, WhoActed, SmallButton, MainButton, useRun, timeOf } from './components/cards';
 import './home.css';
-import { homeRole, greetingWord, greetingName, countLine, numberLabel, activitySentence, sinceLabel, shortClock, agentLabel, dayWord, reasonLabel, channelLabel } from './homeCopy';
+import { homeRole, greetingWord, greetingName, countLine, numberLabel, activitySentence, sinceLabel, shortClock, agentLabel, dayWord, reasonLabel, channelLabel, attendanceBadge, dueText, notCheckedIn, teamRowFor } from './homeCopy';
 
 // Banner copy (HomeFrontDeskPaused). AI_OFF is the clinic's own switch, per the lead; the outage reason has no data source yet.
 const PAUSE = {
@@ -71,13 +72,14 @@ const SectionHead = ({ title, badge, right }) => (
   </div>
 );
 
-function NeedsYou({ section, onChanged }) {
+// attention: the manager's attendance cards, built from team_day on the client (CMD-163); they count in the badge like any other card.
+function NeedsYou({ section, attention = [], onChanged, onTeamChanged }) {
   const rows = section.data || [];
   return (
     <VStack gap={3}>
-      <SectionHead title="Needs you" badge={rows.length > 0 ? <Badge variant="yellow" label={String(rows.length)} /> : null} />
-      <SectionState skeleton={<NeedsSkeleton />} section={section} isEmpty={!!section.data && rows.length === 0} errorTitle="Your notes and hand-offs did not load" errorText="Nothing was lost. Unsigned notes and patient questions are still waiting." emptyTitle="Nothing needs you" emptyText="New items will appear here as they come in.">
-        <VStack gap={3}>{rows.map((it, i) => { const C = KINDS[it.kind] || GenericCard; return <C key={`${it.kind}-${i}`} item={it} onChanged={onChanged} />; })}</VStack>
+      <SectionHead title="Needs you" badge={rows.length + attention.length > 0 ? <Badge variant="yellow" label={String(rows.length + attention.length)} /> : null} />
+      <SectionState skeleton={<NeedsSkeleton />} section={section} isEmpty={!!section.data && rows.length === 0 && attention.length === 0} errorTitle="Your notes and hand-offs did not load" errorText="Nothing was lost. Unsigned notes and patient questions are still waiting." emptyTitle="Nothing needs you" emptyText="New items will appear here as they come in.">
+        <VStack gap={3}>{rows.map((it, i) => { const C = KINDS[it.kind] || GenericCard; return <C key={`${it.kind}-${i}`} item={it} onChanged={onChanged} />; })}{attention.map((t) => <AttendanceCard key={`att-${t.user_id || t.dentist_id}-${t.branch_id}`} t={t} onChanged={onTeamChanged} />)}</VStack>
       </SectionState>
     </VStack>
   );
@@ -110,10 +112,12 @@ function Tile({ label, value, sub }) {
   );
 }
 
-// Manager: four number tiles and the people at work today. Parts the data cannot give (walk-ins, "reminded twice", branch hours, late/on-time) are left out.
-function TodayManager({ d }) {
+// Manager: four number tiles and the people at work today, with the attendance badges from team_day (CMD-163). Parts the data cannot give (walk-ins, "reminded twice", branch hours) are left out.
+function TodayManager({ d, team }) {
   const t = d.tiles || {};
-  const att = (m) => (m.attendance_status ? <Badge variant={m.attendance_status === 'Checked in' ? 'neutral' : 'orange'} label={m.checked_in_at ? `${m.attendance_status} ${shortClock(String(m.checked_in_at).slice(11, 16))}` : m.attendance_status} /> : null);
+  // team_day (028) decides the badge where the person has a schedule or a check-in; with no team row the older attendance status still shows as before
+  const att = (m) => { const tr = teamRowFor(team, m); if (tr) { const b = attendanceBadge(tr); return b ? <Badge variant={b.variant} label={b.label} /> : null; } return legacyAtt(m); };
+  const legacyAtt = (m) => (m.attendance_status ? <Badge variant={m.attendance_status === 'Checked in' ? 'neutral' : 'orange'} label={m.checked_in_at ? `${m.attendance_status} ${shortClock(String(m.checked_in_at).slice(11, 16))}` : m.attendance_status} /> : null);
   return (
     <Card padding={4}>
       <VStack gap={3}>
@@ -127,7 +131,7 @@ function TodayManager({ d }) {
           <div key={m.id} style={{ ...rowLine, ...(i ? divider : {}) }}>
             <HStack gap={3} align="center">
               <span aria-hidden style={{ width: 32, height: 32, borderRadius: 999, background: 'var(--color-background-muted)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 600 }}>{initialsOf(m.name)}</span>
-              <VStack gap={0.5}><Text weight="semibold">{m.name}</Text><Text type="caption" color="secondary">{[m.kind === 'dentist' ? `${m.bookings_today} ${m.bookings_today === 1 ? 'booking' : 'bookings'}` : ROLE_LABEL[m.role] || m.role, m.chair].filter(Boolean).join(' · ')}</Text></VStack>
+              <VStack gap={0.5}><Text weight="semibold">{m.name}</Text><Text type="caption" color="secondary">{[m.kind === 'dentist' ? `${m.bookings_today} ${m.bookings_today === 1 ? 'booking' : 'bookings'}` : ROLE_LABEL[m.role] || m.role, m.chair, m.kind === 'dentist' ? null : dueText(teamRowFor(team, m))].filter(Boolean).join(' · ')}</Text></VStack>
             </HStack>
             {att(m)}
           </div>))}</VStack>
@@ -149,7 +153,7 @@ function TodayOwner({ d }) {
   );
 }
 
-function Today({ section, role, branchName }) {
+function Today({ section, role, branchName, team }) {
   const d = section.data; const rows = d?.rows || [];
   const empty = d && (role === 'front_desk' || role === 'practitioner') && rows.length === 0;
   const title = role === 'practitioner' ? 'My patients today' : role === 'manager' && branchName ? `Today at ${branchName}` : 'Today';
@@ -157,7 +161,7 @@ function Today({ section, role, branchName }) {
     <VStack gap={3}>
       <SectionHead title={title} right={<a className="home-link" href="?view=calendar"><Text weight="semibold">{role === 'practitioner' ? 'Open my column' : 'Open calendar'}</Text></a>} />
       <SectionState skeleton={<TodaySkeleton />} section={section} isEmpty={empty} errorTitle="Today's schedule did not load" errorText="Your bookings are safe. This is a connection problem on our side." errorExtra={<Button size="sm" variant="ghost" label="Open calendar" href="?view=calendar" />} emptyTitle="No more patients today" emptyIcon="Moon" emptyTone="gray" emptyText={d ? `${d.seen_today} seen, ${d.no_shows_today} no-show. Tomorrow has ${d.tomorrow_total} bookings, ${d.tomorrow_confirmed} of them confirmed.` : undefined}>
-        {d?.view === 'manager' ? <TodayManager d={d} /> : d?.view === 'owner' ? <TodayOwner d={d} /> : <Card padding={4}><TodayRows rows={rows} /></Card>}
+        {d?.view === 'manager' ? <TodayManager d={d} team={team} /> : d?.view === 'owner' ? <TodayOwner d={d} /> : <Card padding={4}><TodayRows rows={rows} /></Card>}
       </SectionState>
       {d?.view === 'owner' && d.my_patients ? (
         <VStack gap={3}>
@@ -186,14 +190,16 @@ export default function HomePage() {
   const { profile } = useAuth();
   const { branchId, branchName, isOverall } = useBranch();
   const role = homeRole(profile?.role);
-  const home = useHomeData(branchId);
+  const home = useHomeData(branchId, role === 'manager');
   const now = useMemo(() => new Date(), []);
-  const needsCount = home.needsYou.data ? home.needsYou.data.length : null;
+  const attention = role === 'manager' ? notCheckedIn(home.team.data) : []; // a failed team_day only drops these cards and the badges, never another section
+  const needsCount = home.needsYou.data ? home.needsYou.data.length + attention.length : null;
   const line = countLine({ role, now, counts: home.counts.data, needsCount, branchName });
   const num = home.number.data ? numberLabel(role, home.number.data, isOverall) : null;
   const paused = home.status.data?.paused;
   const lateHeader = useAfter(300, home.counts.loading || home.needsYou.loading || home.number.loading);
   const refreshNeeds = () => { home.needsYou.retry(); home.done.retry(); };
+  const refreshTeam = () => { home.team.retry(); home.today.retry(); };
   return (
     // shortcut: the content area's .app-tokens (tailwind.css) re-asserts the app's colours over Astryx's; every new Astryx page inside it needs this same Theme wrapper, until the colliding names are renamed (CMD-149 follow-up).
     <Theme theme={clinicTheme} mode="light">
@@ -211,8 +217,8 @@ export default function HomePage() {
           </div>
         ) : null}
         <div className="home-columns">
-          <NeedsYou section={home.needsYou} onChanged={refreshNeeds} />
-          <VStack gap={6}><Today section={home.today} role={role} branchName={branchName} /><DoneByAgents section={home.done} onChanged={refreshNeeds} /></VStack>
+          <NeedsYou section={home.needsYou} attention={attention} onChanged={refreshNeeds} onTeamChanged={refreshTeam} />
+          <VStack gap={6}><Today section={home.today} role={role} branchName={branchName} team={home.team.data} /><DoneByAgents section={home.done} onChanged={refreshNeeds} /></VStack>
         </div>
       </VStack>
       </div>
