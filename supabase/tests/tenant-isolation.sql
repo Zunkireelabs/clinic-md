@@ -5159,6 +5159,15 @@ BEGIN
     INSERT INTO t_res VALUES ('ACTIONLOG', who[k], 'action_log_read: rows seen of 4 seeded (2 branches + 1 org-level of org A, 1 of org B)',
       CASE WHEN v = want[k] THEN 'PASS' ELSE 'FAIL' END, 'expected ' || want[k] || ', got ' || v);
   END LOOP;
+  -- the Activity read (033 also rewrote its CTE): through agent_activity(), the seeded rows seen must equal the direct count above, and counts.actions must equal what the actor can count itself
+  FOR k IN 1..4 LOOP
+    v := pg_temp.m_val((ARRAY['admin', 'manager_2_branches', 'staff', 'admin_of_OTHER_org'])[k],
+      format('SELECT (SELECT count(*) FROM jsonb_array_elements(public.agent_activity(NULL, ''all'', NULL, NULL, NULL, NULL, 100) -> ''rows'') r WHERE r -> ''inputs'' ->> ''alp'' = %L)::text || ''/'' || '
+             '((public.agent_activity() -> ''counts'' ->> ''actions'')::bigint = (SELECT count(*) FROM public.action_log l WHERE l.actor_kind IN (''agent'', ''rule'', ''system'') '
+             'AND l.created_at >= (((public._home_today() - 1)::timestamp) AT TIME ZONE ''Asia/Kathmandu'') AND (l.branch_id = ANY (public._home_scope(NULL)) OR (l.branch_id IS NULL AND public.get_user_role()::text IN (''admin'', ''admin_viewer'')))))::text', z));
+    INSERT INTO t_res VALUES ('ACTIONLOG', (ARRAY['admin', 'manager_2_branches', 'staff', 'admin_of_OTHER_org'])[k], 'agent_activity(): seeded rows seen / counts.actions equals a direct count',
+      CASE WHEN v = (ARRAY['ok:3/true', 'ok:2/true', 'ok:1/true', 'ok:1/true'])[k] THEN 'PASS' ELSE 'FAIL' END, 'expected ' || (ARRAY['ok:3/true', 'ok:2/true', 'ok:1/true', 'ok:1/true'])[k] || ', got ' || v);
+  END LOOP;
   INSERT INTO t_res VALUES ('ACTIONLOG', '-', 'action_log_read: the session lookups run once per query (033 InitPlan), not per row',
     CASE WHEN (SELECT pg_get_expr(polqual, polrelid) FROM pg_policy WHERE polname = 'action_log_read' AND polrelid = 'public.action_log'::regclass) ~* 'SELECT get_user_branch_ids' THEN 'PASS' ELSE 'FAIL' END,
     'policy text should wrap get_user_branch_ids() in a subselect');
