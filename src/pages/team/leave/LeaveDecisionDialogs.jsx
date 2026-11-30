@@ -83,7 +83,7 @@ export function DeclineDialog({ row, onClose, onDone }) {
         {row.kind === 'sick' ? <Text type="caption" color="secondary">Sick leave is usually approved. If they are unwell, think about closing new bookings instead.</Text> : null}
         <HStack gap={2} justify="end">
           <Button variant="secondary" label="Cancel" onClick={onClose} isDisabled={busy} />
-          <Button label="Decline" variant="danger" onClick={go} isLoading={busy} isDisabled={!reason.trim()} />
+          <Button label="Decline" variant="destructive" onClick={go} isLoading={busy} isDisabled={!reason.trim()} />
         </HStack>
       </VStack>
     </Dialog>
