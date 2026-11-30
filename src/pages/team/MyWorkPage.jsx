@@ -48,7 +48,7 @@ export default function MyWorkPage() {
   return (
     <Theme theme={clinicTheme} mode="light">
       <ToastViewport>
-        <div className="home-bleed" style={{ margin: 0, minHeight: '100vh' }}>
+        <div className="home-bleed">
           <VStack gap={6}>
             <header>
               <VStack gap={1}>

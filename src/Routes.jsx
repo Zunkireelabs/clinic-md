@@ -17,6 +17,7 @@ import PatientChart from "pages/patient-chart";
 const AgentActivityPage = React.lazy(() => import("pages/agents/ActivityPage"));
 const TeamSchedulePage = React.lazy(() => import("pages/team/schedule/SchedulePage"));
 const TeamMyWorkPage = React.lazy(() => import("pages/team/MyWorkPage"));
+const TeamShell = React.lazy(() => import("pages/team/TeamShell"));
 const TeamEntry = React.lazy(() => import("pages/team/TeamEntry"));
 const TeamLeavePage = React.lazy(() => import("pages/team/leave/LeavePage"));
 import PhoneEntry from "pages/consultation/PhoneEntry";
@@ -166,13 +167,13 @@ const AppRoutes = () => {
           <TenantWrapper><ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer', 'practitioner']}><React.Suspense fallback={null}><TeamEntry /></React.Suspense></ProtectedRoute></TenantWrapper>
         } />
         <Route path="/:orgSlug/team/schedule" element={
-          <TenantWrapper><ProtectedRoute allowedRoles={['manager', 'admin', 'admin_viewer']}><React.Suspense fallback={null}><TeamSchedulePage /></React.Suspense></ProtectedRoute></TenantWrapper>
+          <TenantWrapper><ProtectedRoute allowedRoles={['manager', 'admin', 'admin_viewer']}><React.Suspense fallback={null}><TeamShell><TeamSchedulePage /></TeamShell></React.Suspense></ProtectedRoute></TenantWrapper>
         } />
         <Route path="/:orgSlug/team/leave" element={
-          <TenantWrapper><ProtectedRoute allowedRoles={['manager', 'admin', 'admin_viewer']}><React.Suspense fallback={null}><TeamLeavePage /></React.Suspense></ProtectedRoute></TenantWrapper>
+          <TenantWrapper><ProtectedRoute allowedRoles={['manager', 'admin', 'admin_viewer']}><React.Suspense fallback={null}><TeamShell><TeamLeavePage /></TeamShell></React.Suspense></ProtectedRoute></TenantWrapper>
         } />
         <Route path="/:orgSlug/team/me" element={
-          <TenantWrapper><ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer', 'practitioner']}><React.Suspense fallback={null}><TeamMyWorkPage /></React.Suspense></ProtectedRoute></TenantWrapper>
+          <TenantWrapper><ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer', 'practitioner']}><React.Suspense fallback={null}><TeamShell><TeamMyWorkPage /></TeamShell></React.Suspense></ProtectedRoute></TenantWrapper>
         } />
 
         {/* Doctor consultation for a booking (flag-gated). admin_viewer is read-only, so excluded. */}

@@ -12,10 +12,13 @@ export const NEW_ITEMS = [
   { id: 'calendar', label: 'Calendar', icon: 'CalendarDays', areaId: 'calendar' },
   { id: 'patients', label: 'Patients', icon: 'Users', navId: 'customers' },
   { id: 'money', label: 'Money', icon: 'Banknote', areaId: 'money' },
-  { id: 'team', label: 'Team', icon: 'Stethoscope', areaId: 'team' },
+  { id: 'team', label: 'Team', icon: 'Stethoscope', areaId: 'team', path: 'team' },
   { id: 'reports', label: 'Reports', icon: 'BarChart3', navId: 'reports' },
 ];
 export const NEW_FOOTER = [{ id: 'settings', label: 'Settings', icon: 'Settings', navId: 'settings' }];
+
+// Where an item opens: its own page (`path`, e.g. /:org/team) or the dashboard's `?view=`.
+export const itemHref = (item, orgPath, basePath) => (item.path && orgPath ? `/${orgPath}/${item.path}` : `${basePath}?view=${item.view}`);
 
 // Visible items for a role / branch, each with the `?view=` it opens (its first visible page) and `isActive(view)`.
 export const getNewNav = (ctx) => {

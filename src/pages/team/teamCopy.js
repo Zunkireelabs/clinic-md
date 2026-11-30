@@ -28,7 +28,7 @@ export const hhmm = (t) => (t ? t.slice(0, 5) : '');
 const ROLE_ORDER = { practitioner: 0, admin: 1, manager: 2, staff: 3 };
 export const roleLabel = (r) => {
   if (r.person_kind === 'dentist') return r.position ? r.position.charAt(0).toUpperCase() + r.position.slice(1) : 'Dentist';
-  return { admin: 'Owner', manager: 'Manager', staff: 'Front desk', practitioner: 'Practitioner' }[r.role] || 'Team';
+  return { admin: 'Owner', manager: 'Manager', staff: 'Front desk', admin_viewer: 'Viewer', practitioner: 'Practitioner' }[r.role] || 'Team';
 };
 export const initials = (name) => (name || '?').replace(/^Dr\.?\s+/i, '').split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || '').join('');
 
