@@ -30,7 +30,7 @@ export default function MyLeaveCard() {
   return (
     <Card padding={4}>
       <VStack gap={4}>
-        <HStack justify="space-between" align="center">
+        <HStack justify="space-between" align="center" gap={3}>
           <Heading level={3}>Leave this year</Heading>
           {canAsk ? <Button label="Request leave" variant="secondary" size="sm" onClick={() => setOpen(true)} /> : null}
         </HStack>

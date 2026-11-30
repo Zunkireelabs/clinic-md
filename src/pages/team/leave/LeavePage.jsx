@@ -62,8 +62,8 @@ export default function LeavePage() {
   return (
     <Theme theme={clinicTheme} mode="light">
       <ToastViewport>
-        <div style={{ maxWidth: 960, margin: '0 auto', padding: 24 }}>
-          <VStack gap={5}>
+        <div className="home-bleed" style={{ margin: 0, minHeight: '100vh' }}>
+          <VStack gap={6}>
             <HStack justify="space-between" align="center" wrap="wrap" gap={3}>
               <VStack gap={0}>
                 <Heading level={1}>Team</Heading>
