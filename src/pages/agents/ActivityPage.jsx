@@ -21,6 +21,11 @@ import { OVERALL_BRANCH_ID } from '../../services/api';
 import { EmptyCard, useAfter } from '../home/components/SectionState';
 import { PAUSE, agentLabel, pausedAtLabel } from '../home/homeCopy';
 import { agentColumn, canCall, canRetry, groupByDay, howParts, outcomeOf, summaryLine, timeOnly, whatHappened } from './activityCopy';
+// This route has no shell chrome, which is where Astryx's styles are otherwise imported: without these the page renders unstyled.
+import '@astryxdesign/theme-neutral/fonts.css';
+import '@astryxdesign/core/reset.css';
+import '@astryxdesign/core/astryx.css';
+import 'theme/clinic.css';
 import '../home/home.css';
 
 // Agents -> Activity (CMD-172, boards "Agents activity"). A page of its own at /:org/agents/activity; reached from Home's "See all agent activity".
@@ -78,7 +83,7 @@ export default function ActivityPage() {
     // shortcut: same Theme wrapper as Home, until the colliding token names are renamed (CMD-149 follow-up).
     <Theme theme={clinicTheme} mode="light">
       <ToastViewport>
-        <div className="home-bleed" style={{ margin: 0, minHeight: '100vh' }}>
+        <div className="home-bleed">
           <VStack gap={6}>
             <header>
               <VStack gap={1}>
