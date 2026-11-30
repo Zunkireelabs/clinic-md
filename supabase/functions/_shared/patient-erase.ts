@@ -19,6 +19,9 @@ export interface EraseDeps {
   listAudioPaths(customerId: string): Promise<string[]>;
   /** Deletes through the Storage API. Returns what was really removed. */
   removeAudio(paths: string[]): Promise<{ removed: string[]; error: string | null }>;
+  /** Every consultation-images object of this patient (xray_image_paths, photo_image_paths, plus their bookings' folders). Migration 027. */
+  listImagePaths(customerId: string): Promise<string[]>;
+  removeImages(paths: string[]): Promise<{ removed: string[]; error: string | null }>;
   deleteAuthUser(id: string): Promise<boolean>;
   log(level: 'info' | 'error', message: string, detail?: unknown): void;
 }
@@ -35,24 +38,28 @@ export async function runPatientErase(deps: EraseDeps, input: EraseInput): Promi
   let result = first.data;
   let deleted: string[] = [];
 
-  if (!result.ok && result.error?.code === 'AUDIO_FILES_REMAIN') {
-    const paths = await deps.listAudioPaths(input.customerId);
-    const removed = await deps.removeAudio(paths);
+  if (!result.ok && (result.error?.code === 'AUDIO_FILES_REMAIN' || result.error?.code === 'IMAGE_FILES_REMAIN')) {
+    // Either refusal means every other check passed. Delete BOTH kinds of file (one pass), then ask again.
+    const audioPaths = await deps.listAudioPaths(input.customerId);
+    const imagePaths = await deps.listImagePaths(input.customerId);
+    const paths = [...audioPaths, ...imagePaths];
+    const [a, i] = [await deps.removeAudio(audioPaths), await deps.removeImages(imagePaths)];
+    const removed = { removed: [...a.removed, ...i.removed], error: a.error ?? i.error };
     deleted = removed.removed;
-    deps.log('info', 'patient-erase: recordings deleted', { customerId: input.customerId, count: deleted.length, paths: deleted });
+    deps.log('info', 'patient-erase: recordings and images deleted', { customerId: input.customerId, count: deleted.length, paths: deleted });
     if (removed.error || deleted.length < paths.length) {
       const left = paths.filter((p) => !deleted.includes(p));
-      deps.log('error', 'patient-erase: could not delete every recording; nothing was erased in the database', { customerId: input.customerId, deleted, left, error: removed.error });
-      return { status: 502, body: failure('AUDIO_DELETE_FAILED', 'Some recordings could not be deleted. The patient has not been erased; try again.', { deleted: deleted.length, left: left.length }) };
+      deps.log('error', 'patient-erase: could not delete every file; nothing was erased in the database', { customerId: input.customerId, deleted, left, error: removed.error });
+      return { status: 502, body: failure('AUDIO_DELETE_FAILED', 'Some recordings or images could not be deleted. The patient has not been erased; try again.', { deleted: deleted.length, left: left.length }) };
     }
     const second = await deps.eraseRpc(input);
     if (second.error || !second.data) {
-      deps.log('error', 'patient-erase: recordings are gone but the database step failed', { customerId: input.customerId, deleted, error: second.error?.message });
+      deps.log('error', 'patient-erase: files are gone but the database step failed', { customerId: input.customerId, deleted, error: second.error?.message });
       return { status: 500, body: failure('ERASE_INCOMPLETE', 'The recordings were deleted but the erase did not finish. Run it again.', { deleted: deleted.length }) };
     }
     result = second.data;
     if (!result.ok) {
-      deps.log('error', 'patient-erase: recordings are gone but the database refused', { customerId: input.customerId, deleted, code: result.error?.code });
+      deps.log('error', 'patient-erase: files are gone but the database refused', { customerId: input.customerId, deleted, code: result.error?.code });
       return { status: 409, body: { ...result, data: { ...(result.data ?? {}), deleted_recordings: deleted.length } } };
     }
   }

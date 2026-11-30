@@ -20,9 +20,18 @@ import { useBranch, OVERALL_BRANCH_ID } from 'contexts/BranchContext';
 import { useIndustry } from 'hooks/useIndustry';
 import { useTransferFeature } from 'hooks/useTransferFeature';
 import { fetchPendingApprovalCount } from 'services/api';
-import { getNewNav } from 'navigation/newShellRegistry';
-import NotificationBell from 'components/ui/NotificationBell';
-import RealtimeStatus from 'components/ui/RealtimeStatus';
+import { getNewNav, getPhoneNav } from 'navigation/newShellRegistry';
+import { landingView } from 'navigation/navRegistry';
+import PhoneBottomBar from './PhoneBottomBar';
+import MorePage from './MorePage';
+
+// Below md the sidebar becomes the bottom bar (DESIGN-DIRECTION §6). shortcut: the two trees differ, so crossing 768px remounts the page; fine for rotating a phone.
+const usePhone = () => {
+  const q = '(max-width: 767px)';
+  const [phone, setPhone] = useState(() => window.matchMedia(q).matches);
+  useEffect(() => { const m = window.matchMedia(q); const f = () => setPhone(m.matches); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, []);
+  return phone;
+};
 
 // SideNavItem links through this so a click is a router navigation, not a page load.
 const RouterLink = forwardRef(({ href, ...props }, ref) => <Link ref={ref} to={href} {...props} />);
@@ -115,13 +124,14 @@ const NewShellChrome = ({ header = {}, banner = null, floating = null, children 
   const { staffLabelPlural } = useIndustry();
   const transfersAvailable = useTransferFeature();
 
+  const offline = header.realtimeStatus === 'disconnected';
   const role = profile?.role || 'staff';
   const isManagerOrAdmin = ['manager', 'admin', 'admin_viewer'].includes(role);
   const orgPath = orgSlug || profile?.organizations?.slug;
   const basePath = orgPath ? `/${orgPath}/dashboard` : (isManagerOrAdmin || role === 'practitioner' ? '/branch-manager-dashboard' : '/branch-staff-dashboard');
   // The bare dashboard URL lands on the dashboard for managers/admins and on the calendar for staff, as in the old sidebar.
   const currentView = location.pathname === basePath
-    ? (new URLSearchParams(location.search).get('view') || (role === 'staff' || role === 'practitioner' ? 'calendar' : 'dashboard'))
+    ? (new URLSearchParams(location.search).get('view') || landingView(role))
     : null;
 
   const { items, footer } = getNewNav({ role, isOverall, transfersAvailable, staffLabelPlural });
@@ -139,6 +149,34 @@ const NewShellChrome = ({ header = {}, banner = null, floating = null, children 
     />
   );
 
+  const phone = usePhone();
+  if (phone) {
+    const { tabs, more } = getPhoneNav({ role, isOverall, transfersAvailable, staffLabelPlural });
+    const initialsOf = initials(profile?.full_name);
+    return (
+      <Theme theme={clinicTheme} mode="light">
+        {/* header.leftExtra (the old dashboard's period filter) is dropped on phone; CMD-76's Home hides that filter. */}
+        <div className="app-tokens" style={{ height: '100dvh', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+          <header style={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 4, minHeight: 56, boxSizing: 'border-box', padding: '0 8px 0 8px', borderBottom: '1px solid var(--color-border)', background: 'var(--color-background-body)' }}>
+            <div style={{ flex: '1 1 auto', minWidth: 0 }}><BranchMenu /></div>
+            <Link to={`${basePath}?view=more`} aria-label="Your account" style={{ flex: '0 0 44px', height: 44, display: 'flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none', color: 'inherit' }}>
+              <span style={{ width: 32, height: 32, borderRadius: 9999, background: 'var(--color-border)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 600, fontSize: 12 }}>{initialsOf}</span>
+            </Link>
+          </header>
+          {banner}
+          {floating}
+          <div style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+            {currentView === 'more'
+              ? <div style={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto' }}><MorePage more={more} basePath={basePath} onToggleAssistant={header.onToggleAssistant} /></div>
+              : children}
+          </div>
+          {/* Inbox takes this badge when it exists (it is on Home today, as in the sidebar). */}
+          <PhoneBottomBar tabs={tabs} basePath={basePath} currentView={currentView} badges={{ home: pending }} />
+        </div>
+      </Theme>
+    );
+  }
+
   return (
     <Theme theme={clinicTheme} mode="light">
       <AstryxShell
@@ -150,33 +188,16 @@ const NewShellChrome = ({ header = {}, banner = null, floating = null, children 
         }
       >
         <div className="app-tokens" style={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-          {/* Slim top strip inside the content frame, right-aligned (Sadin, 2026-11-28): live status, Assistant, bell. */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '6px 12px', flex: '0 0 auto' }}>
-            <div style={{ minWidth: 0 }}>{header.leftExtra}</div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <RealtimeStatus status={header.realtimeStatus} />
-            {header.onToggleAssistant && (
-              <button
-                type="button"
-                onClick={header.onToggleAssistant}
-                aria-pressed={!!header.assistantOpen}
-                aria-label="Assistant"
-                className="h-(--control-h) flex items-center gap-2 px-2.5 sm:px-3 border rounded-spa-lg bg-transparent border-border text-text-primary hover:bg-black/4"
-              >
-                <Icon name="Sparkles" size={16} />
-                <span className="hidden sm:inline text-sm font-body font-body-medium">Assistant</span>
-              </button>
-            )}
-            <div className="[&>button]:h-(--control-h) [&>button]:w-(--control-h) [&>button]:p-0 [&>button]:flex [&>button]:items-center [&>button]:justify-center [&>button]:rounded-spa-lg [&>button]:text-text-secondary [&>button:hover]:bg-black/4">
-              <NotificationBell
-                notifications={header.notifications}
-                unreadCount={header.unreadCount}
-                onMarkAllRead={header.onMarkAllRead}
-                onItemClick={header.onItemClick}
-              />
+          {offline && (
+            <div role="status" className="bg-red-50 border-b border-red-200 px-4 sm:px-6 lg:px-8 py-2" style={{ flex: '0 0 auto' }}>
+              <div className="flex items-center space-x-2 text-red-700">
+                <Icon name="WifiOff" size={16} />
+                <span className="font-body font-body-medium text-sm">Live updates paused. Data may be out of date.</span>
+              </div>
             </div>
-            </div>
-          </div>
+          )}
+          {/* No top bar (locked boards). The page's own actions (header.leftExtra, e.g. the Home period filter) sit right-aligned at the top of the content, only when a page passes one. */}
+          {header.leftExtra && <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '12px 16px 0', flex: '0 0 auto' }}>{header.leftExtra}</div>}
           {floating}
           <div style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>{children}</div>
         </div>

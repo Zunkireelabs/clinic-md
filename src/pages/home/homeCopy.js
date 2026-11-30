@@ -1,0 +1,116 @@
+// Home copy that is built from data (CMD-76). Wording comes from the boards; nothing here is a number or a name of its own.
+export const homeRole = (role) => ({ staff: 'front_desk', manager: 'manager', practitioner: 'practitioner', admin: 'owner', admin_viewer: 'owner' }[role] || 'front_desk');
+
+const kathmanduHour = (now) => Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Kathmandu' }).format(now));
+
+export const greetingWord = (now = new Date()) => { const h = kathmanduHour(now); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
+
+// "Dr. Sharma" for a practitioner or owner whose name starts with Dr; otherwise the first name (boards: "Anita", "Suresh", "Dr. Sharma").
+export const greetingName = (fullName = '', role) => {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '';
+  if (parts[0].replace('.', '').toLowerCase() === 'dr' && parts.length > 1) return `Dr. ${parts[parts.length - 1]}`;
+  return role === 'practitioner' && parts.length > 1 ? `Dr. ${parts[parts.length - 1]}` : parts[0];
+};
+
+export const dateLabel = (now = new Date()) => new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Kathmandu' }).format(now);
+
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+// The line under the greeting. Parts that failed to load (null) are left out, never shown as 0 (boards: Error).
+export function countLine({ role, now, counts, needsCount, branchName }) {
+  const parts = [dateLabel(now)];
+  if (role === 'manager' && branchName) parts.push(branchName);
+  if (role === 'owner' && counts?.branches != null) parts.push(plural(counts.branches, 'branch', 'branches'));
+  if (counts) {
+    if (role === 'practitioner') parts.push(plural(counts.my_patients_today ?? counts.patients_today, 'patient', 'patients') + ' today');
+    else if (role === 'front_desk') parts.push(plural(counts.patients_today, 'patient', 'patients') + ' today');
+    else parts.push(plural(counts.bookings_today, 'booking', 'bookings') + ' today');
+  }
+  if (role === 'practitioner') {
+    if (counts?.notes_to_sign != null) parts.push(plural(counts.notes_to_sign, 'note', 'notes') + ' to sign');
+  } else if (needsCount != null) {
+    parts.push(needsCount === 0 ? 'nothing needs you' : `${plural(needsCount, 'thing needs', 'things need')} you`);
+  }
+  return parts.join(' · ');
+}
+
+// Header number: null/undefined value = hide it (never 0% for "no data").
+export function numberLabel(role, number, branches = false) {
+  if (!number || number.value == null) return null;
+  const title = role === 'practitioner' ? 'Notes signed the same day'
+    : role === 'owner' ? `Handled by agents${branches ? ', all branches' : ''}` : 'Handled by agents this week';
+  const delta = number.previous == null ? null : number.value >= number.previous ? `Up from ${number.previous}%` : `Down from ${number.previous}%`;
+  return { title, value: `${number.value}%`, delta };
+}
+
+// Done by agents: one sentence per action_log row, from the row's own fields only (no aggregation, no invented numbers).
+// Unknown actions fall back to "<action label>" so nothing is hidden. Wording follows the boards where a board row matches a real action.
+const agentName = (r) => (r.actor_agent ? agentLabel(r.actor_agent) : (r.actor_kind === 'rule' ? 'Rule' : 'Agent'));
+const dayText = (ymd) => { try { return new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${ymd}T00:00:00Z`)); } catch { return ymd; } };
+const label = (action) => { const s = String(action || '').replace(/[._]/g, ' '); return s.charAt(0).toUpperCase() + s.slice(1); };
+const SENTENCES = {
+  'booking.set_status': (r) => (r.inputs?.status ? `Marked a booking ${String(r.inputs.status).toLowerCase()}` : 'Changed a booking status'),
+  'booking.reschedule': (r) => (r.inputs?.date ? `Moved a booking to ${dayText(r.inputs.date)}${r.inputs.startTime ? ` ${r.inputs.startTime}` : ''}` : 'Moved a booking'),
+  'booking.flag_not_confirmed': () => 'Flagged a booking as not confirmed',
+  'conversation.handoff': () => 'Handed a conversation to a person',
+  'conversation.hand_back': () => 'Took a conversation back from a person',
+  'message.send': () => 'Sent a message',
+  'message.receive': () => 'Received a message',
+};
+export function activitySentence(row) {
+  const f = SENTENCES[row.action];
+  return { what: f ? f(row) : label(row.action), who: agentName(row) };
+}
+export const ACTIVITY_ACTIONS = Object.keys(SENTENCES);
+
+// "Since 6:00 pm yesterday" while the window is the default one, "Since you last looked" when a stored last view moved it (brief §6).
+export function sinceLabel(since, now = new Date()) {
+  if (!since) return null;
+  const fmt = (d, o) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kathmandu', ...o });
+  const d = new Date(since);
+  const hm = fmt(d, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d);
+  const day = (x) => fmt(x, { year: 'numeric', month: '2-digit', day: '2-digit' }).format(x);
+  const yesterday = new Date(now.getTime() - 24 * 3600 * 1000);
+  return hm === '18:00' && day(d) === day(yesterday) ? 'Since 6:00 pm yesterday' : 'Since you last looked';
+}
+// The board's short clock: "9:00", "12:15" (no am/pm).
+export const shortClock = (t) => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')}`; };
+
+// "Follow-up agent", "Front desk agent" (agent ids are snake_case in the data).
+export const agentLabel = (id) => { if (!id) return 'Agent'; const w = String(id).replace(/^follow_up$/, 'follow-up').replace(/_/g, ' '); return `${w.charAt(0).toUpperCase()}${w.slice(1)} agent`; };
+// "Tomorrow", else "Monday 30 November" for a YYYY-MM-DD date (Kathmandu).
+export function dayWord(ymd, now = new Date()) {
+  const tom = new Date(now.getTime() + 24 * 3600 * 1000);
+  const f = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kathmandu' }).format(d);
+  if (ymd === f(now)) return 'today';
+  if (ymd === f(tom)) return 'tomorrow';
+  return `on ${new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${ymd}T00:00:00Z`))}`;
+}
+// "8:14 am" for today, "Yesterday 9:40 pm" for yesterday, else "27 Nov 9:40 pm".
+export function stamp(iso, now = new Date()) {
+  const d = new Date(iso); const k = (x, o) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kathmandu', ...o }).format(x);
+  const time = k(d, { hour: 'numeric', minute: '2-digit', hour12: true });
+  const day = (x) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kathmandu' }).format(x);
+  if (day(d) === day(now)) return time;
+  if (day(d) === day(new Date(now.getTime() - 24 * 3600 * 1000))) return `Yesterday ${time}`;
+  return `${k(d, { day: 'numeric', month: 'short' })} ${time}`;
+}
+
+// Hand-off reasons as readable labels (the value in the data is the raw enum).
+const REASONS = { urgent: 'Urgent', clinical: 'Clinical question', discount: 'Discount request', complaint: 'Complaint', asks_to_change: 'Change request', unclear: 'Unclear request', other: 'Other' };
+export const reasonLabel = (r) => REASONS[r] || null;
+export const REJECT_REASONS = ['Wrong patient', 'Wrong timing', 'Wrong wording', 'Should not send'];
+
+const CHANNELS = { sms: 'SMS', whatsapp: 'WhatsApp', viber: 'Viber', messenger: 'Messenger', email: 'Email' };
+export const channelLabel = (c) => CHANNELS[String(c).toLowerCase()] || c;
+
+// "Paused at 8:40 am" for today, "Paused yesterday at 9:40 pm" / "Paused 27 Nov at 9:40 pm" otherwise. Only called when the pause has a start time.
+export function pausedAtLabel(since, now = new Date()) {
+  const t = stamp(since, now);
+  return t.startsWith('Yesterday ') ? `Paused yesterday at ${t.slice(10)}` : /^\d+ \w+ /.test(t) ? t.replace(/^(\d+ \w+) /, 'Paused $1 at ') : `Paused at ${t}`;
+}
+
+// Approve failures that are the code's decision, not a delivery fault (board FND · Agent patterns, "Blocked"). Only codes proven in act_message_send.
+export const BLOCKED_CODES = { NO_CONSENT: (channel) => `no consent for ${channelLabel(channel) || 'this channel'}` };
+export const blockedReason = (code, channel) => (BLOCKED_CODES[code] ? BLOCKED_CODES[code](channel) : null);

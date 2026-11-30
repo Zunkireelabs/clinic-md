@@ -31,3 +31,13 @@ export const getNewNav = (ctx) => {
   };
   return { items: NEW_ITEMS.map(resolve).filter(Boolean), footer: NEW_FOOTER.map(resolve).filter(Boolean) };
 };
+
+// Phone bottom bar (CMD-151, DESIGN-DIRECTION §6): the first four of these a role can see, in board order; everything else (and Settings) is under More.
+// Only items that exist can show, so Inbox / Agents slot in when they are added to NEW_ITEMS (owner: Home, Inbox, Calendar, Agents).
+// Move the Home pending-approvals badge to Inbox at that point (NewShellChrome).
+export const PHONE_TAB_ORDER = ['home', 'inbox', 'calendar', 'agents', 'patients', 'money'];
+export const getPhoneNav = (ctx) => {
+  const { items, footer } = getNewNav(ctx);
+  const tabs = PHONE_TAB_ORDER.map((id) => items.find((i) => i.id === id)).filter(Boolean).slice(0, 4);
+  return { tabs, more: [...items.filter((i) => !tabs.includes(i)), ...footer] };
+};
