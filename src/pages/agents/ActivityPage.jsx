@@ -15,10 +15,12 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useBranch } from '../../contexts/BranchContext';
 import { runAction } from '../../services/actions';
 import { getAgentActivity } from '../../services/agentsApi';
+import { getHomeAgentsStatus } from '../../services/homeApi';
+import { supabase } from '../../lib/supabase';
 import { OVERALL_BRANCH_ID } from '../../services/api';
 import { EmptyCard, useAfter } from '../home/components/SectionState';
-import { agentLabel } from '../home/homeCopy';
-import { agentColumn, groupByDay, howParts, outcomeOf, summaryLine, timeOnly, whatHappened } from './activityCopy';
+import { PAUSE, agentLabel, pausedAtLabel } from '../home/homeCopy';
+import { agentColumn, canCall, canRetry, groupByDay, howParts, outcomeOf, summaryLine, timeOnly, whatHappened } from './activityCopy';
 import '../home/home.css';
 
 // Agents -> Activity (CMD-172, boards "Agents activity"). A page of its own at /:org/agents/activity; reached from Home's "See all agent activity".
@@ -40,7 +42,10 @@ export default function ActivityPage() {
   const [qText, setQText] = useState('');
   const [q, setQ] = useState('');
   const [state, setState] = useState({ rows: [], meta: null, loading: true, more: false, error: null });
+  const [paused, setPaused] = useState(null); // { paused: 'AI_OFF' | 'NO_BUDGET' | 'BUDGET_USED_UP', since }
   const run = useRef(0);
+
+  useEffect(() => { let live = true; getHomeAgentsStatus(isOwner ? null : branchId).then(({ data }) => { if (live) setPaused(data?.paused ? data : null); }); return () => { live = false; }; }, [isOwner, branchId]);
 
   useEffect(() => { const t = setTimeout(() => setQ(qText.trim()), 300); return () => clearTimeout(t); }, [qText]);
   const effBranch = isOwner ? branch : branchId;
@@ -56,12 +61,18 @@ export default function ActivityPage() {
   useEffect(() => { load(null); return () => { run.current += 1; }; }, [load]);
 
   const undo = async (id) => { const r = await runAction('undo', { actionId: id }); if (r.ok) { toast({ body: 'Undone' }); load(null); } else toast({ body: r.error?.message || 'Could not undo', type: 'error' }); };
+  const retry = async (r) => { const x = await runAction('message.retry', { messageId: r.message_id }); if (x.ok) { toast({ body: 'Sent again' }); load(null); } else toast({ body: x.error?.message || 'Could not send again', type: 'error' }); };
+  // The phone is read on click, from customers (the patient record's own tenant rules), so it never rides in the list payload.
+  const call = async (r) => {
+    const { data } = await supabase.from('customers').select('phone').eq('id', r.customer_id).maybeSingle();
+    if (data?.phone) window.location.href = `tel:${data.phone}`; else toast({ body: 'No phone number on file for this patient', type: 'error' });
+  };
   const where = effBranch ? (isOwner ? (branches || []).find((b) => b.id === effBranch)?.name : branchName) || 'this branch' : isOwner && (branches || []).length === 2 ? 'both branches' : 'all branches';
   const { rows, meta, loading, error } = state;
   const late = useAfter(300, loading && !meta);
   const clear = () => { setFilter('all'); setAgent(''); setQText(''); };
   const filtered = filter !== 'all' || agent || q;
-  const chips = [['all', 'All'], ['undone', `Undone${meta ? ` · ${meta.counts.undone}` : ''}`], ['failed', `Failed${meta ? ` · ${meta.counts.failed}` : ''}`]];
+  const chips = [['all', 'All'], ['needs_look', `Needs a look${meta ? ` · ${meta.counts.needs_look}` : ''}`], ['undone', `Undone${meta ? ` · ${meta.counts.undone}` : ''}`], ['failed', `Failed${meta ? ` · ${meta.counts.failed}` : ''}`]];
 
   return (
     // shortcut: same Theme wrapper as Home, until the colliding token names are renamed (CMD-149 follow-up).
@@ -73,9 +84,15 @@ export default function ActivityPage() {
               <VStack gap={1}>
                 <Link className="home-link" to={`/${orgSlug}/dashboard`}><Text type="caption" color="secondary">Home</Text></Link>
                 <Heading level={1} type="heading-1">Agents</Heading>
+                {readOnly ? <Badge variant="neutral" label="View only" /> : null}
                 <Text color="secondary">{`Everything the agents did at ${isOwner ? where : branchName || 'your branch'}${readOnly ? '.' : ', and what you can undo.'}`}</Text>
               </VStack>
             </header>
+            {paused ? (
+              <div role="status" style={{ padding: '12px 16px', borderRadius: 12, background: 'var(--color-background-yellow)', color: 'var(--color-text-primary)' }}>
+                <Text><strong>{PAUSE[paused.paused]?.lead || 'Agents are paused.'}</strong>{` ${PAUSE[paused.paused]?.reason || ''}${paused.since ? ` ${pausedAtLabel(paused.since)}.` : ''} Conversations wait for a person.`}</Text>
+              </div>
+            ) : null}
             <HStack gap={2} align="center" wrap="wrap">
               <label style={{ display: 'inline-flex' }}><span style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>Search a patient or an action</span>
                 <input type="search" value={qText} onChange={(e) => setQText(e.target.value)} placeholder="Search a patient or an action" style={{ ...field, width: 260 }} /></label>
@@ -97,7 +114,7 @@ export default function ActivityPage() {
             ) : loading && !meta ? (
               late ? <Card padding={4}><VStack gap={3} aria-busy="true">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} height={40} index={i} />)}</VStack></Card> : null
             ) : rows.length === 0 ? (
-              filtered ? <EmptyCard icon="Check" tone="green" title={filter === 'failed' ? 'Nothing failed today or yesterday' : 'Nothing matches'} text={filter === 'failed' ? `Every action the agents took went through. Clear the filter to see all ${meta.counts.actions} actions.` : 'Try another search or clear the filters.'}
+              filtered ? <EmptyCard icon="Check" tone="green" title={filter === 'failed' ? 'Nothing failed today or yesterday' : filter === 'needs_look' && !agent && !q ? 'Nothing needs a look' : 'Nothing matches'} text={filter === 'failed' ? `Every action the agents took went through. Clear the filter to see all ${meta.counts.actions} actions.` : filter === 'needs_look' && !agent && !q ? `Nothing failed or waits for a person. Clear the filter to see all ${meta.counts.actions} actions.` : 'Try another search or clear the filters.'}
                 actions={<Button size="sm" variant="secondary" label="Clear the filter" onClick={clear} />} />
                 : <EmptyCard icon="Sparkles" tone="agent" title="No agent activity yet" text="What the agents do will show up here, with what you can undo." />
             ) : (
@@ -115,7 +132,7 @@ export default function ActivityPage() {
                             {isOwner ? <div role="cell" style={cell}><Text type="caption">{r.branch_name || ''}</Text></div> : null}
                             <div role="cell" style={cell}><Text weight="medium">{whatHappened(r)}</Text></div>
                             <div role="cell" style={cell}><Text type="caption" color="secondary">{how}</Text></div>
-                            <div role="cell" style={cell}><HStack gap={2} align="center"><Badge variant={TONE[o.tone]} label={o.label} />{!readOnly && r.undo_available ? <Button size="sm" variant="secondary" label="Undo" onClick={() => undo(r.action_id)} /> : null}</HStack></div>
+                            <div role="cell" style={cell}><HStack gap={2} align="center"><Badge variant={TONE[o.tone]} label={o.label} />{!readOnly && r.undo_available ? <Button size="sm" variant="secondary" label="Undo" onClick={() => undo(r.action_id)} /> : null}{!readOnly && canRetry(r) ? <Button size="sm" variant="secondary" label="Retry" onClick={() => retry(r)} /> : null}{!readOnly && canCall(r) ? <Button size="sm" variant="secondary" label="Call" onClick={() => call(r)} /> : null}</HStack></div>
                           </React.Fragment>); })}
                       </div>
                     </VStack>

@@ -27,11 +27,14 @@ export function howParts(r) {
   return p;
 }
 
-// Outcome chip: { label, tone }. Undone first, then a failure, then the message's own status; otherwise a plain "Done".
+// Outcome chip: { label, tone }. Undone first, then a failure, a person taking over, a reply, then the message's own status; otherwise a plain "Done".
 const MESSAGE = { queued: ['Sending', 'neutral'], sending: ['Sending', 'neutral'], sent: ['Sent', 'neutral'], delivered: ['Delivered', 'green'], read: ['Read', 'green'], failed: ['Failed', 'red'], cancelled: ['Cancelled', 'neutral'] };
 export function outcomeOf(r) {
   if (r.undone) return { label: r.undone_by_name ? `Undone by ${r.undone_by_name.split(/\s+/)[0]}` : 'Undone', tone: 'neutral' };
   if (!r.ok) return { label: 'Failed', tone: 'red' };
+  if (r.took_over_by_name) return { label: `${r.took_over_by_name.split(/\s+/)[0]} took over`, tone: 'neutral' };
+  if (r.handed_to_person) return { label: 'Needs a person', tone: 'red' };
+  if (r.message_status !== 'failed' && r.replied_at) return { label: 'Replied', tone: 'green' };
   const m = MESSAGE[r.message_status];
   return m ? { label: m[0], tone: m[1] } : { label: 'Done', tone: 'neutral' };
 }
@@ -54,3 +57,7 @@ export function summaryLine(today, where) {
   if (today.failed > 0) parts.push(`${today.failed} failed to send`);
   return `Today at ${where}: ${parts.join(' · ')}`;
 }
+
+// Retry only where there is a failed message to send again (act_message_retry takes a message, not an action). Call only where the row is about a patient we can ring.
+export const canRetry = (r) => !r.undone && r.message_status === 'failed' && !!r.message_id;
+export const canCall = (r) => !r.undone && !!r.customer_id && (r.needs_look === true);

@@ -32,6 +32,7 @@ describe('runAction', () => {
       'duplicates.dismiss', 'duplicates.link_family', 'duplicates.merge',
       'family.link', 'family.set_contact', 'family.unlink',
       'form.record_typed', 'form.send_link', 'form.start_on_device',
+      'message.retry',
       'patient.archive', 'patient.create', 'patient.erase', 'patient.restore', 'patient.undo', 'patient.update',
       'playbook.set_enabled', 'playbook.set_level',
       'undo',

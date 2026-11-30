@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { dayHeading, timeOnly, agentColumn, whatHappened, howParts, outcomeOf, groupByDay, summaryLine } from './activityCopy';
+import { dayHeading, timeOnly, agentColumn, whatHappened, howParts, outcomeOf, groupByDay, summaryLine, canRetry, canCall } from './activityCopy';
 
 const now = new Date('2026-11-29T06:00:00Z'); // 11:45 in Kathmandu
 describe('activityCopy', () => {
@@ -27,6 +27,22 @@ describe('activityCopy', () => {
     expect(outcomeOf({ ok: false })).toEqual({ label: 'Failed', tone: 'red' });
     expect(outcomeOf({ ok: true, message_status: 'delivered' })).toEqual({ label: 'Delivered', tone: 'green' });
     expect(outcomeOf({ ok: true, message_status: null })).toEqual({ label: 'Done', tone: 'neutral' });
+  });
+  it('shows a person taking over, a reply, and a message that failed (CMD-187)', () => {
+    expect(outcomeOf({ ok: true, took_over_by_name: 'Anita Karki', handed_to_person: true, message_status: 'sent' })).toEqual({ label: 'Anita took over', tone: 'neutral' });
+    expect(outcomeOf({ ok: true, handed_to_person: true, message_status: 'sent' })).toEqual({ label: 'Needs a person', tone: 'red' });
+    expect(outcomeOf({ ok: true, replied_at: '2026-11-29T03:30:00Z', message_status: 'delivered' })).toEqual({ label: 'Replied', tone: 'green' });
+    expect(outcomeOf({ ok: true, message_status: 'failed', replied_at: null })).toEqual({ label: 'Failed', tone: 'red' });
+    expect(outcomeOf({ ok: true, undone: true, handed_to_person: true })).toEqual({ label: 'Undone', tone: 'neutral' });
+  });
+  it('offers Retry only on a failed message and Call only on a row that needs a look', () => {
+    expect(canRetry({ message_status: 'failed', message_id: 'm1' })).toBe(true);
+    expect(canRetry({ message_status: 'failed', message_id: null })).toBe(false); // a failed action with no message cannot be retried
+    expect(canRetry({ message_status: 'failed', message_id: 'm1', undone: true })).toBe(false);
+    expect(canRetry({ message_status: 'sent', message_id: 'm1' })).toBe(false);
+    expect(canCall({ needs_look: true, customer_id: 'c1' })).toBe(true);
+    expect(canCall({ needs_look: true, customer_id: null })).toBe(false);
+    expect(canCall({ needs_look: false, customer_id: 'c1' })).toBe(false);
   });
   it('groups rows by day in order and writes the summary line', () => {
     const g = groupByDay([{ created_at: '2026-11-29T03:00:00Z' }, { created_at: '2026-11-29T02:00:00Z' }, { created_at: '2026-11-28T10:00:00Z' }], now);

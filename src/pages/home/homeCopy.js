@@ -199,3 +199,10 @@ export function autonomyCopy(p) {
     moveLabel: `Move to level ${p.to}`, movedToast: `Moved to level ${p.to}`,
   };
 }
+
+// Banner copy (HomeFrontDeskPaused). AI_OFF is the clinic's own switch, per the lead; the outage reason has no data source yet.
+export const PAUSE = {
+  AI_OFF: { lead: 'Agents are off.', reason: "The clinic's AI switch is off." },
+  NO_BUDGET: { lead: 'Agents are paused.', reason: 'No AI budget is set.' },
+  BUDGET_USED_UP: { lead: 'Agents are paused.', reason: "This month's AI budget is used up." },
+};

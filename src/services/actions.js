@@ -39,6 +39,8 @@ const ACTIONS = {
     rpc: 'act_work_reject',
     args: ({ itemId, reason }) => ({ p_item: itemId, p_reason: reason ?? null }),
   },
+  // A failed outgoing message is sent again as a NEW message linked by meta.retry_of (only a message whose status is failed; once).
+  'message.retry': { rpc: 'act_message_retry', args: ({ messageId }) => ({ p_message: messageId }) },
   'conversation.take_over': { rpc: 'act_conversation_take_over', args: ({ conversationId }) => ({ p_conversation: conversationId }) },
   'conversation.assign': {
     rpc: 'act_conversation_assign',
