@@ -15,6 +15,7 @@ import AttendanceCalendarPage from "pages/attendance-calendar";
 import ConsultationPage from "pages/consultation";
 import PatientChart from "pages/patient-chart";
 const AgentActivityPage = React.lazy(() => import("pages/agents/ActivityPage"));
+const TeamShell = React.lazy(() => import("pages/team/TeamShell"));
 import PhoneEntry from "pages/consultation/PhoneEntry";
 import PhoneGate from "pages/consultation/PhoneGate";
 import PhonePair from "pages/consultation/PhonePair";
@@ -152,7 +153,7 @@ const AppRoutes = () => {
         <Route path="/:orgSlug/agents/activity" element={
           <TenantWrapper>
             <ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer']}>
-              <React.Suspense fallback={null}><AgentActivityPage /></React.Suspense>
+              <React.Suspense fallback={null}><TeamShell><AgentActivityPage /></TeamShell></React.Suspense>
             </ProtectedRoute>
           </TenantWrapper>
         } />
