@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { countLine, greetingName, greetingWord, homeRole, numberLabel } from './homeCopy';
+import { countLine, greetingName, greetingWord, homeRole, numberLabel, pausedAtLabel, blockedReason } from './homeCopy';
 
 const noon = new Date('2026-11-21T04:30:00Z'); // 10:15 in Kathmandu
 describe('homeCopy', () => {
@@ -60,3 +60,15 @@ it('labels hand-off reasons and ignores unknown ones', () => { expect(reasonLabe
 
 import { channelLabel } from './homeCopy';
 it('names channels as the boards do', () => { expect(channelLabel('whatsapp')).toBe('WhatsApp'); expect(channelLabel('sms')).toBe('SMS'); });
+
+it('says when agents paused, in Kathmandu time', () => {
+  const now = new Date('2026-11-21T06:00:00Z');
+  expect(pausedAtLabel('2026-11-21T03:25:00Z', now)).toBe('Paused at 9:10 am');
+  expect(pausedAtLabel('2026-11-20T15:55:00Z', now)).toBe('Paused yesterday at 9:40 pm');
+  expect(pausedAtLabel('2026-11-18T03:25:00Z', now)).toBe('Paused 18 Nov at 9:10 am');
+});
+it('blocks only on the proven consent code', () => {
+  expect(blockedReason('NO_CONSENT', 'whatsapp')).toBe('no consent for WhatsApp');
+  expect(blockedReason('NO_CONSENT')).toBe('no consent for this channel');
+  expect(blockedReason('ITEM_EXPIRED', 'sms')).toBeNull();
+});
