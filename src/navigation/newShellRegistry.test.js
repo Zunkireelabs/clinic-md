@@ -19,7 +19,7 @@ const todayViews = (ctx) => {
 };
 const newViews = (ctx) => {
   const { items, footer } = getNewNav(ctx);
-  return new Set([...items, ...footer].flatMap((i) => [i.view, ...i.tabs.map((t) => t.view)]));
+  return new Set([...items, ...footer].flatMap((i) => [i.view, ...i.tabs.map((t) => t.view)]).filter(Boolean)); // Team's own page (/team) adds no dashboard view
 };
 const hasOutreach = (ctx) => getVisibleSettings({ role: ctx.role, isOverall: ctx.isOverall, enableChairs: true }).some((s) => s.view === 'outreach');
 
@@ -42,8 +42,8 @@ describe('new shell sidebar', () => {
     expect(ids('admin')).toEqual({ items: ['home', 'calendar', 'patients', 'money', 'team', 'reports'], footer: ['settings'] });
   });
   // The ONE deliberate exception to "nobody gains a page" (CMD-76 brief §3): with the new shell the practitioner gets Home (own patients only).
-  it('practitioner keeps Calendar and Patients and gains Home (the one exception)', () => {
-    expect(ids('practitioner')).toEqual({ items: ['home', 'calendar', 'patients'], footer: [] });
+  it('practitioner keeps Calendar and Patients and gains Home (the one exception); every role gets Team (CMD-185)', () => {
+    expect(ids('practitioner')).toEqual({ items: ['home', 'calendar', 'patients', 'team'], footer: [] });
   });
   it('never shows Inbox or Agents', () => {
     expect(ids('admin').items).not.toContain('inbox');
@@ -77,9 +77,9 @@ describe('phone bottom bar', () => {
   it('view-only admin has no Money page today, so only three tabs', () => {
     expect(phone('admin_viewer')).toEqual({ tabs: ['home', 'calendar', 'patients'], more: ['team', 'reports', 'settings'] });
   });
-  it('front desk: Home, Calendar; practitioner: Home, Calendar, Patients', () => {
-    expect(phone('staff')).toEqual({ tabs: ['home', 'calendar'], more: [] });
-    expect(phone('practitioner')).toEqual({ tabs: ['home', 'calendar', 'patients'], more: [] });
+  it('front desk: Home, Calendar, Team under More; practitioner: Home, Calendar, Patients, Team under More', () => {
+    expect(phone('staff')).toEqual({ tabs: ['home', 'calendar'], more: ['team'] });
+    expect(phone('practitioner')).toEqual({ tabs: ['home', 'calendar', 'patients'], more: ['team'] });
   });
   it.each(ROLES)('no page is lost: tabs + More open what the sidebar opens (%s)', (role) => {
     const n = getPhoneNav(ctx(role));

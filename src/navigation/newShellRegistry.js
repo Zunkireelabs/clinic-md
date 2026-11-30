@@ -30,7 +30,8 @@ export const getNewNav = (ctx) => {
       return n && { ...def, view: n.view, tabs: [], isActive: (v) => isNavItemActive(n, v) };
     }
     const tabs = getVisibleTabs(NEW_AREAS.find((a) => a.id === def.areaId), ctx);
-    return tabs.length > 0 && { ...def, view: tabs[0].view, tabs, isActive: (v) => tabs.some((t) => t.view === v) };
+    // An item with its own page (`path`) shows for every role: /team forwards each role to what it may see (CMD-185).
+    return (tabs.length > 0 || !!def.path) && { ...def, view: tabs[0]?.view, tabs, isActive: (v) => tabs.some((t) => t.view === v) };
   };
   return { items: NEW_ITEMS.map(resolve).filter(Boolean), footer: NEW_FOOTER.map(resolve).filter(Boolean) };
 };
