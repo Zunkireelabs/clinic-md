@@ -12,7 +12,7 @@ CREATE POLICY action_log_read ON public.action_log FOR SELECT TO authenticated
     org_id = (SELECT public.get_user_org_id())
     AND (
       (SELECT public.get_user_role())::text IN ('admin', 'admin_viewer')
-      OR ((SELECT public.get_user_role())::text IN ('staff', 'manager') AND branch_id = ANY ((SELECT public.get_user_branch_ids())))
+      OR ((SELECT public.get_user_role())::text IN ('staff', 'manager') AND branch_id = ANY ((SELECT public.get_user_branch_ids())::uuid[]))
       OR ((SELECT public.get_user_role())::text = 'practitioner' AND target_table = 'bookings' AND target_id IS NOT NULL
           AND public.is_my_booking(target_id))
     )
