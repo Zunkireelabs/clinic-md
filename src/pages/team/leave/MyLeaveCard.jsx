@@ -30,7 +30,7 @@ export default function MyLeaveCard() {
   return (
     <Card padding={4}>
       <VStack gap={4}>
-        <HStack justify="space-between" align="center" gap={3}>
+        <HStack justify="between" align="center" gap={3}>
           <Heading level={3}>Leave this year</Heading>
           {canAsk ? <Button label="Request leave" variant="secondary" size="sm" onClick={() => setOpen(true)} /> : null}
         </HStack>
@@ -46,7 +46,7 @@ export default function MyLeaveCard() {
           <VStack gap={2}>
             {rows.length === 0 ? <Text color="secondary">No leave this year yet.</Text> : rows.map((r) => (
               <VStack key={r.leave_id} gap={1}>
-                <HStack justify="space-between" align="center" gap={2}>
+                <HStack justify="between" align="center" gap={2}>
                   <HStack gap={2} align="center" wrap="wrap"><Badge variant={TONE[r.status]} label={STATUS_LABEL[r.status]} /><Text>{myRowTitle(r)}</Text></HStack>
                   {r.can_cancel ? <Button label={r.status === 'pending' ? 'Take back' : 'Cancel'} variant="ghost" size="sm" onClick={() => setCancelRow(r)} /> : null}
                 </HStack>

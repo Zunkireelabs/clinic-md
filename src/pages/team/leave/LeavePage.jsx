@@ -27,7 +27,7 @@ const dot = { width: 36, height: 36, borderRadius: 999, background: 'var(--color
 
 function PersonRow({ r, today, actions, sub }) {
   return (
-    <HStack justify="space-between" align="center" gap={3} wrap="wrap" style={{ width: '100%' }}>
+    <HStack justify="between" align="center" gap={3} wrap="wrap" style={{ width: '100%' }}>
       <HStack gap={3} align="center">
         <span style={dot} aria-hidden>{initials(r.name)}</span>
         <VStack gap={0}>
@@ -64,7 +64,7 @@ export default function LeavePage() {
       <ToastViewport>
         <div className="home-bleed" style={{ margin: 0, minHeight: '100vh' }}>
           <VStack gap={6}>
-            <HStack justify="space-between" align="center" wrap="wrap" gap={3} style={{ width: '100%' }}>
+            <HStack justify="between" align="center" wrap="wrap" gap={3} style={{ width: '100%' }}>
               <VStack gap={0}>
                 <Heading level={1}>Team</Heading>
                 <Text color="secondary">{branchName ? `${branchName} · ` : ''}leave requests and balances</Text>
