@@ -1,6 +1,7 @@
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router-dom';
 
 vi.mock('lib/supabase', () => ({ supabase: { rpc: vi.fn() }, supabaseCustomer: {}, supabasePlatform: {} }));
 vi.mock('lib/analytics', () => ({ capture: vi.fn(), identify: vi.fn(), reset: vi.fn(), setGroup: vi.fn() }));
@@ -26,12 +27,12 @@ describe('Team leave screens (first paint)', () => {
   });
   it('Leave page: manager sees the sections and Add leave for someone; a viewer does not get the add button', () => {
     role = 'manager';
-    let out = renderToStaticMarkup(<LeavePage />);
+    let out = renderToStaticMarkup(<MemoryRouter><LeavePage /></MemoryRouter>);
     for (const t of ['Waiting for you', 'Coming up', 'Balances', 'Lalitpur']) expect(out).toContain(t);
     expect(hasButton(out, 'Add leave for someone')).toBe(true);
     expect(out).not.toMatch(/Export|Front desk would be empty|patients moved/);
     role = 'admin_viewer';
-    out = renderToStaticMarkup(<LeavePage />);
+    out = renderToStaticMarkup(<MemoryRouter><LeavePage /></MemoryRouter>);
     expect(hasButton(out, 'Add leave for someone')).toBe(false);
   });
   it('the cancel dialog renders nothing without a row', () => {

@@ -10,6 +10,7 @@ import { ToastViewport } from '@astryxdesign/core/Toast';
 import { clinicTheme } from 'theme/clinic';
 import { useAuth } from '../../../contexts/AuthContext';
 import { useBranch } from '../../../contexts/BranchContext';
+import TeamTabs from '../TeamTabs';
 import SectionState from '../../home/components/SectionState';
 import { leaveBalances, listLeave } from './leaveApi';
 import { useLeaveSection } from './useLeaveData';
@@ -70,7 +71,7 @@ export default function LeavePage() {
               </VStack>
               {canAdd ? <Button label="Add leave for someone" variant="secondary" onClick={() => setAdding(true)} /> : null}
             </HStack>
-            {/* slot: <TeamTabs active="leave" badge={waiting.length} /> (CMD-185) */}
+            <TeamTabs canManage />
 
             <VStack gap={3}>
               <HStack gap={2} align="center"><Heading level={3}>Waiting for you</Heading>{waiting.length ? <Badge variant="neutral" label={String(waiting.length)} /> : null}</HStack>
