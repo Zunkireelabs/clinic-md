@@ -27,7 +27,7 @@ const dot = { width: 36, height: 36, borderRadius: 999, background: 'var(--color
 
 function PersonRow({ r, today, actions, sub }) {
   return (
-    <HStack justify="space-between" align="center" gap={3} wrap="wrap">
+    <HStack justify="space-between" align="center" gap={3} wrap="wrap" style={{ width: '100%' }}>
       <HStack gap={3} align="center">
         <span style={dot} aria-hidden>{initials(r.name)}</span>
         <VStack gap={0}>
@@ -64,7 +64,7 @@ export default function LeavePage() {
       <ToastViewport>
         <div className="home-bleed" style={{ margin: 0, minHeight: '100vh' }}>
           <VStack gap={6}>
-            <HStack justify="space-between" align="center" wrap="wrap" gap={3}>
+            <HStack justify="space-between" align="center" wrap="wrap" gap={3} style={{ width: '100%' }}>
               <VStack gap={0}>
                 <Heading level={1}>Team</Heading>
                 <Text color="secondary">{branchName ? `${branchName} · ` : ''}leave requests and balances</Text>
@@ -81,7 +81,7 @@ export default function LeavePage() {
                     <Card key={r.leave_id} padding={4}>
                       <PersonRow r={r} today={today} sub={leftAfter(r.left_after, r.allowance)}
                         actions={r.can_decide ? (
-                          <HStack gap={2}><Button label="Decline" variant="secondary" size="sm" onClick={() => setDecline(r)} /><Button label="Approve" size="sm" onClick={() => setApprove(r)} /></HStack>
+                          <HStack gap={2}><Button label="Decline" variant="secondary" size="sm" onClick={() => setDecline(r)} /><Button label="Approve" variant="primary" size="sm" onClick={() => setApprove(r)} /></HStack>
                         ) : <HStack gap={2} align="center">{r.can_cancel ? <Button label="Take back" variant="ghost" size="sm" onClick={() => setCancel(r)} /> : null}<Text type="caption" color="secondary">{readOnly ? 'View only' : 'Only the owner can decide this'}</Text></HStack>} />
                     </Card>
                   ))}

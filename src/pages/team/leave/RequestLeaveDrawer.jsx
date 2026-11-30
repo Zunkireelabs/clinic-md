@@ -90,7 +90,7 @@ export default function RequestLeaveDrawer({ isOpen, onClose, onDone, forSomeone
         {error ? <Text role="alert" weight="bold">{error}</Text> : null}
         <HStack gap={2} justify="end">
           <Button variant="secondary" label="Cancel" onClick={onClose} isDisabled={busy} />
-          <Button label={forSomeone ? 'Add leave' : 'Send request'} onClick={submit} isDisabled={!ready} isLoading={busy} />
+          <Button label={forSomeone ? 'Add leave' : 'Send request'} variant="primary" onClick={submit} isDisabled={!ready} isLoading={busy} />
         </HStack>
       </VStack>
     </Drawer>
