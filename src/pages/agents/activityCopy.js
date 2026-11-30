@@ -31,7 +31,7 @@ export function howParts(r) {
 const MESSAGE = { queued: ['Sending', 'neutral'], sending: ['Sending', 'neutral'], sent: ['Sent', 'neutral'], delivered: ['Delivered', 'green'], read: ['Read', 'green'], failed: ['Failed', 'red'], cancelled: ['Cancelled', 'neutral'] };
 export function outcomeOf(r) {
   if (r.undone) return { label: r.undone_by_name ? `Undone by ${r.undone_by_name.split(/\s+/)[0]}` : 'Undone', tone: 'neutral' };
-  if (!r.ok) return { label: 'Failed', tone: 'red' };
+  if (!r.ok || r.message_status === 'failed') return { label: 'Failed', tone: 'red' }; // same definition as the Failed chip, the filter and the summary
   if (r.took_over_by_name) return { label: `${r.took_over_by_name.split(/\s+/)[0]} took over`, tone: 'neutral' };
   if (r.handed_to_person) return { label: 'Needs a person', tone: 'red' };
   if (r.message_status !== 'failed' && r.replied_at) return { label: 'Replied', tone: 'green' };

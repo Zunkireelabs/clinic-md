@@ -1,6 +1,7 @@
 -- migration-036-activity-needs-look (CMD-187): Agents -> Activity v2. Needs 033 (agent_activity with the NOT MATERIALIZED base, the action_log policy fix) and 013 (messages events).
 -- agent_activity gets two more parameters, p_from / p_to (timestamptz, default NULL = "yesterday 00:00 until now" as before; wider than 62 days back or p_to before p_from raises 22023),
 -- and a new p_filter value 'needs_look'. DROP + CREATE: the 7-argument overload goes away, so the Activity page changes in the same commit (named-parameter calls only).
+-- FAILED (one definition for the chip count, the 'failed' rows, the summary and the badge): the action failed OR its outgoing message failed, and the row is not undone. went_through = every other row.
 -- "Needs a look" (lead-approved rule): not undone AND (the action failed OR its message failed OR its conversation was handed to a person after the row and not handed back since).
 --   It is a superset of Failed, so the chip counts overlap. counts gains 'needs_look'. Unconfirmed-booking arm is NOT in (product decision, needs bookings + a time rule).
 -- Each row gains: message_id, conversation_id, customer_id (an id, never the phone: the page reads the phone from customers on a Call click, under the patient record's own rules),
@@ -32,16 +33,17 @@ BEGIN
   IF COALESCE(p_filter, 'all') NOT IN ('all', 'needs_look', 'failed', 'undone') THEN RAISE EXCEPTION 'agent_activity: unknown filter' USING ERRCODE = '22023'; END IF;
   IF v_from < v_def - interval '62 days' OR v_to < v_from THEN RAISE EXCEPTION 'agent_activity: bad date range' USING ERRCODE = '22023'; END IF;
 
-  WITH nl AS ( -- action ids whose message failed, or whose conversation was handed to a person after the row (the failed-action arm is plain ok = false, below)
+  WITH fm AS ( -- action ids whose outgoing message failed
     SELECT m.action_id AS id FROM public.messages m
      WHERE m.org_id = v_org AND m.status = 'failed' AND m.action_id IS NOT NULL AND m.created_at >= v_from
-    UNION
-    SELECT om.action_id FROM public.messages e
+  ), ho AS ( -- action ids whose conversation was handed to a person after the row, and not handed back since
+    SELECT om.action_id AS id FROM public.messages e
       JOIN public.messages om ON om.conversation_id = e.conversation_id AND om.action_id IS NOT NULL AND om.created_at >= v_from AND om.created_at < e.created_at
      WHERE e.org_id = v_org AND e.kind = 'event' AND e.event_type IN ('handoff', 'took_over') AND e.created_at >= v_from
        AND NOT EXISTS (SELECT 1 FROM public.messages hb WHERE hb.conversation_id = e.conversation_id AND hb.kind = 'event' AND hb.event_type = 'handed_back' AND hb.created_at > e.created_at)
   ), base AS NOT MATERIALIZED (
-    SELECT l.id, l.created_at, l.ok, l.undone_by_action, (NOT l.ok OR l.id IN (SELECT id FROM nl)) AS needs_look
+    SELECT l.id, l.created_at, l.ok, l.undone_by_action, ((NOT l.ok OR l.id IN (SELECT id FROM fm)) AND l.undone_by_action IS NULL) AS failed,
+           ((NOT l.ok OR l.id IN (SELECT id FROM fm) OR l.id IN (SELECT id FROM ho)) AND l.undone_by_action IS NULL) AS needs_look
       FROM public.action_log l
      WHERE l.org_id = v_org AND l.actor_kind IN ('agent', 'rule', 'system') AND l.created_at >= v_from AND l.created_at < v_to
        AND (l.branch_id = ANY (v_scope) OR (p_branch IS NULL AND l.branch_id IS NULL AND v_role IN ('admin', 'admin_viewer')))
@@ -53,13 +55,13 @@ BEGIN
                  WHEN 'customers' THEN (SELECT cu.full_name FROM public.customers cu WHERE cu.id = l.target_id) END, '')
                ILIKE '%' || replace(replace(v_q, '%', '\%'), '_', '\_') || '%')
   ), cnt AS (
-    SELECT jsonb_build_object('actions', count(*), 'went_through', count(*) FILTER (WHERE ok), 'failed', count(*) FILTER (WHERE NOT ok), 'undone', count(*) FILTER (WHERE undone_by_action IS NOT NULL),
-                              'needs_look', count(*) FILTER (WHERE needs_look AND undone_by_action IS NULL)) AS c,
-           jsonb_build_object('actions', count(*) FILTER (WHERE created_at >= v_t0), 'went_through', count(*) FILTER (WHERE ok AND created_at >= v_t0), 'failed', count(*) FILTER (WHERE NOT ok AND created_at >= v_t0)) AS t
+    SELECT jsonb_build_object('actions', count(*), 'went_through', count(*) FILTER (WHERE NOT failed), 'failed', count(*) FILTER (WHERE failed), 'undone', count(*) FILTER (WHERE undone_by_action IS NOT NULL),
+                              'needs_look', count(*) FILTER (WHERE needs_look)) AS c,
+           jsonb_build_object('actions', count(*) FILTER (WHERE created_at >= v_t0), 'went_through', count(*) FILTER (WHERE NOT failed AND created_at >= v_t0), 'failed', count(*) FILTER (WHERE failed AND created_at >= v_t0)) AS t
       FROM base
   ), pg AS ( -- one page, plus one row to know whether there is a next page
     SELECT b.id, b.created_at, b.needs_look FROM base b
-     WHERE (COALESCE(p_filter, 'all') = 'all' OR (p_filter = 'needs_look' AND b.needs_look AND b.undone_by_action IS NULL) OR (p_filter = 'failed' AND NOT b.ok) OR (p_filter = 'undone' AND b.undone_by_action IS NOT NULL))
+     WHERE (COALESCE(p_filter, 'all') = 'all' OR (p_filter = 'needs_look' AND b.needs_look) OR (p_filter = 'failed' AND b.failed) OR (p_filter = 'undone' AND b.undone_by_action IS NOT NULL))
        AND (p_before_at IS NULL OR (b.created_at, b.id) < (p_before_at, COALESCE(p_before_id, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)))
      ORDER BY b.created_at DESC, b.id DESC LIMIT v_lim + 1
   )
@@ -79,7 +81,7 @@ BEGIN
                AND NOT EXISTS (SELECT 1 FROM public.messages hb WHERE hb.conversation_id = e.conversation_id AND hb.kind = 'event' AND hb.event_type = 'handed_back' AND hb.created_at > e.created_at))),
           'took_over_by_name', (SELECT u.full_name FROM public.messages e JOIN public.users u ON u.id = e.author_user_id WHERE e.conversation_id = mm.conversation_id AND e.kind = 'event' AND e.event_type = 'took_over' AND e.created_at > a.created_at
                AND NOT EXISTS (SELECT 1 FROM public.messages hb WHERE hb.conversation_id = e.conversation_id AND hb.kind = 'event' AND hb.event_type = 'handed_back' AND hb.created_at > e.created_at) ORDER BY e.created_at DESC LIMIT 1),
-          'needs_look', k.needs_look AND a.undone_by_action IS NULL,
+          'needs_look', k.needs_look,
           'approved', a.approved_by IS NOT NULL, 'approved_by_name', (SELECT u.full_name FROM public.users u WHERE u.id = a.approved_by), -- the name is NULL for a front desk reading someone else's approval: RLS on users shows staff only themselves
           'undone_by_name', (SELECT u.full_name FROM public.action_log ua JOIN public.users u ON u.id = ua.actor_user_id WHERE ua.id = a.undone_by_action),
           'undone', a.undone_by_action IS NOT NULL, 'undone_reason', a.undone_reason,

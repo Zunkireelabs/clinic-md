@@ -5218,6 +5218,12 @@ BEGIN
     v := pg_temp.m_val(who[k], format(q, 'needs_look', z));
     INSERT INTO t_res VALUES ('ACTIVITY', who[k], 'agent_activity needs_look: rows 2 (message failed), 3 (action failed), 4 (handed to a person)', CASE WHEN v = (ARRAY['ok:3', 'ok:3', 'ok:3', 'ok:1'])[k] THEN 'PASS' ELSE 'FAIL' END, 'expected ' || (ARRAY['ok:3', 'ok:3', 'ok:3', 'ok:1'])[k] || ', got ' || v);
   END LOOP;
+  FOR k IN 1..4 LOOP  -- Failed = failed action OR failed message: rows 2 (message failed) and 3 (action failed) of the seeded ones
+    v := pg_temp.m_val(who[k], format(q, 'failed', z));
+    INSERT INTO t_res VALUES ('ACTIVITY', who[k], 'agent_activity failed filter: a failed message counts as failed, like a failed action', CASE WHEN v = (ARRAY['ok:2', 'ok:2', 'ok:2', 'ok:1'])[k] THEN 'PASS' ELSE 'FAIL' END, 'expected ' || (ARRAY['ok:2', 'ok:2', 'ok:2', 'ok:1'])[k] || ', got ' || v);
+  END LOOP;
+  v := pg_temp.m_val('staff', 'SELECT ((public.agent_activity() -> ''counts'' ->> ''failed'')::int >= 2) AND ((public.agent_activity() -> ''counts'' ->> ''failed'')::int + (public.agent_activity() -> ''counts'' ->> ''went_through'')::int = (public.agent_activity() -> ''counts'' ->> ''actions'')::int) AND ((public.agent_activity() -> ''today'' ->> ''failed'')::int + (public.agent_activity() -> ''today'' ->> ''went_through'')::int = (public.agent_activity() -> ''today'' ->> ''actions'')::int)');
+  INSERT INTO t_res VALUES ('ACTIVITY', 'staff', 'agent_activity: failed + went_through = actions, in counts and in today, and failed counts the failed message', CASE WHEN v = 'ok:true' THEN 'PASS' ELSE 'FAIL' END, v);
   v := pg_temp.m_val('staff', format('SELECT string_agg((r ->> ''needs_look'') || ''/'' || coalesce(r ->> ''replied_at'' IS NOT NULL, false)::text || ''/'' || coalesce(r ->> ''handed_to_person'', ''-''), '','' ORDER BY (r -> ''inputs'' ->> ''n'')::int) FROM jsonb_array_elements(public.agent_activity(NULL, ''all'', NULL, NULL, NULL, NULL, 100) -> ''rows'') r WHERE r -> ''inputs'' ->> ''ny'' = %L', z));
   INSERT INTO t_res VALUES ('ACTIVITY', 'staff', 'agent_activity row flags: needs_look / replied / handed_to_person for rows 1 to 6',
     CASE WHEN v = 'ok:false/true/false,true/false/false,true/false/false,true/false/true,false/false/false,false/false/false' THEN 'PASS' ELSE 'FAIL' END, 'got ' || v);

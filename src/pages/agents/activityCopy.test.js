@@ -33,6 +33,7 @@ describe('activityCopy', () => {
     expect(outcomeOf({ ok: true, handed_to_person: true, message_status: 'sent' })).toEqual({ label: 'Needs a person', tone: 'red' });
     expect(outcomeOf({ ok: true, replied_at: '2026-11-29T03:30:00Z', message_status: 'delivered' })).toEqual({ label: 'Replied', tone: 'green' });
     expect(outcomeOf({ ok: true, message_status: 'failed', replied_at: null })).toEqual({ label: 'Failed', tone: 'red' });
+    expect(outcomeOf({ ok: true, message_status: 'failed', handed_to_person: true })).toEqual({ label: 'Failed', tone: 'red' }); // failed wins over a hand-off
     expect(outcomeOf({ ok: true, undone: true, handed_to_person: true })).toEqual({ label: 'Undone', tone: 'neutral' });
   });
   it('offers Retry only on a failed message and Call only on a row that needs a look', () => {
