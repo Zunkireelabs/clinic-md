@@ -20,7 +20,7 @@ import { useBranch, OVERALL_BRANCH_ID } from 'contexts/BranchContext';
 import { useIndustry } from 'hooks/useIndustry';
 import { useTransferFeature } from 'hooks/useTransferFeature';
 import { fetchPendingApprovalCount } from 'services/api';
-import { getNewNav, getPhoneNav } from 'navigation/newShellRegistry';
+import { getNewNav, getPhoneNav, itemHref } from 'navigation/newShellRegistry';
 import { landingView } from 'navigation/navRegistry';
 import PhoneBottomBar from './PhoneBottomBar';
 import MorePage from './MorePage';
@@ -141,10 +141,10 @@ const NewShellChrome = ({ header = {}, banner = null, floating = null, children 
     <SideNavItem
       key={item.id}
       as={RouterLink}
-      href={`${basePath}?view=${item.view}`}
+      href={itemHref(item, orgPath, basePath)}
       label={item.label}
       icon={<Icon name={item.icon} size={18} />}
-      isSelected={currentView !== null && item.isActive(currentView)}
+      isSelected={item.path ? location.pathname.startsWith(`/${orgPath}/${item.path}`) : currentView !== null && item.isActive(currentView)}
       endContent={item.id === 'home' && pending > 0 ? <Badge label={pending > 99 ? '99+' : String(pending)} variant="neutral" /> : undefined}
     />
   );

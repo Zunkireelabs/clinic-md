@@ -3,6 +3,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import Icon from 'components/AppIcon';
 import { useAuth } from 'contexts/AuthContext';
+import { itemHref } from 'navigation/newShellRegistry';
 
 const ROLE_LABELS = { admin: 'Owner', admin_viewer: 'Owner (view only)', practitioner: 'Practitioner', manager: 'Manager', staff: 'Front desk' };
 const initials = (name = '') => name.trim().split(/\s+/).filter(Boolean).map((p) => p[0]).slice(0, 2).join('').toUpperCase() || '?';
@@ -31,7 +32,7 @@ const MorePage = ({ more, basePath, onToggleAssistant }) => {
       </div>
       {(rest.length > 0 || onToggleAssistant) && (
         <div style={group}>
-          {rest.map((i) => <Row key={i.id} icon={i.icon} label={i.label} to={`${basePath}?view=${i.view}`} />)}
+          {rest.map((i) => <Row key={i.id} icon={i.icon} label={i.label} to={itemHref(i, basePath.endsWith('/dashboard') ? basePath.split('/')[1] : null, basePath)} />)}
           {onToggleAssistant && <Row icon="Sparkles" label="Assistant" onClick={onToggleAssistant} />}
         </div>
       )}
