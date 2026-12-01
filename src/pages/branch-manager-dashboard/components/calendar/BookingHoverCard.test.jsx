@@ -23,5 +23,7 @@ describe('BookingHoverContent', () => {
     expect(html(b())).toContain('Open chart');
     expect(html(b({ customerId: null }))).not.toContain('Open chart');
     expect(html(b(), '/')).not.toContain('Open chart');
+    // Board's plain link style, not the purple primary.
+    expect(html(b())).not.toMatch(/text-primary[^"]*">Open chart/);
   });
 });
