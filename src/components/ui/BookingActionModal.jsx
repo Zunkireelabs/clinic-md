@@ -768,7 +768,7 @@ const BookingActionModal = ({
   const statusColors = getBookingStatusColors(statusKey);
   const panelTitle = (
     <span className="block min-w-0">
-      <span className="block truncate">{booking.customerName}</span>
+      <span className="block truncate text-[20px] font-semibold leading-tight">{booking.customerName}</span>
       <span className="block truncate text-[13px] font-normal text-text-secondary mt-0.5">{getPanelSubline(booking)}</span>
     </span>
   );
