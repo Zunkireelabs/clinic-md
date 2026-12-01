@@ -5135,6 +5135,44 @@ BEGIN
   PERFORM pg_temp.h_chk('autonomy stats helper: anon is denied', pg_temp.act_code(r) = 'raised:42501', r::text);
 END $aq$;
 
+-- ───────────────────────────── 3z. action_log READ POLICY (migration-033, CMD-189) ─────────────────────────────
+-- 033 wrapped the session lookups of action_log_read in a subselect (speed only). Who sees which row must not have changed: own branches only for staff and
+-- manager, the whole org for admin and admin_viewer, nothing from another org, nothing for a practitioner (no booking target here), anon denied. Rolled back with the script.
+DO $alp$
+DECLARE
+  oa uuid; ob uuid; sa uuid; a2 uuid; u_staff uuid; u_mgr uuid; z text := gen_random_uuid()::text; v text; k int;
+  who text[] := ARRAY['admin', 'admin_viewer', 'manager_2_branches', 'staff', 'practitioner', 'admin_of_OTHER_org', 'anon'];
+  want text[] := ARRAY['ok:3', 'ok:3', 'ok:2', 'ok:1', 'ok:0', 'ok:1', 'denied'];
+BEGIN
+  SELECT org, uid INTO oa, u_staff FROM t_actor WHERE name = 'staff';
+  SELECT uid INTO u_mgr FROM t_actor WHERE name = 'manager_2_branches';
+  SELECT org INTO ob FROM t_actor WHERE name = 'admin_of_OTHER_org';
+  SELECT branch_id INTO sa FROM public.users WHERE id = u_staff;
+  SELECT branch_id INTO a2 FROM public.user_branches WHERE user_id = u_mgr;
+  INSERT INTO action_log (org_id, branch_id, action, actor_kind, inputs, ok) VALUES
+    (oa, sa, 'message.send', 'agent', jsonb_build_object('alp', z), true),
+    (oa, a2, 'message.send', 'agent', jsonb_build_object('alp', z), true),
+    (oa, NULL, 'agent.pause', 'system', jsonb_build_object('alp', z), true),
+    (ob, (SELECT id FROM branches WHERE org_id = ob LIMIT 1), 'message.send', 'agent', jsonb_build_object('alp', z), true);
+  FOR k IN 1..array_length(who, 1) LOOP
+    v := pg_temp.m_val(who[k], format('SELECT count(*)::text FROM public.action_log WHERE inputs ->> ''alp'' = %L', z));
+    INSERT INTO t_res VALUES ('ACTIONLOG', who[k], 'action_log_read: rows seen of 4 seeded (2 branches + 1 org-level of org A, 1 of org B)',
+      CASE WHEN v = want[k] THEN 'PASS' ELSE 'FAIL' END, 'expected ' || want[k] || ', got ' || v);
+  END LOOP;
+  -- the Activity read (033 also rewrote its CTE): through agent_activity(), the seeded rows seen must equal the direct count above, and counts.actions must equal what the actor can count itself
+  FOR k IN 1..4 LOOP
+    v := pg_temp.m_val((ARRAY['admin', 'manager_2_branches', 'staff', 'admin_of_OTHER_org'])[k],
+      format('SELECT (SELECT count(*) FROM jsonb_array_elements(public.agent_activity(NULL, ''all'', NULL, NULL, NULL, NULL, 100) -> ''rows'') r WHERE r -> ''inputs'' ->> ''alp'' = %L)::text || ''/'' || '
+             '((public.agent_activity() -> ''counts'' ->> ''actions'')::bigint = (SELECT count(*) FROM public.action_log l WHERE l.actor_kind IN (''agent'', ''rule'', ''system'') '
+             'AND l.created_at >= (((public._home_today() - 1)::timestamp) AT TIME ZONE ''Asia/Kathmandu'') AND (l.branch_id = ANY (public._home_scope(NULL)) OR (l.branch_id IS NULL AND public.get_user_role()::text IN (''admin'', ''admin_viewer'')))))::text', z));
+    INSERT INTO t_res VALUES ('ACTIONLOG', (ARRAY['admin', 'manager_2_branches', 'staff', 'admin_of_OTHER_org'])[k], 'agent_activity(): seeded rows seen / counts.actions equals a direct count',
+      CASE WHEN v = (ARRAY['ok:3/true', 'ok:2/true', 'ok:1/true', 'ok:1/true'])[k] THEN 'PASS' ELSE 'FAIL' END, 'expected ' || (ARRAY['ok:3/true', 'ok:2/true', 'ok:1/true', 'ok:1/true'])[k] || ', got ' || v);
+  END LOOP;
+  INSERT INTO t_res VALUES ('ACTIONLOG', '-', 'action_log_read: the session lookups run once per query (033 InitPlan), not per row',
+    CASE WHEN (SELECT pg_get_expr(polqual, polrelid) FROM pg_policy WHERE polname = 'action_log_read' AND polrelid = 'public.action_log'::regclass) ~* 'SELECT get_user_branch_ids' THEN 'PASS' ELSE 'FAIL' END,
+    'policy text should wrap get_user_branch_ids() in a subselect');
+END $alp$;
+
 -- ───────────────────────────── 4. REPORT ─────────────────────────────
 SELECT status || '|' || kind || '|' || caller || '|' || subject || '|' || detail
 FROM t_res WHERE kind <> 'OWN' AND NOT (kind = 'COVERAGE') AND NOT (status = 'PASS' AND :'verbose' = 'off') ORDER BY status, kind, caller, subject;
