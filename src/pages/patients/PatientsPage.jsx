@@ -39,7 +39,9 @@ const td = { padding: '10px 12px', borderTop: '1px solid var(--color-border)', v
 const COLS_KEY = 'clinicmd.patients.columns';
 
 function Chip({ c }) {
-  return c.tone ? <Badge variant={c.tone} label={c.text} /> : <Badge variant="neutral" label={c.text} />;
+  const t = String(c.text || '');
+  const label = t.length > 28 ? `${t.slice(0, 27)}…` : t; // a long alert never pushes the column past the card; the full text is the hover title
+  return <span title={t.length > 28 ? t : undefined} style={{ display: 'inline-flex', maxWidth: '100%' }}><Badge variant={c.tone || 'neutral'} label={label} /></span>;
 }
 
 const FamilyIcon = () => (

@@ -212,9 +212,11 @@ export const REASON_TEXT = {
   phone_age: 'Same phone and name, but the ages are more than 12 years apart: probably family',
   email_name: 'Same name and email, different phones',
 };
-// the database's phone_age only says "same phone, ages far apart": the names are compared here, so a pair with different names is never called "same name"
-const firstName = (n) => String(n || '').trim().toLowerCase().split(/\s+/)[0] || '';
-export const reasonText = (p) => (p.reason_code === 'phone_family' || (p.reason_code === 'phone_age' && firstName(p.name_a) && firstName(p.name_b) && firstName(p.name_a) !== firstName(p.name_b))
+// the database's phone_age only says "same phone, ages far apart": the full names are compared here (first and last word, letters only), so a pair with different
+// names is never called "same name", and a shared prefix such as "CMD-101 dup" cannot make two names alike
+const nameWords = (n) => String(n || '').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean);
+const sameName = (a, b) => { const x = nameWords(a); const y = nameWords(b); return x.length > 0 && y.length > 0 && x[0] === y[0] && x[x.length - 1] === y[y.length - 1]; };
+export const reasonText = (p) => (p.reason_code === 'phone_family' || (p.reason_code === 'phone_age' && p.name_a && p.name_b && !sameName(p.name_a, p.name_b))
   ? `Same phone, different names${p.dob_a && p.dob_b ? ' and ages' : ''}: probably family`
   : REASON_TEXT[p.reason_code] || p.reason_text);
 /** A duplicate side's second line: "98412 33091 · 1 Jan 1971", "… · no date of birth", or with an email first when the phones differ. */
