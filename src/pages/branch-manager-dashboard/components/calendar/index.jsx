@@ -155,11 +155,12 @@ const OperationalCalendar = ({ branchId }) => {
   }, [deepLinkBookingId, branchId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useGoTodaySignal(goToday);
-  useCalendarShortcuts({ goToday, goPrev, goNext, setViewMode, handleNewBooking, setTipOpen });
+  useCalendarShortcuts({ goToday, goPrev, goNext, setViewMode, handleNewBooking: canCreate ? handleNewBooking : () => {}, setTipOpen });
 
   // ── Dentist/chair column reorder ────────────────────────────
   // Gates both onDentistReorder and onChairReorder below. Branch-scoped:
   // staff can rearrange columns for their own branch only.
+  const canCreate = profile?.role !== 'admin_viewer'; // read-only viewers never create bookings
   const canReorderDentists = ['staff', 'manager', 'admin'].includes(profile?.role);
 
   // ── Derived data ───────────────────────────────────────────
@@ -235,7 +236,7 @@ const OperationalCalendar = ({ branchId }) => {
             selectedPositions={selectedPositions}
             setSelectedPositions={setSelectedPositions}
             calendarPositionOptions={calendarPositionOptions}
-            onNewBooking={handleNewBooking}
+            onNewBooking={canCreate ? handleNewBooking : undefined}
             branchId={branchId}
           />
 
