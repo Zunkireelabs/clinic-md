@@ -12,14 +12,14 @@ const TONES = { yellow: ['#fff8e1', '#fae19e', '#4b3900'], red: ['#fff1ef', '#ff
 function Note({ tone, title, children }) {
   const [bg, bd, ink] = TONES[tone];
   return (
-    <div role={tone === 'red' ? 'alert' : 'status'} className="flex gap-2.5 p-3 rounded-[10px] text-[13px]" style={{ background: bg, border: `1px solid ${bd}` }}>
+    <div role={tone === 'red' ? 'alert' : 'status'} className="flex gap-2.5 p-3 rounded-[10px] text-sm" style={{ background: bg, border: `1px solid ${bd}` }}>
       <Icon name="AlertTriangle" size={16} className="shrink-0 mt-px" style={{ color: ink }} />
       <div className="flex flex-col gap-1 min-w-0"><span className="font-semibold" style={{ color: ink }}>{title}</span>{children}</div>
     </div>
   );
 }
 const Field = ({ label, hint, children }) => (
-  <div className="min-w-0"><p className="text-[13px] font-medium text-text-primary mb-1.5">{label}</p>{children}{hint && <p className="text-[12px] text-text-secondary mt-1">{hint}</p>}</div>
+  <div className="min-w-0"><p className="text-sm font-medium text-text-primary mb-1.5">{label}</p>{children}{hint && <p className="text-[12px] text-text-secondary mt-1">{hint}</p>}</div>
 );
 const initials = (n) => String(n || '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
 
@@ -29,9 +29,9 @@ export function ExtendBody({ ctx }) {
   const start = booking.startTime || booking.time;
   return (
     <div className="space-y-4">
-      <button type="button" onClick={() => setShowExtendPanel(false)} className="inline-flex items-center gap-1 text-[13px] hover:underline"><Icon name="ChevronLeft" size={16} />Details</button>
+      <button type="button" onClick={() => setShowExtendPanel(false)} className="inline-flex items-center gap-1 text-sm hover:underline"><Icon name="ChevronLeft" size={16} />Details</button>
       <h3 className="text-[17px] font-semibold">Make this visit longer</h3>
-      <p className="text-[13px] text-text-secondary">Now {mins} min, {formatTimeRange(start, mins)}, {npr(booking.baseAmount)}. Pick a longer version of the same treatment; the price changes to that version’s price.</p>
+      <p className="text-sm text-text-secondary">Now {mins} min, {formatTimeRange(start, mins)}, {npr(booking.baseAmount)}. Pick a longer version of the same treatment; the price changes to that version’s price.</p>
       {extendError && <Note tone="red" title={extendError} />}
       <div role="radiogroup" aria-label="Longer version" className="space-y-2">
         {extendOptions.map((o) => {
@@ -43,11 +43,11 @@ export function ExtendBody({ ctx }) {
                 {on && <span className="absolute inset-[3px] rounded-full" style={{ background: '#1b1b1b' }} />}
               </span>
               <span className="flex-1 min-w-0">
-                <span className="block text-[13px] font-semibold">{o.duration_minutes} min · ends {formatClockAfter(start, o.duration_minutes)}</span>
+                <span className="block text-sm font-semibold">{o.duration_minutes} min · ends {formatClockAfter(start, o.duration_minutes)}</span>
                 <span className="block text-[12px] text-text-secondary">{o.name.replace(/\s*-\s*\d+\s*min$/i, '')} ({o.duration_minutes} min)</span>
               </span>
               <span className="text-right tabular-nums">
-                <span className="block text-[13px] font-semibold">{npr(o.price_npr)}</span>
+                <span className="block text-sm font-semibold">{npr(o.price_npr)}</span>
                 <span className="block text-[12px] text-text-secondary">{Number(o.price_npr) - Number(booking.baseAmount || 0) >= 0 ? '+' : '−'} {npr(Math.abs(Number(o.price_npr) - Number(booking.baseAmount || 0)))}</span>
               </span>
             </button>
@@ -73,7 +73,7 @@ export function BookingFormBody({ ctx }) {
       <Field label="Patient">
         <div className="flex items-center gap-2.5 p-3 rounded-[10px] border border-border">
           <span className="shrink-0 w-8 h-8 rounded-full bg-gray-200 flex items-center justify-center text-[12px] font-semibold">{initials(booking.customerName)}</span>
-          <span className="flex-1 min-w-0"><span className="block text-[13px] font-semibold">{booking.customerName}</span>
+          <span className="flex-1 min-w-0"><span className="block text-sm font-semibold">{booking.customerName}</span>
             <span className="block text-[12px] text-text-secondary">{[booking.customerPhone, 'same patient'].filter(Boolean).join(' · ')}</span></span>
         </div>
       </Field>
@@ -83,7 +83,7 @@ export function BookingFormBody({ ctx }) {
           <CustomSelect value={newBookingForm.treatmentId} onChange={(val) => setNewBookingForm((f) => ({ ...f, treatmentId: val }))} searchable size="md" placeholder="Select treatment…"
             options={(treatments || []).map((s) => ({ value: s.id, label: `${s.name} · ${s.duration_minutes} min · ${npr(s.price_npr)}` }))} />
         ) : (
-          <div className="h-10 px-3 flex items-center rounded-lg border border-border bg-background text-[13px]">{booking.treatment}{booking.duration ? ` · ${booking.duration}` : ''}</div>
+          <div className="h-10 px-3 flex items-center rounded-lg border border-border bg-background text-sm">{booking.treatment}{booking.duration ? ` · ${booking.duration}` : ''}</div>
         )}
       </Field>
 

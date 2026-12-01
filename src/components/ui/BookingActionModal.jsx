@@ -672,8 +672,8 @@ const BookingActionModal = ({
       >
         <div className="p-5 space-y-5" aria-busy="true">
           <div>
-            <p className="text-[13px] text-text-primary">{pv.treatmentName || pv.treatment || ''}</p>
-            <p className="text-[13px] text-text-secondary mt-0.5">{[pv.date, pv.startTime && pv.endTime ? `${pv.startTime.slice(0, 5)}–${pv.endTime.slice(0, 5)}` : ''].filter(Boolean).join(' · ')}</p>
+            <p className="text-sm text-text-primary">{pv.treatmentName || pv.treatment || ''}</p>
+            <p className="text-sm text-text-secondary mt-0.5">{[pv.date, pv.startTime && pv.endTime ? `${pv.startTime.slice(0, 5)}–${pv.endTime.slice(0, 5)}` : ''].filter(Boolean).join(' · ')}</p>
           </div>
           {[0, 1, 2, 3].map((i) => (
             <div key={i} className="space-y-2 animate-pulse">
@@ -875,12 +875,12 @@ const BookingActionModal = ({
   const primaryBtn = 'h-9 px-3 shrink-0 text-sm font-body font-body-medium bg-[#1b1b1b] text-white rounded-[10px] hover:opacity-90 disabled:opacity-50 spa-transition-fast whitespace-nowrap';
   const panelFooter = panelConfirm ? (
     <div key="confirm" role="alertdialog" aria-label="Unsaved changes" className="flex items-center gap-3">
-      <p className="flex-1 min-w-0 text-[13px] text-text-primary">Discard unsaved changes?</p>
-      <button type="button" onClick={() => setPanelConfirm(null)} className="h-9 px-3 text-[13px] font-body font-body-medium border border-border rounded-spa hover:bg-background spa-transition-fast whitespace-nowrap">Keep editing</button>
+      <p className="flex-1 min-w-0 text-sm text-text-primary">Discard unsaved changes?</p>
+      <button type="button" onClick={() => setPanelConfirm(null)} className="h-9 px-3 text-sm font-body font-body-medium border border-border rounded-spa hover:bg-background spa-transition-fast whitespace-nowrap">Keep editing</button>
       <button
         type="button"
         onClick={() => { const c = panelConfirm; setPanelConfirm(null); if (c.type === 'switch') c.action?.(); else onClose?.(); }}
-        className="h-9 px-3 text-[13px] font-body font-body-medium bg-text-primary text-white rounded-spa hover:opacity-90 spa-transition-fast whitespace-nowrap"
+        className="h-9 px-3 text-sm font-body font-body-medium bg-text-primary text-white rounded-spa hover:opacity-90 spa-transition-fast whitespace-nowrap"
       >
         Discard
       </button>
@@ -888,23 +888,23 @@ const BookingActionModal = ({
   ) : isPanel && newBookingMode ? (
     <div key="form-actions" className="flex items-center gap-2 flex-nowrap whitespace-nowrap">
       <button type="button" onClick={handleNewBookingSubmit} disabled={newBookingSubmitting || !!newBookingBlockMsg || (newBookingMode !== 'add-treatment' && !(newBookingForm.date && newBookingForm.startTime))} className={primaryBtn}>{bookingFormSubmitLabel(newBookingMode, newBookingForm, format12h)}</button>
-      <button type="button" onClick={() => setNewBookingMode(null)} className="h-9 px-3 shrink-0 text-[13px] font-body font-body-medium text-text-primary rounded-spa hover:bg-background spa-transition-fast whitespace-nowrap">Cancel</button>
+      <button type="button" onClick={() => setNewBookingMode(null)} className="h-9 px-3 shrink-0 text-sm font-body font-body-medium text-text-primary rounded-spa hover:bg-background spa-transition-fast whitespace-nowrap">Cancel</button>
     </div>
   ) : isPanel && showExtendPanel ? (
     <div key="extend-actions" className="flex items-center gap-2 flex-nowrap whitespace-nowrap">
       <button type="button" onClick={() => extendChoice && handleExtendTreatment(extendChoice)} disabled={extendSubmitting || !extendChoice} className={primaryBtn}>{extendChoice ? `Extend to ${extendChoice.duration_minutes} min` : 'Extend'}</button>
-      <button type="button" onClick={() => setShowExtendPanel(false)} className="h-9 px-3 shrink-0 text-[13px] font-body font-body-medium text-text-primary rounded-spa hover:bg-background spa-transition-fast whitespace-nowrap">Cancel</button>
+      <button type="button" onClick={() => setShowExtendPanel(false)} className="h-9 px-3 shrink-0 text-sm font-body font-body-medium text-text-primary rounded-spa hover:bg-background spa-transition-fast whitespace-nowrap">Cancel</button>
     </div>
   ) : isPanel && activeTab === 'history' ? (
     <div key="history-actions" className="flex items-center gap-2">
-      <button type="button" onClick={requestPanelClose} className="h-9 px-3 shrink-0 text-[13px] font-body font-body-medium text-text-primary border border-border rounded-spa hover:bg-background spa-transition-fast whitespace-nowrap">Close</button>
+      <button type="button" onClick={requestPanelClose} className="h-9 px-3 shrink-0 text-sm font-body font-body-medium text-text-primary border border-border rounded-spa hover:bg-background spa-transition-fast whitespace-nowrap">Close</button>
     </div>
   ) : isPanel && activeTab === 'discount' ? (
     <div key="discount-actions" className="flex items-center gap-2 flex-nowrap whitespace-nowrap">
       {(() => {
         const { view } = getDiscountView(booking, relatedBookings);
-        const plainBtn = 'h-9 px-3 shrink-0 text-[13px] font-body font-body-medium text-text-primary rounded-spa hover:bg-background spa-transition-fast whitespace-nowrap';
-        const neutralBtn = 'h-9 px-3 shrink-0 text-[13px] font-body font-body-medium text-text-primary border border-border rounded-spa hover:bg-background spa-transition-fast whitespace-nowrap';
+        const plainBtn = 'h-9 px-3 shrink-0 text-sm font-body font-body-medium text-text-primary rounded-spa hover:bg-background spa-transition-fast whitespace-nowrap';
+        const neutralBtn = 'h-9 px-3 shrink-0 text-sm font-body font-body-medium text-text-primary border border-border rounded-spa hover:bg-background spa-transition-fast whitespace-nowrap';
         if (view === 'closed') return <button type="button" onClick={requestPanelClose} className={neutralBtn}>Close</button>;
         const applyDisabled = isLoading || checkedRowIds.length === 0 || checkedRowIds.some((id) => !(resolveRowDiscount(id).value > 0)) || !discountReason.trim()
           || discountExceedsCap || (discountExceedsLimit && !selectedApprover);
@@ -964,7 +964,7 @@ const BookingActionModal = ({
                     disabled={it.disabled}
                     title={it.disabled ? it.reason : undefined}
                     onClick={() => { setMoreOpen(false); it.run(); }}
-                    className={`w-full flex items-center gap-2 px-3 h-9 text-[13px] font-body text-left hover:bg-background disabled:opacity-40 ${it.danger ? 'text-error' : 'text-text-primary'}`}
+                    className={`w-full flex items-center gap-2 px-3 h-9 text-sm font-body text-left hover:bg-background disabled:opacity-40 ${it.danger ? 'text-error' : 'text-text-primary'}`}
                   >
                     <Icon name={it.icon} size={14} className={it.danger ? 'text-error' : 'text-text-tertiary'} />
                     <span>{it.label}</span>
@@ -1000,7 +1000,7 @@ const BookingActionModal = ({
             role="tab"
             aria-selected={activeTab === tab.id}
             onClick={() => { setActiveTab(tab.id); setActionError(null); if (tab.id !== 'details') setIsEditing(false); }}
-            className={`h-10 inline-flex items-center text-sm border-b-2 -mb-px spa-transition-fast whitespace-nowrap ${
+            className={`h-[42px] inline-flex items-center text-sm border-b-2 spa-transition-fast whitespace-nowrap ${
               activeTab === tab.id ? 'border-[#1b1b1b] text-text-primary font-semibold' : 'border-transparent text-text-secondary font-medium hover:text-text-primary'
             }`}
           >

@@ -19,3 +19,6 @@ body {
   /* Tailwind 3's preflight left table cells at the browser's 1px padding; v4 zeroes it. */
   th, td { padding: 1px; }
 }
+
+/* The booking panel (CMD-226) is portalled with .cal-board; its utility text sizes (text-sm, text-xs) each carry their own line-height, so the board's 1.45 has to win: unlayered, outside @layer base. */
+[data-side-panel].cal-board * { line-height: 1.45; }

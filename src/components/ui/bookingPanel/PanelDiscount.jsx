@@ -14,12 +14,12 @@ const TONES = {
   gray: { bg: '#f7f7f7', bd: 'var(--color-border)', ink: 'var(--color-text-primary)', icon: 'Lock' },
   green: { bg: '#eef8ee', bd: '#bce0bb', ink: '#00490b', icon: 'CheckCircle' },
 };
-const input = 'h-8 px-2.5 rounded-lg border border-black/15 bg-surface text-[13px] text-text-primary tabular-nums focus:outline-none focus:border-[#1b1b1b]';
+const input = 'h-8 px-2.5 rounded-lg border border-black/15 bg-surface text-sm text-text-primary tabular-nums focus:outline-none focus:border-[#1b1b1b]';
 
 function Note({ tone, title, children, role }) {
   const t = TONES[tone];
   return (
-    <div role={role || (tone === 'red' ? 'alert' : 'status')} className="flex gap-2.5 p-3 rounded-[10px] text-[13px]" style={{ background: t.bg, border: `1px solid ${t.bd}` }}>
+    <div role={role || (tone === 'red' ? 'alert' : 'status')} className="flex gap-2.5 p-3 rounded-[10px] text-sm" style={{ background: t.bg, border: `1px solid ${t.bd}` }}>
       <Icon name={t.icon} size={16} className="shrink-0 mt-px" style={{ color: t.ink }} />
       <div className="flex flex-col gap-1 min-w-0">
         <span className="font-semibold" style={{ color: t.ink }}>{title}</span>
@@ -31,7 +31,7 @@ function Note({ tone, title, children, role }) {
 
 function Money({ rows }) {
   return (
-    <div className="flex flex-col text-[13px]">
+    <div className="flex flex-col text-sm">
       {rows.map(([k, v, strong]) => (
         <div key={k} className={`flex justify-between py-1.5 tabular-nums ${strong ? 'border-t border-border font-semibold' : ''}`}><span>{k}</span><span>{v}</span></div>
       ))}
@@ -40,7 +40,7 @@ function Money({ rows }) {
 }
 
 const Small = ({ children }) => <p className="text-[12px] text-text-secondary">{children}</p>;
-const Label = ({ children }) => <p className="text-[13px] font-medium text-text-primary mb-1.5">{children}</p>;
+const Label = ({ children }) => <p className="text-sm font-medium text-text-primary mb-1.5">{children}</p>;
 
 export default function PanelDiscount({ ctx }) {
   const {
@@ -110,11 +110,11 @@ export default function PanelDiscount({ ctx }) {
           {applied.map((r) => (
             <div key={r.id} className="flex items-center gap-2.5 py-2.5 border-t border-border">
               <div className="flex-1 min-w-0">
-                <div className="text-[13px] font-semibold">{r.name}</div>
+                <div className="text-sm font-semibold">{r.name}</div>
                 <div className="text-[12px] text-text-secondary">{[`${rate(r)}%`, r.reason].filter(Boolean).join(' · ')}</div>
               </div>
-              <span className="text-[13px] tabular-nums">− {npr(r.discount)}</span>
-              <button type="button" disabled={isLoading} onClick={() => remove(r)} className="h-7 px-2.5 text-[13px] font-medium rounded-lg hover:bg-background disabled:opacity-50">Remove</button>
+              <span className="text-sm tabular-nums">− {npr(r.discount)}</span>
+              <button type="button" disabled={isLoading} onClick={() => remove(r)} className="h-7 px-2.5 text-sm font-medium rounded-lg hover:bg-background disabled:opacity-50">Remove</button>
             </div>
           ))}
         </div>
@@ -147,7 +147,7 @@ export default function PanelDiscount({ ctx }) {
           <div role="group" aria-label="Discount type" className="inline-flex gap-0.5 p-0.5 rounded-[10px] bg-background">
             {[['percentage', 'Percent'], ['fixed', 'NPR']].map(([type, label]) => (
               <button key={type} type="button" aria-pressed={discountType === type} onClick={() => setDiscountType(type)}
-                className={`h-8 px-3.5 rounded-lg text-[13px] font-medium ${discountType === type ? 'bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.12)]' : ''}`}>{label}</button>
+                className={`h-8 px-3.5 rounded-lg text-sm font-medium ${discountType === type ? 'bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.12)]' : ''}`}>{label}</button>
             ))}
           </div>
           <input
@@ -157,7 +157,7 @@ export default function PanelDiscount({ ctx }) {
             onChange={(e) => { setDiscountValue(e.target.value); setDiscountError(null); }}
             placeholder={discountType === 'percentage' ? `Max ${discountLimitLabel}` : 'NPR'}
           />
-          <span className="text-[13px] text-text-secondary">{multi ? 'for every ticked treatment' : 'off this treatment'}</span>
+          <span className="text-sm text-text-secondary">{multi ? 'for every ticked treatment' : 'off this treatment'}</span>
         </div>
       </div>
 
@@ -177,7 +177,7 @@ export default function PanelDiscount({ ctx }) {
                   {on && <Icon name="Check" size={12} strokeWidth={3} />}
                 </button>
                 <div className="min-w-0">
-                  <div className="text-[13px] font-semibold">{r.name}</div>
+                  <div className="text-sm font-semibold">{r.name}</div>
                   <div className="text-[12px] text-text-secondary">{[r.when, r.who].filter(Boolean).join(' · ')} · {npr(r.base)}</div>
                   {on && (
                     <div className="mt-1.5 text-[12px]">
@@ -194,7 +194,7 @@ export default function PanelDiscount({ ctx }) {
                   )}
                 </div>
                 <div className="text-right tabular-nums">
-                  <div className="text-[13px] font-semibold">{npr(live ? Math.max(r.base - plan.amount, 0) : Math.max(r.base - (r.status === 'pending' ? 0 : r.discount), 0))}</div>
+                  <div className="text-sm font-semibold">{npr(live ? Math.max(r.base - plan.amount, 0) : Math.max(r.base - (r.status === 'pending' ? 0 : r.discount), 0))}</div>
                   {live && <div className="text-[12px] text-text-secondary">{Math.round(plan.effPercent * 10) / 10}%{plan.hasOverride ? ' · own rate' : ''}</div>}
                 </div>
               </div>
@@ -208,7 +208,7 @@ export default function PanelDiscount({ ctx }) {
         <Label>{discountExceedsLimit ? 'Remarks' : 'Reason'} <span className="text-error">*</span></Label>
         <textarea rows={2} value={discountReason} onChange={(e) => setDiscountReason(e.target.value)} aria-label="Reason"
           placeholder={discountExceedsLimit ? 'Add remarks for the approver…' : 'Why? Shown on the receipt record and in Reports › Discounts'}
-          className="w-full px-3 py-2.5 rounded-[10px] border border-black/15 bg-surface text-[13px] resize-none focus:outline-none focus:border-[#1b1b1b]" />
+          className="w-full px-3 py-2.5 rounded-[10px] border border-black/15 bg-surface text-sm resize-none focus:outline-none focus:border-[#1b1b1b]" />
       </div>
 
       <Money rows={money} />

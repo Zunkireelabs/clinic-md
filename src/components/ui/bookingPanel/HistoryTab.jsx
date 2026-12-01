@@ -31,22 +31,22 @@ const HistoryTab = ({ ctx }) => {
   };
 
   const undoId = noUndo ? null : undoRowId(rows, userRole);
-  if (rows === null) return <p className="text-[13px] text-text-secondary">Loading…</p>;
+  if (rows === null) return <p className="text-sm text-text-secondary">Loading…</p>;
   return (
     <div>
-      {error && <p role="alert" className="mb-3 text-[13px] text-error">{error}</p>}
-      {rows.length === 0 && !error && <p className="text-[13px] text-text-secondary">Nothing has been done to this booking yet.</p>}
+      {error && <p role="alert" className="mb-3 text-sm text-error">{error}</p>}
+      {rows.length === 0 && !error && <p className="text-sm text-text-secondary">Nothing has been done to this booking yet.</p>}
       {rows.map((row) => {
         const who = historyActor(row);
         return (
           <div key={row.id} className="flex gap-3 py-2.5 border-t border-border first:border-t-0">
-            <span className="shrink-0 w-24 text-[13px] text-text-secondary">{historyWhen(row)}</span>
+            <span className="shrink-0 w-24 text-sm text-text-secondary">{historyWhen(row)}</span>
             <span className="flex-1 min-w-0 flex flex-col gap-1">
-              <span className={who.agent ? 'self-start px-2 rounded-full bg-[var(--agent-muted,#efe9ff)] text-[12px]' : 'text-[13px] font-medium'}>{who.text}</span>
+              <span className={who.agent ? 'self-start px-2 rounded-full bg-[var(--agent-muted,#efe9ff)] text-[12px]' : 'text-sm font-medium'}>{who.text}</span>
               <span className={`text-[14px] ${row.undone ? 'line-through text-text-secondary' : ''}`}>{describeHistoryEvent(row)}{row.undone && <span className="no-underline ml-2 text-[12px]">Undone</span>}</span>
             </span>
             {row.id === undoId && (
-              <button type="button" disabled={busyId === row.id} onClick={() => undo(row)} className="self-start text-[13px] font-medium underline disabled:opacity-50">Undo</button>
+              <button type="button" disabled={busyId === row.id} onClick={() => undo(row)} className="self-start text-sm font-medium underline disabled:opacity-50">Undo</button>
             )}
           </div>
         );
