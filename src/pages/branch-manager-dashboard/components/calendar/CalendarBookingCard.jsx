@@ -270,11 +270,6 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'dentist', 
                 {booking.dentistName}
               </div>
             )}
-            {isTall && columnMode === 'dentist' && booking.chairName && (
-              <div className="text-[11px] text-text-tertiary leading-tight truncate shrink-0">
-                {booking.chairName}
-              </div>
-            )}
           </>
         )}
       </div>

@@ -336,7 +336,7 @@ const CalendarGrid = ({
 
   const isMultiDay = days.length > 1;
 
-  // Visible hour range: branch hours padded by 1h each side, extended to include
+  // Visible hour range: the branch's open hour to its close hour (the board starts at the first row), extended to include
   // any booking on a displayed day that falls outside it. Falls back to 9–21.
   const { openHour, closeHour } = useMemo(() => {
     const hourOf = (t, fallback) => {
@@ -350,8 +350,6 @@ const CalendarGrid = ({
     let open = hourOf(branchHours?.openTime, 9);
     let closeMins = minsOf(branchHours?.closeTime);
     let close = closeMins == null ? 21 : Math.ceil(closeMins / 60);
-    open = Math.max(0, open - 1);
-    close = Math.min(24, close + 1);
     (bookings || []).forEach(b => {
       const date = b.date || (b.start_datetime ? b.start_datetime.split('T')[0] : null);
       if (!date || !days.includes(date)) return;
@@ -366,7 +364,7 @@ const CalendarGrid = ({
     return { openHour: open, closeHour: close };
   }, [branchHours, bookings, days]);
 
-  const TOP_PAD = 12;  // breathing room above the first hour line
+  const TOP_PAD = 0;  // the board's grid starts at the first hour line (kept as a constant: the drag and slot maths add it)
 
   const hours = useMemo(() => {
     const result = [];
@@ -1050,7 +1048,7 @@ const CalendarGrid = ({
 
   const renderTimeLabels = () => (
     <div className="shrink-0 border-r border-border relative bg-surface sticky left-0 z-header" style={{ width: TIME_COL_WIDTH }}>
-      {hours.map((hour) => (
+      {hours.filter((hour) => hour !== openHour).map((hour) => ( // the board draws no label on its first line
         <div key={hour} className="absolute w-full" style={{ top: (hour - openHour) * eHH + TOP_PAD }}>
           <span className="absolute -top-[7px] right-[7px] text-[11px] text-text-tertiary">
             {`${hour % 12 === 0 ? 12 : hour % 12} ${hour < 12 ? 'am' : 'pm'}`}
