@@ -80,7 +80,7 @@ const BookingSuccess = ({ bookingData }) => {
           Booking Confirmed!
         </h2>
         <p className="font-body font-body-normal text-lg text-text-secondary mb-4">
-          Your spa appointment has been successfully booked
+          Your dental appointment has been successfully booked
         </p>
         
         <div className="inline-flex items-center space-x-2 bg-success/10 text-success px-4 py-2 rounded-spa">

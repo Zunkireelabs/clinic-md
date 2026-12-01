@@ -542,7 +542,7 @@ const CustomerBookingFlow = () => {
               <BrandWordmark size="sm" />
             </div>
             <p className="font-body font-body-normal text-sm text-text-secondary mb-4">
-              Nepal's premier spa booking platform
+              Nepal's dental clinic booking platform
             </p>
             <div className="flex items-center justify-center space-x-6 text-xs text-text-secondary">
               <button className="hover:text-primary spa-transition-fast">Privacy Policy</button>

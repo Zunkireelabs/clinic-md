@@ -304,7 +304,7 @@ const CategoryManagementPanel = () => {
                 <Input
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  placeholder="e.g. Spa, Salon, Wellness"
+                  placeholder="e.g. Orthodontics, Hygiene, Implants"
                 />
               </div>
 
