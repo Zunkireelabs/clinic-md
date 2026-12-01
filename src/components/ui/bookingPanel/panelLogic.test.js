@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { formatTimeRange, getPanelSubline } from './panelFormat';
 import {
   hasBookingStarted, getNextStatuses, getBookingFlags, getDiscountLimits,
   resolveDiscountRows, getDiscountSummary, getCheckInState, nepalToday,
@@ -160,5 +161,27 @@ describe('check in (migration 041)', () => {
   it('hidden when 041 is not applied (no arrived_at column)', () => {
     expect(getCheckInState(c({ checkInSupported: false }), T)).toBeNull();
     expect(getCheckInState(null, T)).toBeNull();
+  });
+});
+
+describe('no-show after arrival', () => {
+  it('is offered before check in and withheld once arrivedAt is set', () => {
+    expect(getBookingFlags(b({ status: 'confirmed' })).nextStatuses).toContain('no show');
+    expect(getBookingFlags(b({ status: 'confirmed', arrivedAt: '2031-03-01T06:00:00Z' })).nextStatuses).toEqual(['in-progress', 'cancelled']);
+    expect(getBookingFlags(b({ status: 'pending' })).nextStatuses).toContain('no show');
+  });
+});
+
+describe('panel header subline', () => {
+  it('formats time ranges across am/pm', () => {
+    expect(formatTimeRange('12:15:00', 45)).toBe('12:15–1:00pm');
+    expect(formatTimeRange('11:30', 45)).toBe('11:30am–12:15pm');
+    expect(formatTimeRange('09:00', 0)).toBe('9:00am');
+    expect(formatTimeRange('', 30)).toBe('');
+  });
+  it('joins day, time, practitioners and chair, skipping what is missing', () => {
+    const bk = { date: '2026-11-24', time: '12:15', duration: '45 min', dentists: [{ name: 'Dr. Ritu Joshi' }], chairName: 'Chair 2' };
+    expect(getPanelSubline(bk)).toBe('Tue 24 Nov · 12:15–1:00pm · Dr. Ritu Joshi · Chair 2');
+    expect(getPanelSubline({ date: '2026-11-24', time: '12:15', duration: '', dentists: [], dentist: null })).toBe('Tue 24 Nov · 12:15pm');
   });
 });

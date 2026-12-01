@@ -4,13 +4,13 @@ import CustomSelect from '../CustomSelect';
 import Icon from '../../AppIcon';
 import { canOpenConsultation } from '../../../utils/consultationLoadError';
 import BlockOverlapWarning from '../BlockOverlapWarning';
-import { AlertsBlock } from '../../../pages/branch-manager-dashboard/components/calendar/BookingHoverCard';
+import PanelSummary from './PanelSummary';
 import { hasBookingStarted } from '../bookingPanel/panelLogic';
 import { to12h, formatCreatedAt, STATUS_STYLES } from './panelFormat';
 
 // Moved verbatim out of BookingActionModal.jsx (CMD-216 split). `ctx` is the modal's scope.
 const DetailsTab = ({ ctx }) => {
-  const { actionError, aiConsultationOn, booking, checkInState, handleCheckIn, creator, customerReferral, dentists, editBlockMsg, editError, editForm, handleResolveReferralReward, handleStatusUpdate, inputClasses, isEditing, isLoading, isLocked, isMutationBlocked, isPanel, isSettled, isTerminal, isTreatmentStarted, navigate, nextStatuses, noShowGated, notes, onEditBooking, orgSlug, previewBooking, referredByOpen, rewardAmount, rewardError, rewardSubmitting, selectedTreatment, setActiveTab, setEditForm, setPendingStatus, setReferredByOpen, setRewardAmount, startEditing, treatments, userRole, variant, wideBody } = ctx;
+  const { actionError, aiConsultationOn, booking, checkInState, handleCheckIn, creator, isAssignmentBlocked, customerReferral, dentists, editBlockMsg, editError, editForm, handleResolveReferralReward, handleStatusUpdate, inputClasses, isEditing, isLoading, isLocked, isMutationBlocked, isPanel, isSettled, isTerminal, isTreatmentStarted, navigate, nextStatuses, noShowGated, notes, onEditBooking, orgSlug, previewBooking, referredByOpen, rewardAmount, rewardError, rewardSubmitting, selectedTreatment, setActiveTab, setEditForm, setPendingStatus, setReferredByOpen, setRewardAmount, startEditing, treatments, userRole, variant, wideBody } = ctx;
   return (
               <div className={isPanel ? 'space-y-5' : 'space-y-4 sm:space-y-6'}>
                 {/* Lock / Immutability Banner — payment-aware on Completed so it complements the Record Payment button */}
@@ -88,116 +88,21 @@ const DetailsTab = ({ ctx }) => {
                 </div>
                 )}
 
-                {isPanel && !isEditing && (() => {
-                  // Alerts / previous due come from the calendar card's data (the panel's own fetch doesn't carry them).
-                  const extras = previewBooking && (previewBooking.bookingId || previewBooking.id) === booking.bookingId ? previewBooking : null;
-                  const dlist = (booking.dentists?.length > 0 ? booking.dentists : [booking.dentist]).filter(Boolean);
-                  const mins = parseInt(booking.duration, 10) || 0;
-                  const [sh, sm] = (booking.time || booking.startTime || '').slice(0, 5).split(':').map(Number);
-                  const startM = Number.isFinite(sh) ? sh * 60 + (sm || 0) : null;
-                  const fmt = (m) => `${(Math.floor(m / 60) % 12) || 12}:${String(m % 60).padStart(2, '0')}`;
-                  const ap = (m) => (Math.floor(m / 60) % 24 >= 12 ? 'pm' : 'am');
-                  let range = '';
-                  if (startM !== null) {
-                    const endM = startM + mins;
-                    range = !mins ? `${fmt(startM)}${ap(startM)}`
-                      : ap(startM) === ap(endM) ? `${fmt(startM)}–${fmt(endM)}${ap(endM)}`
-                      : `${fmt(startM)}${ap(startM)}–${fmt(endM)}${ap(endM)}`;
-                  }
-                  const dObj = booking.date ? new Date(`${booking.date}T00:00:00`) : null;
-                  const dateLabel = dObj && !Number.isNaN(dObj.getTime())
-                    ? dObj.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '')
-                    : (booking.date || '');
-                  const pay = booking.paymentStatus === 'paid' ? { label: 'Paid', cls: 'bg-success/10 text-success' }
-                    : booking.paymentStatus === 'partial' ? { label: 'Partially paid', cls: 'bg-warning/10 text-warning' }
-                    : { label: 'Unpaid', cls: 'bg-warning/10 text-warning' };
-                  const npr = (n) => `NPR ${Number(n || 0).toLocaleString('en-IN')}`;
-                  const phone = booking.customerPhone ? String(booking.customerPhone).replace(/^(\+?977)?[-\s]?(\d{10})$/, '+977 $2') : '';
-                  const copy = (v) => { try { navigator.clipboard?.writeText(v); } catch (_) { /* clipboard unavailable */ } };
-                  const copyBtn = (value, label) => (
-                    <button type="button" onClick={() => copy(value)} aria-label={label} title={label}
-                      className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded-spa text-text-tertiary hover:text-primary hover:bg-background spa-transition-fast">
-                      <Icon name="Copy" size={12} />
-                    </button>
-                  );
-                  const sectionHead = 'font-body font-medium text-xs uppercase tracking-wider text-text-tertiary whitespace-nowrap';
-                  return (
-                    <>
-                      <div className="space-y-2" data-booking-summary>
-                        <p className="font-body text-[15px] font-semibold text-text-primary">{dateLabel}{range ? ` · ${range}` : ''}</p>
-                        <p className="font-body text-[13px] text-text-secondary">{booking.treatment}{mins ? ` · ${mins} min` : ''}</p>
-                        {checkInState === 'arrived' && (
-                          <p className="flex items-center gap-2 text-[13px] text-text-primary" data-arrived>
-                            <Icon name="CheckCircle" size={14} className="text-success shrink-0" />
-                            <span>Arrived at {new Date(booking.arrivedAt).toLocaleTimeString('en-US', { timeZone: 'Asia/Kathmandu', hour: 'numeric', minute: '2-digit' }).toLowerCase()}</span>
-                            {handleCheckIn && !isLoading && <button type="button" onClick={() => handleCheckIn(true)} className="text-primary hover:underline">Undo</button>}
-                          </p>
-                        )}
-                        {(dlist.length > 0 || booking.chairName) && (
-                          <div className="flex items-center gap-2 text-[13px] text-text-primary min-w-0">
-                            {dlist.length > 0 && (
-                              <span className="flex -space-x-1.5 shrink-0">
-                                {dlist.map((t) => (
-                                  <span key={t.id} className="w-5 h-5 rounded-full bg-gray-100 text-gray-700 ring-2 ring-surface flex items-center justify-center text-[9px] font-medium">
-                                    {String(t.name || '').split(/\s+/).filter((w) => w && !/^dr\.?$/i.test(w)).slice(0, 2).map((w) => w[0]).join('').toUpperCase()}
-                                  </span>
-                                ))}
-                              </span>
-                            )}
-                            <span className="truncate">{dlist.map((t) => t.name).join(', ')}{booking.chairName ? `${dlist.length ? ' · ' : ''}${booking.chairName}` : ''}</span>
-                          </div>
-                        )}
-                        <div className="flex items-center flex-wrap gap-x-2 gap-y-1">
-                          <span className="font-body text-[13px] font-medium text-text-primary tabular-nums">{npr(booking.finalAmount ?? booking.baseAmount)}</span>
-                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${pay.cls}`}>{pay.label}</span>
-                          {booking.paymentStatus !== 'paid' && (
-                            <button type="button" onClick={() => setActiveTab('payment')} className="text-[13px] text-primary hover:underline">Collect payment →</button>
-                          )}
-                          {booking.discountAmount > 0 && <span className="text-xs text-text-tertiary tabular-nums">−{npr(booking.discountAmount)} discount</span>}
-                          {extras?.previousDue?.amount > 0 && <span className="text-xs tabular-nums" style={{ color: '#7A5408' }}>· Prev. due {npr(extras.previousDue.amount)}</span>}
-                        </div>
-                      </div>
-
-                      <AlertsBlock patientNotes={extras?.patientNotes} specialRequests={booking.specialRequests} />
-
-                      <div className="border-t border-border pt-5 space-y-2">
-                        <div className="flex items-center justify-between">
-                          <h3 className={sectionHead}>Patient</h3>
-                          {!isMutationBlocked && onEditBooking && (
-                            <button onClick={startEditing} className="p-1.5 -mr-1.5 rounded-spa hover:bg-background spa-transition-fast text-text-secondary hover:text-primary" title="Edit booking details" aria-label="Edit booking details">
-                              <Icon name="Pencil" size={14} />
-                            </button>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <p className="font-body text-sm font-medium text-text-primary">{booking.customerName}</p>
-                          {booking.isNewCustomer && <span className="px-1.5 py-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-medium">New</span>}
-                        </div>
-                        {phone && (
-                          <div className="group flex items-center gap-2 text-[13px] text-text-primary">
-                            <Icon name="Phone" size={14} className="text-text-tertiary shrink-0" />
-                            <a href={`tel:${String(booking.customerPhone).replace(/\s/g, '')}`} className="hover:underline tabular-nums">{phone}</a>
-                            {copyBtn(phone, 'Copy phone')}
-                          </div>
-                        )}
-                        {booking.customerEmail && (
-                          <div className="group flex items-center gap-2 text-[13px] text-text-primary min-w-0">
-                            <Icon name="Mail" size={14} className="text-text-tertiary shrink-0" />
-                            <span className="break-all">{booking.customerEmail}</span>
-                            {copyBtn(booking.customerEmail, 'Copy email')}
-                          </div>
-                        )}
-                      </div>
-
-                      {booking.referredBy && (
-                        <div className="border-t border-border pt-5 space-y-2">
-                          <h3 className={sectionHead}>Referral</h3>
-                          <p className="text-[13px] text-text-primary"><span className="text-text-secondary">Referred by:</span> {booking.referredBy}</p>
-                        </div>
-                      )}
-                    </>
-                  );
-                })()}
+                {isPanel && !isEditing && (
+                  <PanelSummary
+                    booking={booking}
+                    extras={previewBooking && (previewBooking.bookingId || previewBooking.id) === booking.bookingId ? previewBooking : null}
+                    creator={creator}
+                    checkInState={checkInState}
+                    onUndoCheckIn={handleCheckIn ? () => handleCheckIn(true) : null}
+                    undoDisabled={isLoading}
+                    canChangePractitioner={!isAssignmentBlocked}
+                    onChangePractitioner={() => setActiveTab('assign')}
+                    onOpenChart={booking.customerId && orgSlug ? () => navigate(`/${orgSlug}/patients/${booking.customerId}`) : null}
+                    canEdit={!isMutationBlocked && !!onEditBooking}
+                    onStartEdit={startEditing}
+                  />
+                )}
 
                 {!(isPanel && !isEditing) && (
                 <>
@@ -481,20 +386,6 @@ const DetailsTab = ({ ctx }) => {
                   </div>
                 )}
 
-                {/* Panel meta line: booking number + created-by audit */}
-                {isPanel && !isEditing && (
-                  <div className="border-t border-border pt-4 group flex items-center flex-wrap gap-x-1 text-xs text-text-tertiary">
-                    <span className="tabular-nums">{booking.id}</span>
-                    {booking.id && (
-                      <button type="button" onClick={() => { try { navigator.clipboard?.writeText(String(booking.id)); } catch (_) { /* clipboard unavailable */ } }}
-                        aria-label="Copy booking number" title="Copy booking number"
-                        className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded-spa hover:text-primary hover:bg-background spa-transition-fast">
-                        <Icon name="Copy" size={12} />
-                      </button>
-                    )}
-                    {creator?.createdByName && <span>· Created by {creator.createdByName}{creator.createdAt ? ` · ${formatCreatedAt(creator.createdAt)}` : ''}</span>}
-                  </div>
-                )}
 
                 {/* Action error (status update failures) */}
                 {actionError && !editError && (

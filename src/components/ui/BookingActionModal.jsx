@@ -21,7 +21,7 @@ import AssignTab from './bookingPanel/AssignTab';
 import DiscountTab from './bookingPanel/DiscountTab';
 import PaymentTab from './bookingPanel/PaymentTab';
 import ExtendAndNewBookingPanels from './bookingPanel/ExtendAndNewBookingPanels';
-import { BOOKING_PANEL_WIDTH } from './bookingPanel/panelFormat';
+import { BOOKING_PANEL_WIDTH, getPanelSubline } from './bookingPanel/panelFormat';
 import { hasBookingStarted, getCheckInState, getBookingFlags, getDiscountLimits, resolveDiscountRows, getDiscountSummary } from './bookingPanel/panelLogic';
 
 const BookingActionModal = ({
@@ -767,11 +767,9 @@ const BookingActionModal = ({
   const statusKey = booking.status === 'in-progress' ? 'In-Progress' : booking.status === 'no show' ? 'No Show' : booking.status.charAt(0).toUpperCase() + booking.status.slice(1);
   const statusColors = getBookingStatusColors(statusKey);
   const panelTitle = (
-    <span className="flex items-center gap-2 min-w-0">
-      <span className="truncate">{booking.customerName}</span>
-      <span className="px-2 py-0.5 rounded-full text-[11px] font-medium capitalize shrink-0" style={{ backgroundColor: statusColors.fill, color: statusColors.text }}>
-        {booking.status.replace('-', ' ')}
-      </span>
+    <span className="block min-w-0">
+      <span className="block truncate">{booking.customerName}</span>
+      <span className="block truncate text-[13px] font-normal text-text-secondary mt-0.5">{getPanelSubline(booking)}</span>
     </span>
   );
 
@@ -821,6 +819,7 @@ const BookingActionModal = ({
     !isTerminal && !isLocked && nextStatuses.includes('cancelled') && { key: 'cancel', label: 'Cancel booking', icon: 'XCircle', danger: true, run: () => setPendingStatus('cancelled') },
   ].filter(Boolean);
 
+  const primaryBtn = 'h-9 px-4 shrink-0 text-[13px] font-body font-body-medium bg-[#1b1b1b] text-white rounded-spa hover:opacity-90 disabled:opacity-50 spa-transition-fast whitespace-nowrap';
   const panelFooter = panelConfirm ? (
     <div key="confirm" role="alertdialog" aria-label="Unsaved changes" className="flex items-center gap-3">
       <p className="flex-1 min-w-0 text-[13px] text-text-primary">Discard unsaved changes?</p>
@@ -839,19 +838,19 @@ const BookingActionModal = ({
         <>
           <div className="flex-1" />
           <Button variant="outline" size="sm" onClick={cancelEditing}>Cancel</Button>
-          <Button variant="primary" size="sm" onClick={handleSaveEdit} loading={isLoading} disabled={!!editBlockMsg}>Save changes</Button>
+          <button type="button" onClick={handleSaveEdit} disabled={isLoading || !!editBlockMsg} className={primaryBtn}>Save changes</button>
         </>
       ) : (
         <>
           {activeTab !== 'assign' && primaryAction && (
-            <Button variant="primary" size="sm" onClick={primaryAction.run} loading={isLoading} className="shrink-0">{primaryAction.label}</Button>
+            <button type="button" onClick={primaryAction.run} disabled={isLoading} className={primaryBtn}>{primaryAction.label}</button>
           )}
           {visibleSecondary.map((it) => (
             <button
               key={it.key}
               type="button"
               onClick={it.run}
-              className="h-9 px-3 flex items-center gap-1.5 text-[13px] font-body font-body-medium text-text-primary border border-border rounded-spa hover:bg-background spa-transition-fast shrink-0"
+              className="h-9 px-3 flex items-center gap-1.5 text-[13px] font-body font-body-medium text-text-primary border border-border rounded-spa hover:bg-background spa-transition-fast shrink-0 whitespace-nowrap"
             >
               {it.label}
             </button>
@@ -889,7 +888,7 @@ const BookingActionModal = ({
             )}
           </div>
           {activeTab === 'assign' && !isAssignmentBlocked ? (
-            <Button variant="primary" size="sm" onClick={handleAssignDentist} loading={isLoading} disabled={selectedDentists.length === 0 && !isDentistOptional}>Save assignment</Button>
+            <button type="button" onClick={handleAssignDentist} disabled={isLoading || (selectedDentists.length === 0 && !isDentistOptional)} className={primaryBtn}>Save assignment</button>
           ) : null}
         </>
       )}
@@ -897,15 +896,16 @@ const BookingActionModal = ({
   );
 
   // Equal-fit tab bar for the panel: never scrolls horizontally.
+  // Details · Payment · Discount (History arrives in commit 6). Dentists is no longer a tab: Practitioner › "change" opens it, and it shows here only while open.
   const panelTabs = [
-    { id: 'details', label: 'Details', icon: 'FileText' },
-    { id: 'assign', label: 'Dentists', icon: 'UserCheck' },
-    { id: 'discount', label: 'Discount', icon: 'Percent' },
-    { id: 'payment', label: 'Payment', icon: 'CreditCard' },
+    { id: 'details', label: 'Details' },
+    { id: 'payment', label: 'Payment' },
+    { id: 'discount', label: 'Discount' },
+    ...(activeTab === 'assign' ? [{ id: 'assign', label: 'Practitioner' }] : []),
   ];
   const panelTabsNode = (
     <div className="sticky top-0 z-10 bg-surface border-b border-border">
-      <nav className="grid grid-cols-4" role="tablist">
+      <nav className="flex gap-5 px-5" role="tablist" aria-label="Booking sections">
         {panelTabs.map((tab) => (
           <button
             key={tab.id}
@@ -913,12 +913,11 @@ const BookingActionModal = ({
             role="tab"
             aria-selected={activeTab === tab.id}
             onClick={() => { setActiveTab(tab.id); setActionError(null); if (tab.id !== 'details') setIsEditing(false); }}
-            className={`h-11 flex items-center justify-center gap-1.5 text-[13px] font-body font-body-medium border-b-2 -mb-px spa-transition-fast whitespace-nowrap ${
-              activeTab === tab.id ? 'border-primary text-primary' : 'border-transparent text-text-secondary hover:text-text-primary'
+            className={`h-10 inline-flex items-center text-[13px] border-b-2 -mb-px spa-transition-fast whitespace-nowrap ${
+              activeTab === tab.id ? 'border-[#1b1b1b] text-text-primary font-semibold' : 'border-transparent text-text-secondary font-medium hover:text-text-primary'
             }`}
           >
-            <Icon name={tab.icon} size={14} />
-            <span>{tab.label}</span>
+            {tab.label}
           </button>
         ))}
       </nav>

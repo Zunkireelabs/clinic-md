@@ -54,7 +54,8 @@ export function getBookingFlags(booking) {
     // Dentist/chair lock once treatment starts (or terminal/day-closed), NOT merely because paid.
     isAssignmentBlocked: isTerminal || isLocked || isTreatmentStarted,
     rebookLabel: isTerminal ? 'Rebook' : 'Reschedule',
-    nextStatuses: getNextStatuses(booking.status),
+    // A patient who has arrived (checked in) can't be marked a no-show.
+    nextStatuses: getNextStatuses(booking.status).filter((st) => !(st === 'no show' && booking.arrivedAt)),
     // Payment also allowed on Completed; only day-lock and already-paid block it.
     canPay: ['confirmed', 'in-progress', 'completed'].includes(booking.status) && booking.paymentStatus !== 'paid' && !isLocked,
     // 'partial' stays discountable; paid is locked.

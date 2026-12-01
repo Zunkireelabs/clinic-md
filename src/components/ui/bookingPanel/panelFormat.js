@@ -33,3 +33,29 @@ export const STATUS_STYLES = {
   'no show': 'bg-gray-100 text-gray-500',
 };
 
+
+// "12:15–1:00pm" / "11:30am–12:15pm" / "12:15pm" from a start "HH:MM[:SS]" and a duration in minutes (0 or unknown = start only).
+export function formatTimeRange(startTime, minutes) {
+  if (!startTime) return '';
+  const [sh, sm] = String(startTime).slice(0, 5).split(':').map(Number);
+  if (!Number.isFinite(sh)) return '';
+  const startM = sh * 60 + (sm || 0);
+  const fmt = (m) => `${(Math.floor(m / 60) % 12) || 12}:${String(m % 60).padStart(2, '0')}`;
+  const ap = (m) => (Math.floor(m / 60) % 24 >= 12 ? 'pm' : 'am');
+  if (!minutes) return `${fmt(startM)}${ap(startM)}`;
+  const endM = startM + minutes;
+  return ap(startM) === ap(endM) ? `${fmt(startM)}–${fmt(endM)}${ap(endM)}` : `${fmt(startM)}${ap(startM)}–${fmt(endM)}${ap(endM)}`;
+}
+
+// "Tue 24 Nov" from "2026-11-24" ('' when unparseable).
+export function formatDayLabel(dateStr) {
+  const d = dateStr ? new Date(`${dateStr}T00:00:00`) : null;
+  return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '') : (dateStr || '');
+}
+
+// The panel header's second line: "Tue 24 Nov · 12:15–1:00pm · Dr. Ritu Joshi · Chair 2" (parts that are missing are left out).
+export function getPanelSubline(booking) {
+  const mins = parseInt(booking?.duration, 10) || 0;
+  const dentists = (booking?.dentists?.length > 0 ? booking.dentists : [booking?.dentist]).filter(Boolean).map((t) => t.name).join(', ');
+  return [formatDayLabel(booking?.date), formatTimeRange(booking?.time || booking?.startTime, mins), dentists, booking?.chairName].filter(Boolean).join(' · ');
+}
