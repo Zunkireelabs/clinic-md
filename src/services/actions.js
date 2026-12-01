@@ -45,6 +45,12 @@ const ACTIONS = {
     args: ({ conversationId, userId, note }) => ({ p_conversation: conversationId, p_user: userId, p_note: note ?? null }),
   },
 
+  // ── Home Setup checklist (CMD-162): "Turn on confirmations and reminders" switches the follow-up agent on, then its playbooks. Existing RPCs (016); permissions stay in them. ──
+  'agent.set_enabled': {
+    rpc: 'act_agent_set_enabled',
+    args: ({ agent, branchId, enabled }) => ({ p_agent: agent, p_branch: branchId ?? null, p_enabled: enabled }),
+  },
+  'playbook.set_enabled': { rpc: 'act_playbook_set_enabled', args: ({ playbookId, enabled }) => ({ p_playbook: playbookId, p_enabled: enabled }) },
   // ── Home autonomy suggestion (CMD-164): "Move to level 2" is the existing 016 playbook action; "Not now" writes one audit row (031) that starts a 14-day quiet period. ──
   'playbook.set_level': { rpc: 'act_playbook_set_level', args: ({ playbookId, level }) => ({ p_playbook: playbookId, p_level: level }) },
   'autonomy.dismiss': { rpc: 'act_autonomy_dismiss', args: ({ playbookId }) => ({ p_playbook: playbookId }) },

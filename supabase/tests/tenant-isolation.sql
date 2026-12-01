@@ -4587,6 +4587,112 @@ BEGIN
                   AND (has_function_privilege('anon', p.oid, 'EXECUTE') OR EXISTS (SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE'))), NULL);
 END $hm$;
 
+-- ───────────────────────────── 3p. HOME SETUP CHECKLIST (migration 029, CMD-162) ─────────────────────────────
+-- home_setup(): a brand-new clinic (its own org, one admin login) starts with 0 of 5 steps done; each step flips only when its own real row appears.
+-- Hidden on purpose: specialty pack, clinic brain, patient import (no feature yet) -> total is 5, and no step has those keys.
+DO $hs$
+DECLARE
+  nn uuid := gen_random_uuid(); sfx text := substr(replace(gen_random_uuid()::text, '-', ''), 1, 8);
+  u_n uuid := gen_random_uuid(); u_n2 uuid := gen_random_uuid(); bn uuid; dn uuid; r jsonb; pb_conf uuid; pb_day uuid;
+BEGIN
+  IF to_regprocedure('public.home_setup()') IS NULL THEN
+    INSERT INTO t_res VALUES ('HOME', '-', 'migration-029 checks', 'INFO', 'skipped: 029 not applied'); RETURN;
+  END IF;
+  EXECUTE 'RESET ROLE';
+  INSERT INTO organizations (id, name, code, slug) VALUES (nn, 'Setup ' || sfx, 'S' || sfx, 'setup-' || sfx);
+  INSERT INTO auth.users (id, instance_id, aud, role, email, created_at, updated_at) VALUES
+    (u_n, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'setup-a-' || sfx || '@test.invalid', now(), now()),
+    (u_n2, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'setup-b-' || sfx || '@test.invalid', now(), now());
+  INSERT INTO public.users (id, email, full_name, role, org_id, is_active) VALUES (u_n, 'setup-a-' || sfx || '@test.invalid', 'Setup Owner', 'admin', nn, true);
+  INSERT INTO t_actor VALUES ('su_admin', u_n, nn, 'authenticated');
+
+  -- 1. a fresh clinic: nothing done, five steps, none of the hidden ones
+  r := pg_temp.act_run('su_admin', 'SELECT public.home_setup()', 0);
+  PERFORM pg_temp.h_chk('setup: a fresh clinic has 0 of 5 steps done', r ->> 'done' = '0' AND r ->> 'total' = '5' AND jsonb_array_length(r -> 'steps') = 5, r::text);
+  PERFORM pg_temp.h_chk('setup: the steps are hours, services, team, channels, reminders in that order (no pack, brain or import: no feature yet)',
+    (SELECT string_agg(e ->> 'key', ',' ORDER BY o) FROM jsonb_array_elements(r -> 'steps') WITH ORDINALITY x(e, o)) = 'hours,services,team,channels,reminders', r::text);
+  PERFORM pg_temp.h_chk('setup: the seeded follow_up agent is off and both playbooks are off', r #>> '{steps,4,detail,agent_on}' = 'false' AND jsonb_array_length(r #> '{steps,4,detail,playbooks}') = 2, (r #> '{steps,4}')::text);
+
+  -- 2. hours: an inactive branch does not count; a branch without hours is not done; every active branch needs both times
+  INSERT INTO branches (name, org_id, open_time, close_time, is_active) VALUES ('Closed ' || sfx, nn, '09:00', '18:00', false);
+  INSERT INTO branches (name, org_id) VALUES ('Main ' || sfx, nn) RETURNING id INTO bn;
+  r := pg_temp.act_run('su_admin', 'SELECT public.home_setup()', 0);
+  PERFORM pg_temp.h_chk('setup hours: an active branch with no hours is not done (an inactive one with hours does not help)', r #>> '{steps,0,done}' = 'false' AND jsonb_array_length(r #> '{steps,0,detail,branches}') = 1, (r #> '{steps,0}')::text);
+  UPDATE branches SET open_time = '09:00', close_time = '18:00' WHERE id = bn;
+  r := pg_temp.act_run('su_admin', 'SELECT public.home_setup()', 0);
+  PERFORM pg_temp.h_chk('setup hours: done once the branch has both times, with the range in the detail', r #>> '{steps,0,done}' = 'true' AND r #>> '{steps,0,detail,branches,0,open}' = '09:00' AND r #>> '{steps,0,detail,branches,0,close}' = '18:00', (r #> '{steps,0}')::text);
+  INSERT INTO branches (name, org_id) VALUES ('Second ' || sfx, nn);
+  r := pg_temp.act_run('su_admin', 'SELECT public.home_setup()', 0);
+  PERFORM pg_temp.h_chk('setup hours: a second active branch without hours makes it undone again', r #>> '{steps,0,done}' = 'false', (r #> '{steps,0}')::text);
+
+  -- 3. services: only an active treatment counts
+  INSERT INTO treatments (name, duration_minutes, price_npr, org_id, is_active) VALUES ('Old ' || sfx, 30, 100, nn, false);
+  r := pg_temp.act_run('su_admin', 'SELECT public.home_setup()', 0);
+  PERFORM pg_temp.h_chk('setup services: an inactive treatment does not count', r #>> '{steps,1,done}' = 'false' AND r #>> '{steps,1,detail,count}' = '0', (r #> '{steps,1}')::text);
+  INSERT INTO treatments (name, duration_minutes, price_npr, org_id) VALUES ('New ' || sfx, 30, 100, nn), ('New2 ' || sfx, 30, 100, nn);
+  r := pg_temp.act_run('su_admin', 'SELECT public.home_setup()', 0);
+  PERFORM pg_temp.h_chk('setup services: done with 2 active treatments, count 2', r #>> '{steps,1,done}' = 'true' AND r #>> '{steps,1,detail,count}' = '2', (r #> '{steps,1}')::text);
+
+  -- 4. team: an active dentist AND a second active login; the detail counts logins linked to a dentist
+  INSERT INTO dentists (branch_id, name, gender, org_id, is_active) VALUES (bn, 'Dr Inactive ' || sfx, 'Male', nn, false);
+  r := pg_temp.act_run('su_admin', 'SELECT public.home_setup()', 0);
+  PERFORM pg_temp.h_chk('setup team: an inactive dentist does not count', r #>> '{steps,2,done}' = 'false' AND r #>> '{steps,2,detail,dentists}' = '0', (r #> '{steps,2}')::text);
+  INSERT INTO dentists (branch_id, name, gender, org_id) VALUES (bn, 'Dr Active ' || sfx, 'Female', nn) RETURNING id INTO dn;
+  r := pg_temp.act_run('su_admin', 'SELECT public.home_setup()', 0);
+  PERFORM pg_temp.h_chk('setup team: a dentist but only the owner''s own login is not done', r #>> '{steps,2,done}' = 'false' AND r #>> '{steps,2,detail,people}' = '1', (r #> '{steps,2}')::text);
+  INSERT INTO public.users (id, email, full_name, role, branch_id, org_id, is_active, dentist_id) VALUES (u_n2, 'setup-b-' || sfx || '@test.invalid', 'Setup Dentist', 'practitioner', bn, nn, true, dn);
+  r := pg_temp.act_run('su_admin', 'SELECT public.home_setup()', 0);
+  PERFORM pg_temp.h_chk('setup team: done with 1 dentist and 2 logins, 1 login linked to a dentist', r #>> '{steps,2,done}' = 'true' AND r #>> '{steps,2,detail,people}' = '2' AND r #>> '{steps,2,detail,linked}' = '1' AND r #>> '{steps,2,detail,dentists}' = '1', (r #> '{steps,2}')::text);
+
+  -- 5. channels: only a connected account counts
+  INSERT INTO channel_accounts (org_id, channel, provider, sender, status) VALUES (nn, 'sms', 'test', '+977972' || lpad((random() * 999999)::int::text, 6, '0'), 'not_connected');
+  r := pg_temp.act_run('su_admin', 'SELECT public.home_setup()', 0);
+  PERFORM pg_temp.h_chk('setup channels: a not_connected account does not count', r #>> '{steps,3,done}' = 'false', (r #> '{steps,3}')::text);
+  INSERT INTO channel_accounts (org_id, channel, provider, sender, status) VALUES (nn, 'whatsapp', 'test', '+977973' || lpad((random() * 999999)::int::text, 6, '0'), 'connected');
+  r := pg_temp.act_run('su_admin', 'SELECT public.home_setup()', 0);
+  PERFORM pg_temp.h_chk('setup channels: done with one connected account, its channel in the detail', r #>> '{steps,3,done}' = 'true' AND r #> '{steps,3,detail,channels}' = '["whatsapp"]'::jsonb, (r #> '{steps,3}')::text);
+
+  -- 6. reminders: the follow_up agent AND one of the two playbooks
+  SELECT id INTO pb_conf FROM playbooks WHERE org_id = nn AND branch_id IS NULL AND key = 'booking_confirmation';
+  SELECT id INTO pb_day FROM playbooks WHERE org_id = nn AND branch_id IS NULL AND key = 'day_before_reminder';
+  PERFORM pg_temp.h_chk('setup reminders: the new clinic was seeded with both playbooks (018)', pb_conf IS NOT NULL AND pb_day IS NOT NULL, NULL);
+  UPDATE playbooks SET enabled = true WHERE id = pb_conf;
+  r := pg_temp.act_run('su_admin', 'SELECT public.home_setup()', 0);
+  PERFORM pg_temp.h_chk('setup reminders: a playbook on with the agent off is not done', r #>> '{steps,4,done}' = 'false', (r #> '{steps,4}')::text);
+  UPDATE playbooks SET enabled = false WHERE id = pb_conf;
+  UPDATE agent_settings SET enabled = true WHERE org_id = nn AND branch_id IS NULL AND agent = 'follow_up';
+  r := pg_temp.act_run('su_admin', 'SELECT public.home_setup()', 0);
+  PERFORM pg_temp.h_chk('setup reminders: the agent on with both playbooks off is not done', r #>> '{steps,4,done}' = 'false' AND r #>> '{steps,4,detail,agent_on}' = 'true', (r #> '{steps,4}')::text);
+  UPDATE playbooks SET enabled = true WHERE id = pb_day;
+  r := pg_temp.act_run('su_admin', 'SELECT public.home_setup()', 0);
+  PERFORM pg_temp.h_chk('setup reminders: done with the agent on and the day-before playbook on; hours stays undone (second branch), so 4 of 5', r #>> '{steps,4,done}' = 'true' AND r ->> 'done' = '4' AND r ->> 'total' = '5', r::text);
+  UPDATE branches SET open_time = '10:00', close_time = '17:00' WHERE org_id = nn AND open_time IS NULL;
+  r := pg_temp.act_run('su_admin', 'SELECT public.home_setup()', 0);
+  PERFORM pg_temp.h_chk('setup: all 5 steps done once every active branch has hours', r ->> 'done' = '5' AND r ->> 'total' = '5', r::text);
+
+  -- 7. who may ask
+  r := pg_temp.act_run('admin_of_OTHER_org', 'SELECT public.home_setup()', 0);
+  PERFORM pg_temp.h_chk('setup: another clinic''s admin sees only their own clinic (none of the new clinic''s branches)', r ? 'steps' AND NOT (r::text LIKE '%' || sfx || '%'), left(r::text, 300));
+  r := pg_temp.act_run('admin_viewer', 'SELECT public.home_setup()', 0);
+  PERFORM pg_temp.h_chk('setup: the read-only admin may read it', r ? 'steps', left(r::text, 200));
+  r := pg_temp.act_run('manager_2_branches', 'SELECT public.home_setup()', 0);
+  PERFORM pg_temp.h_chk('setup: a manager is refused (42501)', pg_temp.act_code(r) = 'raised:42501', r::text);
+  r := pg_temp.act_run('staff', 'SELECT public.home_setup()', 0);
+  PERFORM pg_temp.h_chk('setup: front desk is refused (42501)', pg_temp.act_code(r) = 'raised:42501', r::text);
+  IF EXISTS (SELECT 1 FROM t_actor WHERE name = 'practitioner') THEN
+    r := pg_temp.act_run('practitioner', 'SELECT public.home_setup()', 0);
+    PERFORM pg_temp.h_chk('setup: a practitioner is refused (42501)', pg_temp.act_code(r) = 'raised:42501', r::text);
+  END IF;
+  r := pg_temp.act_run('customer_no_staff_row', 'SELECT public.home_setup()', 0);
+  PERFORM pg_temp.h_chk('setup: a login with no staff row is refused (42501)', pg_temp.act_code(r) = 'raised:42501', r::text);
+  r := pg_temp.act_run('anon', 'SELECT public.home_setup()', 0);
+  PERFORM pg_temp.h_chk('setup: anon is denied', pg_temp.act_code(r) = 'raised:42501', r::text);
+  PERFORM pg_temp.h_chk('setup: home_setup is not executable by anon or PUBLIC',
+    NOT has_function_privilege('anon', 'public.home_setup()', 'EXECUTE')
+    AND NOT EXISTS (SELECT 1 FROM pg_proc p, aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a WHERE p.oid = 'public.home_setup()'::regprocedure AND a.grantee = 0 AND a.privilege_type = 'EXECUTE'), NULL);
+  PERFORM pg_temp.h_chk('setup: reading wrote nothing to action_log', NOT EXISTS (SELECT 1 FROM public.action_log WHERE org_id = nn), NULL);
+END $hs$;
+
 -- ───────────────────────────── 3q. HOME AUTONOMY SUGGESTION (migration 031, CMD-164) ─────────────────────────────
 -- home_needs_you computes the manager's "Move to level 2" suggestion at read time (no table, no generator); "Not now" is act_autonomy_dismiss (14-day cool-down read through a DEFINER helper).
 -- Own org with branches q1 and q2, a manager in each, front desk, practitioner, an owner; drafts seeded on the clinic-wide day_before_reminder playbook. Rolled back with the rest.
