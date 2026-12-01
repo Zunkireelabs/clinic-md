@@ -179,7 +179,7 @@ const MiniMonthCalendar = ({ selectedDate, onDateSelect, branchId }) => {
           disabled={pickerMode === 'years'}
           className="flex items-center gap-1 px-2 py-0.5 rounded-sm hover:bg-background spa-transition-fast disabled:cursor-default disabled:hover:bg-transparent"
         >
-          <span className="font-heading font-heading-semibold text-sm text-text-primary">{headerLabel}</span>
+          <span className="-semibold text-sm text-text-primary">{headerLabel}</span>
           {pickerMode !== 'years' && <Icon name="ChevronDown" size={12} className="text-text-secondary" />}
         </button>
         <button onClick={handleNextHeaderNav} className="p-1 rounded-sm hover:bg-background spa-transition-fast" aria-label="Next">

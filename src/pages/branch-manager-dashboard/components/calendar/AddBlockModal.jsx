@@ -146,8 +146,8 @@ const AddBlockModal = ({
       <p className="flex-1 min-w-0 text-[13px] text-text-primary">
         Move this block to {[formatShortDate(moveConfirm.day), format12h(slotTime(moveConfirm))].filter(Boolean).join(' · ')}?
       </p>
-      <button type="button" onClick={() => setMoveConfirm(null)} className="h-9 px-3 text-[13px] font-body font-body-medium border border-border rounded-spa hover:bg-background whitespace-nowrap">Keep here</button>
-      <button type="button" onClick={() => { applyRetarget(moveConfirm); setMoveConfirm(null); }} className="h-9 px-3 text-[13px] font-body font-body-medium bg-text-primary text-white rounded-spa hover:opacity-90 whitespace-nowrap">Move</button>
+      <button type="button" onClick={() => setMoveConfirm(null)} className="h-9 px-3 text-[13px] -medium border border-border rounded-spa hover:bg-background whitespace-nowrap">Keep here</button>
+      <button type="button" onClick={() => { applyRetarget(moveConfirm); setMoveConfirm(null); }} className="h-9 px-3 text-[13px] -medium bg-text-primary text-white rounded-spa hover:opacity-90 whitespace-nowrap">Move</button>
     </div>
   ) : null;
 
@@ -223,7 +223,7 @@ const AddBlockModal = ({
               <TextInput value={description} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. Lunch break, chair sterilisation..." />
             </Field>
 
-            <label className="flex items-center gap-2 text-[13px] font-body text-text-primary cursor-pointer">
+            <label className="flex items-center gap-2 text-[13px] text-text-primary cursor-pointer">
               <input
                 type="checkbox"
                 checked={preventOnlineBooking}

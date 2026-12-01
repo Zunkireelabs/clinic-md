@@ -9,7 +9,7 @@ const Item = ({ icon, children, action, onAction, agent = false }) => (
   <div className="flex-1 min-w-[260px] flex items-center gap-2.5 px-2.5 py-2 rounded-[10px] bg-surface" style={{ border: `1px solid ${LINE}` }}>
     <span className="shrink-0 w-6 h-6 rounded-full flex items-center justify-center" style={{ background: '#fae19e', color: '#4b3900' }}><Icon name={icon} size={13} /></span>
     <span className="flex-1 min-w-0 text-[13px] leading-[1.3] text-text-primary">{children}</span>
-    <button type="button" onClick={onAction} className="shrink-0 inline-flex items-center gap-1 h-7 px-2.5 rounded-[8px] text-xs font-semibold"
+    <button type="button" onClick={onAction} className="shrink-0 inline-flex items-center gap-1 h-7 px-2.5 rounded-[8px] text-[12px] font-semibold"
       style={agent ? { background: '#F1EAFF', color: '#5A1FCF' } : { background: 'rgba(0,0,0,0.06)', color: '#000' }}>
       {agent && <Icon name="Sparkle" size={12} />}{action}
     </button>

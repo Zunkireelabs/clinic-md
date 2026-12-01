@@ -47,7 +47,7 @@ const EmptySlotChoiceMenu = ({ x, y, options, onClose }) => {
           type="button"
           role="menuitem"
           onClick={() => { onClose(); opt.onSelect(); }}
-          className="w-full flex items-center gap-2 px-3 text-[13px] font-body text-text-primary hover:bg-background text-left"
+          className="w-full flex items-center gap-2 px-3 text-[13px] text-text-primary hover:bg-background text-left"
           style={{ height: ITEM_HEIGHT }}
         >
           <Icon name={opt.icon} size={15} className="text-text-secondary shrink-0" />

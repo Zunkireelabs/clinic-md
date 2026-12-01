@@ -42,11 +42,11 @@ function ManualBlockOverlay({ range, blockTop, blockHeight, onDeleteClick, onRes
         ...dragStyle,
       }}
     >
-      <div className="font-body text-[11px] leading-tight text-text-secondary truncate pr-4">
+      <div className="text-[11px] leading-tight text-text-secondary truncate pr-4">
         {range.description || 'Blocked'}
       </div>
       {showTime && (
-        <div className="font-body text-[11px] leading-tight text-text-tertiary truncate">
+        <div className="text-[11px] leading-tight text-text-tertiary truncate">
           {to12h(range.fromTime)}–{to12h(range.toTime)}
         </div>
       )}

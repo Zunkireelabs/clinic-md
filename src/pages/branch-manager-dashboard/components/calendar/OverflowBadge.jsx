@@ -58,7 +58,7 @@ const OverflowPopoverRow = ({ booking, onClick, onDragChange }) => {
       >
         <div className="text-[11px] font-medium text-text-primary truncate">{booking.customerName || 'Guest'}</div>
         <div className="text-[10px] text-text-secondary truncate">{booking.treatmentName || 'Treatment'}</div>
-        <div className="text-[10px] font-data text-text-secondary/80">{to12h(booking.startTime)} – {to12h(booking.endTime)}</div>
+        <div className="text-[10px] text-text-secondary/80">{to12h(booking.startTime)} – {to12h(booking.endTime)}</div>
       </button>
     </>
   );
@@ -165,7 +165,7 @@ const OverflowBadge = ({ count, bookings, style, expandedStyle, onBookingClick, 
           setExpanded(true);
         }}
       >
-        <span className="font-data text-[10px] leading-tight text-text-secondary px-0.5 whitespace-nowrap">
+        <span className="text-[10px] leading-tight text-text-secondary px-0.5 whitespace-nowrap">
           +{count}
         </span>
       </button>

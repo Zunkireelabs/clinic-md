@@ -15,7 +15,7 @@ const BlockScopeDialog = ({ title, verb, recurring = true, confirmLabel = 'Remov
       onClick={(e) => e.stopPropagation()}
     >
       <div>
-        <h4 className="font-heading font-heading-medium text-base text-text-primary">{title}</h4>
+        <h4 className="-medium text-base text-text-primary">{title}</h4>
         {recurring && <p className="text-[13px] text-text-secondary mt-1">This block repeats. Which blocks should be {verb}?</p>}
       </div>
       {!recurring ? (

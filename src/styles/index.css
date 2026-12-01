@@ -12,6 +12,10 @@ body {
     margin: unset;
   }
 
+  /* Calendar board (CMD-222): the board's page sets line-height 1.45; the global reset above sets every element to normal, so the calendar opts back in and children inherit again (elements with their own leading-* still win: utilities layer). */
+  .cal-board { line-height: 1.45; }
+  .cal-board :where(*) { line-height: inherit; }
+
   /* Tailwind 3's preflight left table cells at the browser's 1px padding; v4 zeroes it. */
   th, td { padding: 1px; }
 }

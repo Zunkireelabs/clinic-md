@@ -99,7 +99,7 @@ const TransferFromCalendarModal = ({
       <FormBody>
         <Segmented options={[['temporary', 'Temporary'], ['permanent', 'Permanent']]} value={transferMode} onChange={setTransferMode} />
 
-        <p className="font-body text-[13px] text-text-secondary">
+        <p className="text-[13px] text-text-secondary">
           {isPermanent
             ? <>Move {dentistName} to another branch permanently.</>
             : <>Move {dentistName} to another branch for a set duration. They'll automatically return once it elapses.</>}
@@ -134,7 +134,7 @@ const TransferFromCalendarModal = ({
 
         {revertDate && (
           <p className="text-xs text-text-secondary">
-            Returns around <span className="font-body-medium text-text-primary">{formatRevert(revertDate)}</span>
+            Returns around <span className="-medium text-text-primary">{formatRevert(revertDate)}</span>
           </p>
         )}
 

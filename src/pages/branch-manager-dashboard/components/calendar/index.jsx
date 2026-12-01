@@ -240,7 +240,7 @@ const OperationalCalendar = ({ branchId }) => {
         onDragEnd={handleDragEnd}
         onDragCancel={handleDragCancel}
       >
-        <div className="bg-[#f1f1f1] overflow-clip flex flex-col h-full">
+        <div className="cal-board bg-[#f1f1f1] overflow-clip flex flex-col h-full">
           {agentsPaused && <AgentsPausedBanner />}
           <div className="flex flex-col flex-1 min-h-0 px-4 pt-6 pb-8 gap-6">
           <CalendarToolbar
@@ -407,9 +407,9 @@ const OperationalCalendar = ({ branchId }) => {
           'bg-success text-white'
         }`}>
           <Icon name={actionToast.type === 'error' ? 'AlertCircle' : actionToast.type === 'info' ? 'Clock' : 'CheckCircle'} size={16} />
-          <span className="font-body font-body-medium text-sm">{actionToast.msg}</span>
+          <span className="-medium text-sm">{actionToast.msg}</span>
           {actionToast.action && (
-            <button type="button" onClick={() => { actionToast.action.run(); setActionToast(null); }} className="ml-2 font-body font-semibold text-sm underline underline-offset-2">{actionToast.action.label}</button>
+            <button type="button" onClick={() => { actionToast.action.run(); setActionToast(null); }} className="ml-2 font-semibold text-sm underline underline-offset-2">{actionToast.action.label}</button>
           )}
         </div>
       )}

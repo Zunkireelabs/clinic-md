@@ -26,7 +26,7 @@ import { findBlockOverlap, formatBlockRange } from '../../../../utils/blockOverl
 // Export these constants for time calculation in parent
 export const SLOT_HEIGHT = 44; // px per 30-min slot (88px per hour, the board's scale) - for visual grid lines
 export const HOUR_HEIGHT = SLOT_HEIGHT * 2; // 88px per hour
-const TIME_COL_WIDTH = 64;
+const TIME_COL_WIDTH = 56; // board gutter
 const UNASSIGNED_WIDTH = 132; // board: the Unassigned column is a fixed 132px
 const PINNED_SHADOW = '6px 0 8px -6px rgba(14,13,12,0.16)'; // right shadow on the pinned Unassigned column while the grid is scrolled
 
@@ -595,7 +595,7 @@ const CalendarGrid = ({
       className="group absolute inset-x-0.5 rounded-spa overflow-hidden px-2 py-1 cursor-pointer border border-primary/15"
       style={{ top, height, backgroundColor: 'rgba(123,47,247,0.07)' }}
     >
-      <div className="font-body text-[11px] leading-tight text-primary/80 truncate pr-4">{text}</div>
+      <div className="text-[11px] leading-tight text-primary/80 truncate pr-4">{text}</div>
       {cancelButton}
     </div>
   );
@@ -742,8 +742,8 @@ const CalendarGrid = ({
           backgroundImage: 'repeating-linear-gradient(135deg, rgba(14,13,12,0.025) 0, rgba(14,13,12,0.025) 1px, transparent 1px, transparent 7px)',
         }}
       >
-        <div className={`font-body text-[11px] leading-tight truncate ${g.overlap ? 'text-error' : 'text-text-secondary'}`}>{g.label || 'Blocked'}</div>
-        {h >= 36 && <div className={`font-body text-[11px] leading-tight truncate ${g.overlap ? 'text-error/80' : 'text-text-tertiary'}`}>{to12h(g.startTime)}–{to12h(endStr)}</div>}
+        <div className={`text-[11px] leading-tight truncate ${g.overlap ? 'text-error' : 'text-text-secondary'}`}>{g.label || 'Blocked'}</div>
+        {h >= 36 && <div className={`text-[11px] leading-tight truncate ${g.overlap ? 'text-error/80' : 'text-text-tertiary'}`}>{to12h(g.startTime)}–{to12h(endStr)}</div>}
       </div>
     );
   };
@@ -769,7 +769,7 @@ const CalendarGrid = ({
         className="absolute inset-x-0.5 rounded-spa pointer-events-none overflow-hidden px-2 py-1 z-4 border-[1.5px] border-dashed border-primary/50"
         style={{ top: timeToTop(from), height: h, backgroundColor: 'rgba(123,47,247,0.07)' }}
       >
-        <div className="font-body text-[11px] leading-tight text-primary/80 truncate">Transferred{back ? ` · ${back}` : ''}</div>
+        <div className="text-[11px] leading-tight text-primary/80 truncate">Transferred{back ? ` · ${back}` : ''}</div>
       </div>
     );
   };
@@ -807,11 +807,11 @@ const CalendarGrid = ({
       >
         {ghostHeight >= 36 ? (
           <>
-            <span className={`font-body text-[11px] font-medium leading-tight truncate block ${tone}`}>New booking</span>
-            <span className={`font-body text-[11px] leading-tight truncate block ${tone}`}>{range}</span>
+            <span className={`text-[11px] font-medium leading-tight truncate block ${tone}`}>New booking</span>
+            <span className={`text-[11px] leading-tight truncate block ${tone}`}>{range}</span>
           </>
         ) : (
-          <span className={`font-body text-[11px] leading-tight truncate block ${tone}`}>{range}</span>
+          <span className={`text-[11px] leading-tight truncate block ${tone}`}>{range}</span>
         )}
       </div>
     );
@@ -1009,9 +1009,9 @@ const CalendarGrid = ({
           </span>
         )}
         <span className="min-w-0 flex flex-col items-start">
-          <span className="font-body text-[13px] font-semibold truncate block max-w-full leading-tight text-text-primary">{col.name}</span>
+          <span className="text-[13px] font-semibold truncate block max-w-full text-text-primary">{col.name}</span>
           {isUnassigned ? (
-            <span className="font-body text-xs leading-tight text-text-secondary truncate max-w-full">
+            <span className="text-[12px] text-text-secondary truncate max-w-full">
               {unassignedCount === 0 ? 'None' : `${unassignedCount} online booking${unassignedCount === 1 ? '' : 's'}`}
             </span>
           ) : col.transferredOut || col.transferredIn ? (
@@ -1019,7 +1019,7 @@ const CalendarGrid = ({
               type="button"
               onClick={(e) => { e.stopPropagation(); onEditTransfer?.(col); }}
               title="Manage this transfer"
-              className="font-body text-[11px] leading-tight text-primary truncate text-left hover:underline"
+              className="text-[11px] text-primary truncate text-left hover:underline"
             >
               {getTransferReasonText(col)}
             </button>
@@ -1028,16 +1028,16 @@ const CalendarGrid = ({
               type="button"
               onClick={(e) => { e.stopPropagation(); onCancelScheduledTransfer?.(col); }}
               title={`Scheduled transfer to ${col.scheduledTransfer.toBranch || 'another branch'} — click to cancel`}
-              className="font-body text-[11px] leading-tight text-text-secondary truncate text-left hover:underline hover:text-error"
+              className="text-[11px] text-text-secondary truncate text-left hover:underline hover:text-error"
             >
               Transfer at {to12h(col.scheduledTransfer.startTime)} · Cancel
             </button>
           ) : col.lateMinutes > 0 ? (
-            <span className="mt-0.5 inline-flex items-center h-5 px-2 rounded-full text-xs font-medium whitespace-nowrap" style={{ background: '#fae19e', color: '#4b3900' }}>Running {col.lateMinutes} min late</span>
+            <span className="inline-flex items-center h-5 px-2 rounded-full text-[12px] font-medium whitespace-nowrap" style={{ background: '#fae19e', color: '#4b3900' }}>Running {col.lateMinutes} min late</span>
           ) : activeBlock ? (
-            <span className="font-body text-[11px] leading-tight text-text-secondary truncate">back at {to12h(activeBlock.toTime)}</span>
+            <span className="text-[11px] text-text-secondary truncate">back at {to12h(activeBlock.toTime)}</span>
           ) : col.chairHours ? (
-            <span className="font-body text-xs leading-tight text-text-secondary truncate max-w-full">{col.chairHours}</span>
+            <span className="text-[12px] text-text-secondary truncate max-w-full">{col.chairHours}</span>
           ) : null}
         </span>
       </div>
@@ -1052,14 +1052,14 @@ const CalendarGrid = ({
     <div className="shrink-0 border-r border-border relative bg-surface sticky left-0 z-header" style={{ width: TIME_COL_WIDTH }}>
       {hours.map((hour) => (
         <div key={hour} className="absolute w-full" style={{ top: (hour - openHour) * eHH + TOP_PAD }}>
-          <span className="absolute -top-2.5 right-2 font-data text-[11px] text-text-tertiary">
+          <span className="absolute -top-[7px] right-[7px] text-[11px] text-text-tertiary">
             {`${hour % 12 === 0 ? 12 : hour % 12} ${hour < 12 ? 'am' : 'pm'}`}
           </span>
         </div>
       ))}
       {days.includes(todayStr) && nowTop >= 0 && nowTop <= totalHeight && (
         <div className="absolute w-full pointer-events-none" style={{ top: nowTop }}>
-          <span className="absolute -top-2.5 right-1 px-1.5 rounded-full bg-text-primary font-data text-[11px] font-semibold leading-[18px] text-white">
+          <span className="absolute -top-2.5 right-1 px-1.5 rounded-full bg-text-primary text-[11px] font-semibold leading-[18px] text-white">
             {nowLabel}
           </span>
         </div>
@@ -1148,7 +1148,7 @@ const CalendarGrid = ({
       />
       <div
         ref={hoverPillRef}
-        className="absolute pointer-events-none z-6 px-1.5 h-[18px] leading-[16px] rounded-spa bg-surface border border-border font-data text-[11px] text-text-secondary"
+        className="absolute pointer-events-none z-6 px-1.5 h-[18px] leading-[16px] rounded-spa bg-surface border border-border text-[11px] text-text-secondary"
         style={{ display: 'none' }}
       />
     </>
@@ -1215,7 +1215,7 @@ const CalendarGrid = ({
       g.style.color = color;
       g.innerHTML = '';
       const label = document.createElement('span');
-      label.className = 'font-body text-[11px] leading-tight truncate block';
+      label.className = 'text-[11px] leading-tight truncate block';
       label.textContent = formatBlockRange(hhmm(s0), hhmm(e0));
       g.appendChild(label);
     };
@@ -1321,7 +1321,7 @@ const CalendarGrid = ({
           backgroundColor: 'rgba(0,0,0,0.03)',
         }}
       >
-        <span className="text-[11px] font-body text-text-secondary">
+        <span className="text-[11px] text-text-secondary">
           Checked out
         </span>
       </div>
@@ -1602,7 +1602,7 @@ const CalendarGrid = ({
                   className={`flex-1 text-center py-1.5 border-r border-border last:border-r-0 ${isCurrentDay ? 'bg-primary/5' : ''}`}
                   style={{ minWidth: minColWidth }}
                 >
-                  <span className={`font-heading text-xs font-semibold ${isCurrentDay ? 'text-primary' : 'text-text-secondary'}`}>
+                  <span className={`text-xs font-semibold ${isCurrentDay ? 'text-primary' : 'text-text-secondary'}`}>
                     {formatShortDate(day)}
                   </span>
                 </div>
@@ -1670,7 +1670,7 @@ const CalendarGrid = ({
       <BookingHoverLayer />
       {headerTooltip && (
         <div
-          className="fixed px-2 py-1 bg-text-primary text-white text-[10px] font-body rounded-sm whitespace-nowrap z-dropdown pointer-events-none"
+          className="fixed px-2 py-1 bg-text-primary text-white text-[10px] rounded-sm whitespace-nowrap z-dropdown pointer-events-none"
           style={{ left: headerTooltip.x, top: headerTooltip.y, transform: 'translateX(-50%)' }}
         >
           {headerTooltip.name}

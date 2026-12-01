@@ -11,9 +11,9 @@ const DragPreviewOverlay = ({ activeDragBlock, activeDragBooking, overSlotData }
       const blockMins = (th * 60 + tm) - (fh * 60 + fm);
       return (
         <div className="bg-background rounded-spa border border-border shadow-spa-elevated px-3 py-2 min-w-[140px]">
-          <div className="font-body text-[11px] text-text-secondary">{activeDragBlock.description || 'Blocked'}</div>
+          <div className="text-[11px] text-text-secondary">{activeDragBlock.description || 'Blocked'}</div>
           {overSlotData && blockMins > 0 && (
-            <div className="font-data text-xs font-semibold text-text-primary mt-0.5">
+            <div className="text-xs font-semibold text-text-primary mt-0.5">
               {formatTimeFromSlot(overSlotData.hour, overSlotData.minute)} – {calculateEndTime(overSlotData.hour, overSlotData.minute, blockMins)}
             </div>
           )}
@@ -42,13 +42,13 @@ const DragPreviewOverlay = ({ activeDragBlock, activeDragBooking, overSlotData }
       return (
         <div className="bg-white rounded-md border-2 border-primary shadow-lg px-3 py-2 opacity-95 min-w-[140px]">
           {/* Time display - prominent */}
-          <div className="font-data text-sm font-semibold text-text-primary mb-1">
+          <div className="text-sm font-semibold text-text-primary mb-1">
             {previewStartTime} – {previewEndTime}
           </div>
-          <div className="font-body font-semibold text-xs text-text-primary">
+          <div className="font-semibold text-xs text-text-primary">
             {activeDragBooking.customerName}
           </div>
-          <div className="font-body text-[11px] text-text-secondary">
+          <div className="text-[11px] text-text-secondary">
             {activeDragBooking.treatmentName}
           </div>
           <div className="flex items-center justify-between mt-1">

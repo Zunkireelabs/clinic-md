@@ -8,7 +8,7 @@ const ReassignConfirmDialog = ({ pendingReassign, calendarData, staffLabel, loca
     <div className="bg-surface rounded-spa-lg spa-shadow-modal p-6 max-w-sm w-full animate-fade-in">
       <div className="flex items-center gap-2 mb-4">
         <Icon name={pendingReassign.timeOnly ? 'Clock' : pendingReassign.isSharedReassign ? 'Users' : (pendingReassign.type === 'dentist' ? 'UserCheck' : 'DoorOpen')} size={20} className={pendingReassign.isSharedReassign ? 'text-violet-500' : 'text-primary'} />
-        <h3 className="font-heading font-heading-semibold text-base text-text-primary">
+        <h3 className="-semibold text-base text-text-primary">
           {pendingReassign.timeOnly ? 'Reschedule Booking'
             : pendingReassign.isSharedReassign
               ? (pendingReassign.sourceColId !== pendingReassign.targetColId && calendarData?.bookings?.find(b => b.id === pendingReassign.bookingId)?.booking_dentists?.some(bt => bt.dentist_id === pendingReassign.targetColId)
@@ -17,7 +17,7 @@ const ReassignConfirmDialog = ({ pendingReassign, calendarData, staffLabel, loca
               : `Reassign ${pendingReassign.type === 'dentist' ? staffLabel : locationLabel}`}
         </h3>
       </div>
-      <p className="font-body text-sm text-text-secondary mb-1">
+      <p className="text-sm text-text-secondary mb-1">
         {pendingReassign.isSharedReassign
           ? (calendarData?.bookings?.find(b => b.id === pendingReassign.bookingId)?.booking_dentists?.some(bt => bt.dentist_id === pendingReassign.targetColId)
             ? <>Remove <span className="font-semibold text-text-primary">{pendingReassign.sourceColName}</span> from</>
@@ -25,14 +25,14 @@ const ReassignConfirmDialog = ({ pendingReassign, calendarData, staffLabel, loca
           : <>{pendingReassign.timeOnly ? 'Reschedule' : 'Move'}</>} <span className="font-semibold text-text-primary">{pendingReassign.booking.customerName}</span>
       </p>
       {!pendingReassign.timeOnly && !pendingReassign.isSharedReassign && (
-        <p className="font-body text-sm text-text-secondary mb-3">
+        <p className="text-sm text-text-secondary mb-3">
           from <span className="font-semibold text-text-primary">{pendingReassign.sourceColName}</span>
           {' '}&rarr;{' '}
           <span className="font-semibold text-text-primary">{pendingReassign.targetColName}</span>
         </p>
       )}
       {pendingReassign.timeChanged && (
-        <p className="font-body text-xs text-text-secondary mb-3">
+        <p className="text-xs text-text-secondary mb-3">
           {pendingReassign.timeOnly ? 'New time' : 'Time'}: {formatTimeDisplay(pendingReassign.newStartTime)} – {formatTimeDisplay(pendingReassign.newEndTime)}
           {pendingReassign.newDate !== pendingReassign.booking.date && (
             <span> on {pendingReassign.newDate}</span>
@@ -42,13 +42,13 @@ const ReassignConfirmDialog = ({ pendingReassign, calendarData, staffLabel, loca
       <div className="flex items-center justify-end gap-2 mt-4">
         <button
           onClick={onCancel}
-          className="px-4 py-2 text-sm font-body font-body-medium border border-border rounded-spa hover:bg-background spa-transition-fast"
+          className="px-4 py-2 text-sm -medium border border-border rounded-spa hover:bg-background spa-transition-fast"
         >
           Cancel
         </button>
         <button
           onClick={onConfirm}
-          className="px-4 py-2 text-sm font-body font-body-medium bg-primary text-white rounded-spa hover:bg-primary/90 spa-transition-fast"
+          className="px-4 py-2 text-sm -medium bg-primary text-white rounded-spa hover:bg-primary/90 spa-transition-fast"
         >
           Confirm
         </button>

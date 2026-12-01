@@ -202,7 +202,7 @@ const EditBlockModal = ({
     else if (action === 'delete') runDelete(scope);
   };
 
-  const outlineBtn = 'w-full h-9 px-3 text-[13px] font-body font-body-medium border border-border rounded-spa hover:bg-background spa-transition-fast text-left';
+  const outlineBtn = 'w-full h-9 px-3 text-[13px] -medium border border-border rounded-spa hover:bg-background spa-transition-fast text-left';
   const scopeOverride = pendingAction ? (
     isRecurring ? (
       <div role="alertdialog" aria-label={pendingAction === 'delete' ? 'Remove block' : 'Save changes'} className="space-y-2">
@@ -212,13 +212,13 @@ const EditBlockModal = ({
         <button type="button" className={outlineBtn} onClick={() => handleScopeChosen('this')}>This block only</button>
         <button type="button" className={outlineBtn} onClick={() => handleScopeChosen('following')}>This and following</button>
         <button type="button" className={outlineBtn} onClick={() => handleScopeChosen('series')}>All blocks in the series</button>
-        <button type="button" className="w-full h-9 text-[13px] font-body font-body-medium text-text-secondary hover:text-text-primary" onClick={() => setPendingAction(null)}>Cancel</button>
+        <button type="button" className="w-full h-9 text-[13px] -medium text-text-secondary hover:text-text-primary" onClick={() => setPendingAction(null)}>Cancel</button>
       </div>
     ) : (
       <div role="alertdialog" aria-label="Remove block" className="flex items-center gap-3">
         <p className="flex-1 min-w-0 text-[13px] text-text-primary">Remove this block?</p>
-        <button type="button" onClick={() => setPendingAction(null)} className="h-9 px-3 text-[13px] font-body font-body-medium border border-border rounded-spa hover:bg-background whitespace-nowrap">Keep</button>
-        <button type="button" onClick={() => handleScopeChosen('series')} className="h-9 px-3 text-[13px] font-body font-body-medium bg-error text-white rounded-spa hover:opacity-90 whitespace-nowrap">Remove</button>
+        <button type="button" onClick={() => setPendingAction(null)} className="h-9 px-3 text-[13px] -medium border border-border rounded-spa hover:bg-background whitespace-nowrap">Keep</button>
+        <button type="button" onClick={() => handleScopeChosen('series')} className="h-9 px-3 text-[13px] -medium bg-error text-white rounded-spa hover:opacity-90 whitespace-nowrap">Remove</button>
       </div>
     )
   ) : moveConfirm ? (
@@ -226,8 +226,8 @@ const EditBlockModal = ({
       <p className="flex-1 min-w-0 text-[13px] text-text-primary">
         Move this block to {[formatShortDate(moveConfirm.day), format12h(slotTime(moveConfirm))].filter(Boolean).join(' · ')}?
       </p>
-      <button type="button" onClick={() => setMoveConfirm(null)} className="h-9 px-3 text-[13px] font-body font-body-medium border border-border rounded-spa hover:bg-background whitespace-nowrap">Keep here</button>
-      <button type="button" onClick={() => { applyRetarget(moveConfirm); setMoveConfirm(null); }} className="h-9 px-3 text-[13px] font-body font-body-medium bg-text-primary text-white rounded-spa hover:opacity-90 whitespace-nowrap">Move</button>
+      <button type="button" onClick={() => setMoveConfirm(null)} className="h-9 px-3 text-[13px] -medium border border-border rounded-spa hover:bg-background whitespace-nowrap">Keep here</button>
+      <button type="button" onClick={() => { applyRetarget(moveConfirm); setMoveConfirm(null); }} className="h-9 px-3 text-[13px] -medium bg-text-primary text-white rounded-spa hover:opacity-90 whitespace-nowrap">Move</button>
     </div>
   ) : null;
 
@@ -251,7 +251,7 @@ const EditBlockModal = ({
           type="button"
           onClick={() => setPendingAction('delete')}
           disabled={submitting || deleting}
-          className="flex items-center gap-1.5 h-9 px-1 text-[13px] font-body font-body-medium text-error hover:underline whitespace-nowrap disabled:opacity-50"
+          className="flex items-center gap-1.5 h-9 px-1 text-[13px] -medium text-error hover:underline whitespace-nowrap disabled:opacity-50"
         >
           <Icon name="Trash2" size={14} />
           Delete
@@ -322,7 +322,7 @@ const EditBlockModal = ({
                   <TextInput value={description} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. Lunch break, chair sterilisation..." />
                 </Field>
 
-                <label className="flex items-center gap-2 text-[13px] font-body text-text-primary cursor-pointer">
+                <label className="flex items-center gap-2 text-[13px] text-text-primary cursor-pointer">
                   <input
                     type="checkbox"
                     checked={preventOnlineBooking}

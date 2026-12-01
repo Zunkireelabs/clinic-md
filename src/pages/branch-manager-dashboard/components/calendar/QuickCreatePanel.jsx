@@ -537,7 +537,7 @@ const QuickCreatePanel = ({ slotInfo, treatments, treatmentsLoading, dentists, c
       <button
         type="button"
         onClick={() => setConfirm(null)}
-        className="h-9 px-3 text-[13px] font-body font-body-medium border border-border rounded-spa hover:bg-background spa-transition-fast whitespace-nowrap"
+        className="h-9 px-3 text-[13px] -medium border border-border rounded-spa hover:bg-background spa-transition-fast whitespace-nowrap"
       >
         {confirm.type === 'move' ? 'Keep here' : 'Keep editing'}
       </button>
@@ -548,7 +548,7 @@ const QuickCreatePanel = ({ slotInfo, treatments, treatmentsLoading, dentists, c
           setConfirm(null);
           if (c.type === 'move') applyRetarget(c.slot); else if (c.type === 'switch') c.action?.(); else onClose();
         }}
-        className="h-9 px-3 text-[13px] font-body font-body-medium bg-text-primary text-white rounded-spa hover:opacity-90 spa-transition-fast whitespace-nowrap"
+        className="h-9 px-3 text-[13px] -medium bg-text-primary text-white rounded-spa hover:opacity-90 spa-transition-fast whitespace-nowrap"
       >
         {confirm.type === 'move' ? 'Move' : 'Discard'}
       </button>
@@ -559,7 +559,7 @@ const QuickCreatePanel = ({ slotInfo, treatments, treatmentsLoading, dentists, c
       <button
         type="button"
         onClick={requestClose}
-        className="h-9 px-3 text-[13px] font-body font-body-medium border border-border rounded-spa hover:bg-background spa-transition-fast"
+        className="h-9 px-3 text-[13px] -medium border border-border rounded-spa hover:bg-background spa-transition-fast"
       >
         Cancel
       </button>
@@ -567,7 +567,7 @@ const QuickCreatePanel = ({ slotInfo, treatments, treatmentsLoading, dentists, c
         type="submit"
         form="quick-create-form"
         disabled={createDisabled}
-        className="h-9 px-4 text-[13px] font-body font-body-medium bg-primary text-white rounded-spa hover:bg-primary/90 spa-transition-fast disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 whitespace-nowrap"
+        className="h-9 px-4 text-[13px] -medium bg-primary text-white rounded-spa hover:bg-primary/90 spa-transition-fast disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 whitespace-nowrap"
       >
         {submitting && <div className="animate-spin w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full" />}
         {submitting ? 'Creating...' : bookingMode === 'group' ? `Create ${peopleCount} bookings` : 'Create booking'}
@@ -597,7 +597,7 @@ const QuickCreatePanel = ({ slotInfo, treatments, treatmentsLoading, dentists, c
           onClick={() => setDateOpen((v) => !v)}
           aria-haspopup="dialog"
           aria-expanded={dateOpen}
-          className="w-full h-9 pl-8 pr-2 flex items-center text-[13px] font-body text-text-primary bg-surface border border-border rounded-spa hover:bg-background focus:outline-hidden focus:ring-2 focus:ring-primary/30 text-left"
+          className="w-full h-9 pl-8 pr-2 flex items-center text-[13px] text-text-primary bg-surface border border-border rounded-spa hover:bg-background focus:outline-hidden focus:ring-2 focus:ring-primary/30 text-left"
         >
           <Icon name="Calendar" size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-tertiary pointer-events-none" />
           <span className="truncate">{dateLabel}</span>
@@ -627,7 +627,7 @@ const QuickCreatePanel = ({ slotInfo, treatments, treatmentsLoading, dentists, c
           onBlur={() => { setTimeText(bookingTime ? format12h(bookingTime) : ''); }}
           placeholder="--:--"
           autoComplete="off"
-          className="w-full h-9 pl-8 pr-2 text-[13px] font-body text-text-primary bg-surface border border-border rounded-spa focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary"
+          className="w-full h-9 pl-8 pr-2 text-[13px] text-text-primary bg-surface border border-border rounded-spa focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary"
         />
         {timeDropdownOpen && (
           <div
@@ -640,7 +640,7 @@ const QuickCreatePanel = ({ slotInfo, treatments, treatmentsLoading, dentists, c
                 type="button"
                 data-selected={t === bookingTime}
                 onClick={() => { setBookingTime(t); setTimeText(format12h(t)); setTimeDropdownOpen(false); }}
-                className={`w-full text-left px-3 py-1.5 text-[13px] font-body cursor-pointer hover:bg-background ${t === bookingTime ? 'bg-background font-body-medium text-text-primary' : 'text-text-primary'}`}
+                className={`w-full text-left px-3 py-1.5 text-[13px] cursor-pointer hover:bg-background ${t === bookingTime ? 'bg-background -medium text-text-primary' : 'text-text-primary'}`}
               >
                 {format12h(t)}
               </button>
@@ -665,7 +665,7 @@ const QuickCreatePanel = ({ slotInfo, treatments, treatmentsLoading, dentists, c
                   key={val}
                   type="button"
                   onClick={() => setBookingMode(val)}
-                  className={`px-3 text-[13px] font-body font-body-medium rounded-[4px] transition-colors ${
+                  className={`px-3 text-[13px] -medium rounded-[4px] transition-colors ${
                     bookingMode === val
                       ? 'bg-text-primary text-white'
                       : 'text-text-secondary hover:text-text-primary'
@@ -680,7 +680,7 @@ const QuickCreatePanel = ({ slotInfo, treatments, treatmentsLoading, dentists, c
             <>
             {/* Treatment */}
             <div>
-              <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">
+              <label className="block -medium text-[13px] text-text-primary mb-1.5">
                 Treatment <span className="text-error">*</span>
               </label>
               {treatmentsLoading ? (
@@ -709,7 +709,7 @@ const QuickCreatePanel = ({ slotInfo, treatments, treatmentsLoading, dentists, c
             {/* Chair */}
             {chairs && chairs.length > 0 && (
               <div>
-                <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">
+                <label className="block -medium text-[13px] text-text-primary mb-1.5">
                   Chair
                 </label>
                 <CustomSelect
@@ -764,7 +764,7 @@ const QuickCreatePanel = ({ slotInfo, treatments, treatmentsLoading, dentists, c
 
             {/* Dentist(s) */}
             <div>
-              <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">
+              <label className="block -medium text-[13px] text-text-primary mb-1.5">
                 Dentist{selectedDentistIds.length > 1 ? 's' : ''}
                 {selectedDentistIds.length > 0 && (
                   <span className="ml-2 text-xs text-text-secondary font-normal">({selectedDentistIds.length} selected)</span>
@@ -815,7 +815,7 @@ const QuickCreatePanel = ({ slotInfo, treatments, treatmentsLoading, dentists, c
                             }}
                             className="text-primary focus:ring-primary w-3.5 h-3.5 rounded-sm"
                           />
-                          <span className="font-body text-sm text-text-primary truncate">
+                          <span className="text-sm text-text-primary truncate">
                             {name}
                             {isBusy && <span className="text-warning font-bold"> — Assigned</span>}
                           </span>
@@ -828,7 +828,7 @@ const QuickCreatePanel = ({ slotInfo, treatments, treatmentsLoading, dentists, c
 
             {/* Customer name */}
             <div>
-              <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">
+              <label className="block -medium text-[13px] text-text-primary mb-1.5">
                 Customer Name <span className="text-error">*</span>
               </label>
               <CustomerAutocomplete
@@ -843,7 +843,7 @@ const QuickCreatePanel = ({ slotInfo, treatments, treatmentsLoading, dentists, c
 
             {/* Phone */}
             <div>
-              <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">
+              <label className="block -medium text-[13px] text-text-primary mb-1.5">
                 Phone
               </label>
               <div className="flex">
@@ -863,8 +863,8 @@ const QuickCreatePanel = ({ slotInfo, treatments, treatmentsLoading, dentists, c
             {previousDue && (
               <div className="flex items-start gap-2 p-3 bg-warning/5 border border-warning/20 rounded-spa">
                 <Icon name="AlertTriangle" size={14} className="text-warning shrink-0 mt-0.5" />
-                <p className="font-body font-body-normal text-sm text-warning">
-                  <span className="font-body-medium">{customerName.trim() || 'This customer'}</span> has an outstanding
+                <p className="-normal text-sm text-warning">
+                  <span className="-medium">{customerName.trim() || 'This customer'}</span> has an outstanding
                   balance — NPR {previousDue.totalDue.toLocaleString('en-IN')} across {previousDue.bookingCount} earlier
                   booking{previousDue.bookingCount > 1 ? 's' : ''}. You'll be able to collect it together with this
                   booking's payment.
@@ -874,7 +874,7 @@ const QuickCreatePanel = ({ slotInfo, treatments, treatmentsLoading, dentists, c
 
             {/* Email */}
             <div>
-              <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">
+              <label className="block -medium text-[13px] text-text-primary mb-1.5">
                 Email
               </label>
               <input
@@ -888,7 +888,7 @@ const QuickCreatePanel = ({ slotInfo, treatments, treatmentsLoading, dentists, c
 
             {/* Gender */}
             <div>
-              <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">
+              <label className="block -medium text-[13px] text-text-primary mb-1.5">
                 Gender
               </label>
               <div className="flex gap-2">
@@ -915,7 +915,7 @@ const QuickCreatePanel = ({ slotInfo, treatments, treatmentsLoading, dentists, c
             <>
             {/* Couple | Separate */}
             <div>
-              <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">
+              <label className="block -medium text-[13px] text-text-primary mb-1.5">
                 Group type
               </label>
               <div className="flex gap-2">
@@ -966,7 +966,7 @@ const QuickCreatePanel = ({ slotInfo, treatments, treatmentsLoading, dentists, c
                             key={n}
                             type="button"
                             onClick={() => { commitCount(String(n)); setCountDropdownOpen(false); }}
-                            className={`w-full text-left px-3 py-1.5 text-sm font-body cursor-pointer hover:bg-primary/10 ${n === separateCount ? 'bg-primary/10 font-body-medium text-primary' : 'text-text-primary'}`}
+                            className={`w-full text-left px-3 py-1.5 text-sm cursor-pointer hover:bg-primary/10 ${n === separateCount ? 'bg-primary/10 -medium text-primary' : 'text-text-primary'}`}
                           >
                             {n}
                           </button>
@@ -980,7 +980,7 @@ const QuickCreatePanel = ({ slotInfo, treatments, treatmentsLoading, dentists, c
 
             {/* Same | Different treatment */}
             <div>
-              <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">
+              <label className="block -medium text-[13px] text-text-primary mb-1.5">
                 Treatment for the group
                 <span className="text-error"> *</span>
               </label>
@@ -1023,7 +1023,7 @@ const QuickCreatePanel = ({ slotInfo, treatments, treatmentsLoading, dentists, c
             {/* Shared chair for couple */}
             {groupType === 'couple' && chairs && chairs.length > 0 && (
               <div>
-                <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">
+                <label className="block -medium text-[13px] text-text-primary mb-1.5">
                   Chair <span className="text-xs text-text-secondary font-normal">(shared — needs capacity 2)</span>
                 </label>
                 <CustomSelect
@@ -1059,10 +1059,10 @@ const QuickCreatePanel = ({ slotInfo, treatments, treatmentsLoading, dentists, c
               {people.map((p, idx) => (
                 <div key={idx} className="border border-border rounded-spa p-3 space-y-2.5 bg-background/40">
                   <div className="flex items-center gap-2">
-                    <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-primary/10 text-primary text-xs font-body-medium">
+                    <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-primary/10 text-primary text-xs -medium">
                       {idx + 1}
                     </span>
-                    <span className="text-sm font-body font-body-medium text-text-primary">
+                    <span className="text-sm -medium text-text-primary">
                       {idx === 0 ? 'Booking contact' : `Person ${idx + 1}`}
                       {idx === 0 && <span className="text-error"> *</span>}
                     </span>
@@ -1117,7 +1117,7 @@ const QuickCreatePanel = ({ slotInfo, treatments, treatmentsLoading, dentists, c
 
                   {treatmentMode === 'different' && (
                     <div>
-                      <label className="block text-xs font-body-medium text-text-secondary mb-1">
+                      <label className="block text-xs -medium text-text-secondary mb-1">
                         Treatment <span className="text-error">*</span>
                       </label>
                       <CustomSelect
@@ -1176,7 +1176,7 @@ const QuickCreatePanel = ({ slotInfo, treatments, treatmentsLoading, dentists, c
 
             {CUSTOMER_REFERRALS_ENABLED && customerName.trim() && customerPhone.replace(/\D/g, '').length >= 7 && !isExistingCustomer && (
               <div className="space-y-3">
-                <label className="block font-body font-body-medium text-sm text-text-primary -mb-2">
+                <label className="block -medium text-sm text-text-primary -mb-2">
                   Referred by (customer)
                 </label>
                 <div>
@@ -1189,7 +1189,7 @@ const QuickCreatePanel = ({ slotInfo, treatments, treatmentsLoading, dentists, c
                   />
                 </div>
                 <div>
-                  <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">
+                  <label className="block -medium text-[13px] text-text-primary mb-1.5">
                     Phone
                   </label>
                   <div className="flex">
@@ -1207,7 +1207,7 @@ const QuickCreatePanel = ({ slotInfo, treatments, treatmentsLoading, dentists, c
 
                 {referringCustomerId && (
                   <div>
-                    <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">
+                    <label className="block -medium text-[13px] text-text-primary mb-1.5">
                       Reward (wallet credit)
                     </label>
                     <input
@@ -1221,7 +1221,7 @@ const QuickCreatePanel = ({ slotInfo, treatments, treatmentsLoading, dentists, c
                   </div>
                 )}
 
-                <p className="font-body text-xs text-text-secondary">
+                <p className="text-xs text-text-secondary">
                   This looks like a new customer. If an existing customer referred them, enter their
                   phone number or name and pick them from the suggestions, then choose their reward —
                   it'll be credited once this booking is completed and paid.
@@ -1231,7 +1231,7 @@ const QuickCreatePanel = ({ slotInfo, treatments, treatmentsLoading, dentists, c
 
             {/* Special requests */}
             <div>
-              <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">
+              <label className="block -medium text-[13px] text-text-primary mb-1.5">
                 Special Requests
               </label>
               <textarea
@@ -1247,7 +1247,7 @@ const QuickCreatePanel = ({ slotInfo, treatments, treatmentsLoading, dentists, c
             {error && (
               <div className="flex items-start gap-2 p-3 bg-error/10 border border-error/20 rounded-spa">
                 <Icon name="AlertCircle" size={16} className="text-error mt-0.5 shrink-0" />
-                <span className="font-body text-sm text-error">{error}</span>
+                <span className="text-sm text-error">{error}</span>
               </div>
             )}
       </form>

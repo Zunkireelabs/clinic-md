@@ -5,7 +5,7 @@ const chip = { display: 'inline-flex', alignItems: 'center', height: 18, padding
 
 // Marks the calendar can show. The agent entry only appears when agent marks exist (demo data for now).
 const CalendarLegend = ({ canCreate, agentEntry = false }) => (
-  <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs text-text-secondary shrink-0">
+  <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[12px] text-text-secondary shrink-0">
     {agentEntry && (
       <span className="inline-flex items-center gap-1.5">
         <span className="w-4 h-4 rounded-full inline-flex items-center justify-center" style={{ background: '#F1EAFF', color: '#5A1FCF' }}><Icon name="Sparkle" size={10} /></span>Confirmed or booked by an agent

@@ -160,16 +160,16 @@ export function BookingHoverContent({ booking, draggable }) {
   return (
     <div className="p-[14px] flex flex-col gap-2 text-[14px] text-text-primary">
       <div className="flex items-center gap-2 min-w-0">
-        <span className="flex-1 min-w-0 font-body text-[15px] font-semibold truncate">{booking.customerName}</span>
-        {booking.isNewCustomer && <span className="shrink-0 inline-flex items-center h-5 px-2 rounded-full text-xs font-medium" style={{ background: '#e2e2e2', color: '#1b1b1b' }}>New</span>}
-        <span className="shrink-0 inline-flex items-center h-5 px-2 rounded-full text-xs font-medium whitespace-nowrap" style={{ background: chipBg, color: chipInk }}>{sl.label}</span>
+        <span className="flex-1 min-w-0 text-[15px] font-semibold truncate">{booking.customerName}</span>
+        {booking.isNewCustomer && <span className="shrink-0 inline-flex items-center h-5 px-2 rounded-full text-[12px] font-medium" style={{ background: '#e2e2e2', color: '#1b1b1b' }}>New</span>}
+        <span className="shrink-0 inline-flex items-center h-5 px-2 rounded-full text-[12px] font-medium whitespace-nowrap" style={{ background: chipBg, color: chipInk }}>{sl.label}</span>
       </div>
       <div>{[range, booking.treatmentName].filter(Boolean).join(' · ')}</div>
       {(names.length > 0 || booking.chairName) && <div className="text-text-secondary">{[shownNames, booking.chairName].filter(Boolean).join(' · ')}</div>}
       {booking.patientAlerts?.length > 0 && (
         <div className="flex flex-wrap gap-1.5" aria-label="Alerts on the patient's record">
           {booking.patientAlerts.map((a, i) => (
-            <span key={i} title={a.text} className="inline-flex items-center h-5 px-2 rounded-full text-xs font-medium max-w-full truncate"
+            <span key={i} title={a.text} className="inline-flex items-center h-5 px-2 rounded-full text-[12px] font-medium max-w-full truncate"
               style={a.severity === 'note' ? { background: '#e2e2e2', color: '#1b1b1b' } : { background: '#ffc4be', color: '#76000c' }}>{a.text}</span>
           ))}
         </div>
@@ -177,7 +177,7 @@ export function BookingHoverContent({ booking, draggable }) {
       <AlertsBlock patientNotes={booking.patientNotes} specialRequests={booking.specialRequests} />
       {booking.agentMark && (
         <div className="flex items-center gap-1.5 text-[13px]">
-          <span className="shrink-0 inline-flex items-center gap-1 h-5 px-2 rounded-full text-xs font-medium whitespace-nowrap" style={{ background: '#F1EAFF', color: '#5A1FCF' }}><Icon name="Sparkle" size={12} />Follow-up agent</span>
+          <span className="shrink-0 inline-flex items-center gap-1 h-5 px-2 rounded-full text-[12px] font-medium whitespace-nowrap" style={{ background: '#F1EAFF', color: '#5A1FCF' }}><Icon name="Sparkle" size={12} />Follow-up agent</span>
           <span className="text-text-secondary">Confirmed by SMS reply yesterday</span>
         </div>
       )}
@@ -185,7 +185,7 @@ export function BookingHoverContent({ booking, draggable }) {
         <span className="tabular-nums">{[amount != null ? npr(amount) : null, paidText].filter(Boolean).join(' · ')}{booking.discountAmount > 0 ? ` · −${npr(booking.discountAmount)} discount` : ''}{prev?.amount > 0 ? ` · prev. due ${npr(prev.amount)}` : ''}</span>
         {openChart && <button type="button" onClick={openChart} className="shrink-0 font-medium text-text-primary underline underline-offset-2 hover:no-underline">Open chart</button>}
       </div>
-      <div className="text-xs text-text-secondary">{[booking.bookingNumber, !touch ? (draggable ? 'Drag to move · Click for details' : 'Click for details') : null].filter(Boolean).join(' · ')}</div>
+      <div className="text-[12px] text-text-secondary">{[booking.bookingNumber, !touch ? (draggable ? 'Drag to move · Click for details' : 'Click for details') : null].filter(Boolean).join(' · ')}</div>
     </div>
   );
 }
