@@ -11,6 +11,10 @@ import TransferFromCalendarModal from './TransferFromCalendarModal';
 import TransferManagementModal from '../../../../components/ui/TransferManagementModal';
 import CalendarGrid from './CalendarGrid';
 import CalendarToolbar from './CalendarToolbar';
+import AttentionStrip from './AttentionStrip';
+import CalendarLegend from './CalendarLegend';
+import { CalendarSkeleton, CalendarError, EmptyDayNote } from './CalendarStates';
+import { attentionCounts, calendarViewState } from './calendarChrome';
 import DragPreviewOverlay from './DragPreviewOverlay';
 import RebookOverlay from './RebookOverlay';
 import ReassignConfirmDialog from './ReassignConfirmDialog';
@@ -160,6 +164,37 @@ const OperationalCalendar = ({ branchId }) => {
   const canCreate = profile?.role !== 'admin_viewer'; // read-only viewers never create bookings
   useCalendarShortcuts({ goToday, goPrev, goNext, setViewMode, handleNewBooking: canCreate ? handleNewBooking : () => {}, setTipOpen });
 
+  // ── Needs attention strip (today's unassigned / not confirmed, from the data already loaded) ──
+  const today = todayStr();
+  // The strip is about today when today is on screen; otherwise about the day being viewed.
+  const todayVisible = today >= currentDate && today <= addDays(currentDate, viewMode === '4day' ? 3 : 0);
+  const attentionDate = todayVisible ? today : currentDate;
+  const attention = useMemo(() => attentionCounts(calendarData?.bookings, attentionDate), [calendarData?.bookings, attentionDate]);
+  const viewState = calendarViewState({ error, calendarData });
+  const isPractitioner = profile?.role === 'practitioner';
+
+  // Assign: open the booking's panel (same path as the deep link), jumping to its day first.
+  const openBookingById = (id) => fetchBookingById(id).then(({ data }) => {
+    if (!data) { showToast('That booking could not be found.', 'error'); return; }
+    setCurrentDate(data.date);
+    handleBookingClick(transformBooking(data));
+  });
+
+  // See who: scroll to the first Pending card and ring it for 2 s.
+  const [seeWhoId, setSeeWhoId] = useState(null);
+  const handleSeeWho = (id) => setSeeWhoId(id);
+  useEffect(() => {
+    if (!seeWhoId || !calendarData) return undefined;
+    const el = document.querySelector(`[data-booking-key="${CSS.escape(seeWhoId)}"]`);
+    if (!el) return undefined; // not rendered yet (day still loading): runs again when the data lands
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    const prev = { outline: el.style.outline, outlineOffset: el.style.outlineOffset };
+    el.style.outline = '3px solid #1b1b1b';
+    el.style.outlineOffset = '2px';
+    const t = setTimeout(() => { el.style.outline = prev.outline; el.style.outlineOffset = prev.outlineOffset; setSeeWhoId(null); }, 2000);
+    return () => clearTimeout(t);
+  }, [seeWhoId, calendarData]);
+
   // ── Dentist/chair column reorder ────────────────────────────
   // Gates both onDentistReorder and onChairReorder below. Branch-scoped:
   // staff can rearrange columns for their own branch only.
@@ -183,24 +218,12 @@ const OperationalCalendar = ({ branchId }) => {
 
   // ── Error state ────────────────────────────────────────────
 
-  if (error && !calendarData) {
+  if (viewState === 'error') {
     return (
-      <div className="bg-surface rounded-spa-lg border border-border p-8">
-        <div className="text-center py-8">
-          <Icon name="AlertCircle" size={48} className="text-error mx-auto mb-4" />
-          <h3 className="font-heading font-heading-semibold text-lg text-text-primary mb-2">
-            Failed to Load Calendar
-          </h3>
-          <p className="font-body font-body-normal text-text-secondary mb-4">{error}</p>
-          <button
-            onClick={() => fetchData(currentDate, currentDate)}
-            className="inline-flex items-center space-x-2 px-4 py-2 bg-primary text-white rounded-spa font-body font-body-medium text-sm hover:bg-primary/90 spa-transition-fast"
-          >
-            <Icon name="RefreshCw" size={16} />
-            <span>Retry</span>
-          </button>
-        </div>
-      </div>
+      <CalendarError
+        onRetry={() => fetchData(currentDate, currentDate)}
+        onOpenList={isPractitioner ? undefined : () => setSearchParams({ view: 'bookings' })}
+      />
     );
   }
 
@@ -242,6 +265,9 @@ const OperationalCalendar = ({ branchId }) => {
             branchId={branchId}
           />
 
+          <AttentionStrip counts={attention} dayLabel={todayVisible ? 'today' : 'this day'} checking={viewState === 'loading'} onAssign={openBookingById} onSeeWho={handleSeeWho} />
+          {viewState === 'empty' && <EmptyDayNote label={viewMode === '4day' ? 'in these 4 days' : currentDate === today ? 'today' : 'on this day'} />}
+
           {/* Main content area: Grid */}
           <div className="flex flex-1 min-h-0 overflow-clip">
             {/* Calendar grid */}
@@ -281,12 +307,7 @@ const OperationalCalendar = ({ branchId }) => {
                   onCancelActiveTransfer={transfersAvailable ? (col) => setTransferCancelRequest({ kind: 'active', col }) : undefined}
                 />
               ) : (
-                <div className="flex items-center justify-center h-full">
-                  <div className="text-center">
-                    <div className="animate-spin w-8 h-8 border-2 border-primary border-t-transparent rounded-full mx-auto mb-3" />
-                    <p className="font-body text-sm text-text-secondary">Loading calendar...</p>
-                  </div>
-                </div>
+                <CalendarSkeleton />
               )}
             </div>
 
@@ -309,6 +330,8 @@ const OperationalCalendar = ({ branchId }) => {
               guardRef={quickGuardRef}
             />
           </div>
+
+          <CalendarLegend canCreate={canCreate} />
         </div>
 
         <DragPreviewOverlay activeDragBlock={activeDragBlock} activeDragBooking={activeDragBooking} overSlotData={overSlotData} />
@@ -345,7 +368,7 @@ const OperationalCalendar = ({ branchId }) => {
 
       {/* Toast */}
       {actionToast && (
-        <div className={`fixed top-20 left-1/2 transform -translate-x-1/2 z-toast px-5 py-3 rounded-spa-lg spa-shadow-elevated animate-fade-in flex items-center space-x-2 ${
+        <div className={`fixed bottom-6 left-1/2 transform -translate-x-1/2 z-toast px-5 py-3 rounded-spa-lg spa-shadow-elevated animate-fade-in flex items-center space-x-2 ${
           actionToast.type === 'error' ? 'bg-error text-white' :
           actionToast.type === 'info' ? 'bg-blue-500 text-white' :
           'bg-success text-white'
