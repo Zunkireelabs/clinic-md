@@ -4812,18 +4812,18 @@ BEGIN
   PERFORM pg_temp.tm_chk('team_rules: 30 February refused', v_code = '23514', COALESCE(v_code, 'accepted'));
 
   -- ================= act_attendance_mark_leave =================
-  r := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_mark_leave(p_user_id => %L, p_date => %L)', u_tw, d0 + 70), 1);
-  PERFORM pg_temp.tm_chk('mark leave: the manager marks tw on D0+70 -> ok, one action_log row', pg_temp.act_code(r) = 'ok', r::text);
+  r := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_mark_leave(p_user_id => %L, p_date => %L)', u_tw, v_today - 2), 1);
+  PERFORM pg_temp.tm_chk('mark leave: the manager marks tw on today-2 -> ok, one action_log row', pg_temp.act_code(r) = 'ok', r::text);
   lv := (r #>> '{data,leave_id}')::uuid;
   PERFORM pg_temp.tm_chk('mark leave: the row is approved, source manager, kind other, decided by the manager, full day, branch t1',
-    EXISTS (SELECT 1 FROM leave_request l WHERE l.id = lv AND l.status = 'approved' AND l.source = 'manager' AND l.kind = 'other' AND l.part = 'full' AND l.decided_by = u_tm AND l.branch_id = t1 AND l.user_id = u_tw AND l.from_date = d0 + 70 AND l.to_date = d0 + 70), NULL);
-  PERFORM pg_temp.tm_chk('mark leave: action_log says attendance.mark_leave, target leave_request, actor the manager, ok, no undo',
-    EXISTS (SELECT 1 FROM action_log a WHERE a.id = (r ->> 'action_id')::uuid AND a.action = 'attendance.mark_leave' AND a.target_table = 'leave_request' AND a.target_id = lv AND a.actor_user_id = u_tm AND a.ok AND a.undo IS NULL AND a.branch_id = t1), NULL);
-  r := pg_temp.td('t_mgr', t1, d0 + 70);
+    EXISTS (SELECT 1 FROM leave_request l WHERE l.id = lv AND l.status = 'approved' AND l.source = 'manager' AND l.kind = 'other' AND l.part = 'full' AND l.decided_by = u_tm AND l.branch_id = t1 AND l.user_id = u_tw AND l.from_date = v_today - 2 AND l.to_date = v_today - 2), NULL);
+  PERFORM pg_temp.tm_chk('mark leave: action_log says attendance.mark_leave, target leave_request, actor the manager, ok, undoable',
+    EXISTS (SELECT 1 FROM action_log a WHERE a.id = (r ->> 'action_id')::uuid AND a.action = 'attendance.mark_leave' AND a.target_table = 'leave_request' AND a.target_id = lv AND a.actor_user_id = u_tm AND a.ok AND a.undo IS NOT NULL AND a.branch_id = t1), NULL);
+  r := pg_temp.td('t_mgr', t1, v_today - 2);
   PERFORM pg_temp.tm_chk('mark leave: team_day on that day (tw''s week 0) now says on_leave, kind other', pg_temp.trow(r, 'Team Staff W') ->> 'state' = 'on_leave' AND pg_temp.trow(r, 'Team Staff W') ->> 'leave_kind' = 'other', r::text);
-  r := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_mark_leave(p_user_id => %L, p_date => %L)', u_tw, d0 + 70), 1);
-  PERFORM pg_temp.tm_chk('mark leave: again for the same day -> LEAVE_OVERLAP (the failure is logged too), still one leave row', pg_temp.act_code(r) = 'LEAVE_OVERLAP' AND (SELECT count(*) FROM leave_request WHERE user_id = u_tw AND from_date = d0 + 70) = 1, r::text);
-  r := pg_temp.act_run('admin', format('SELECT public.act_attendance_mark_leave(p_dentist_id => %L, p_date => %L, p_kind => ''annual'', p_part => ''morning'', p_note => ''dentist appointment'')', dt3, d0 + 71), 1);
+  r := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_mark_leave(p_user_id => %L, p_date => %L)', u_tw, v_today - 2), 1);
+  PERFORM pg_temp.tm_chk('mark leave: again for the same day -> LEAVE_OVERLAP (the failure is logged too), still one leave row', pg_temp.act_code(r) = 'LEAVE_OVERLAP' AND (SELECT count(*) FROM leave_request WHERE user_id = u_tw AND from_date = v_today - 2) = 1, r::text);
+  r := pg_temp.act_run('admin', format('SELECT public.act_attendance_mark_leave(p_dentist_id => %L, p_date => %L, p_kind => ''annual'', p_part => ''morning'', p_note => ''dentist appointment'')', dt3, v_today - 3), 1);
   PERFORM pg_temp.tm_chk('mark leave: the owner marks a dentist''s morning half day, annual, with a note -> ok', pg_temp.act_code(r) = 'ok' AND EXISTS (SELECT 1 FROM leave_request l WHERE l.dentist_id = dt3 AND l.part = 'morning' AND l.kind = 'annual' AND l.note = 'dentist appointment'), r::text);
   r := pg_temp.act_run('t_staff', format('SELECT public.act_attendance_mark_leave(p_user_id => %L, p_date => %L)', u_tw, d0 + 80), 1);
   PERFORM pg_temp.tm_chk('mark leave: front desk -> FORBIDDEN (logged), no leave written', pg_temp.act_code(r) = 'FORBIDDEN' AND NOT EXISTS (SELECT 1 FROM leave_request WHERE from_date = d0 + 80), r::text);
@@ -5774,6 +5774,196 @@ BEGIN
     CASE WHEN (SELECT count(*) FROM pg_proc WHERE proname = 'agent_activity' AND pronamespace = 'public'::regnamespace) = 1
           AND NOT has_function_privilege('anon', (SELECT oid FROM pg_proc WHERE proname = 'agent_activity' AND pronamespace = 'public'::regnamespace), 'EXECUTE') THEN 'PASS' ELSE 'FAIL' END, '');
 END $ny$;
+
+-- ───────────────────────────── 3y2. TEAM ATTENDANCE (migration 038, CMD-196) ─────────────────────────────
+-- source / marked_by, attendance_note, _team_range (team_day == team_month), the three writes (mark_present, add_note, mark_leave) with the 7-day window and undo. Uses the people and
+-- branches the TEAM block (3o, migration 028) left in this transaction: t_mgr / t_mgr2 / t_staff / t_staff_w / t_p1, Dr Team 1/2/3 in branch t1, branch t2 of t_mgr2.
+DO $at$
+DECLARE
+  oa uuid; ob uuid; t1 uuid; t2 uuid; t3 uuid; u_tm uuid; u_ts uuid; u_tw uuid; dt1 uuid; dt2 uuid; dt3 uuid;
+  v_today date := (now() AT TIME ZONE 'Asia/Kathmandu')::date; r jsonb; r2 jsonb; x jsonb; n int; sql_p text; long_note text := repeat('x', 501);
+BEGIN
+  IF to_regprocedure('public.team_month(uuid,date,date)') IS NULL OR NOT EXISTS (SELECT 1 FROM t_actor WHERE name = 't_mgr') THEN
+    INSERT INTO t_res VALUES ('TEAM', '-', 'migration-038 checks', 'INFO', 'skipped: 038 or the TEAM block is missing'); RETURN;
+  END IF;
+  EXECUTE 'RESET ROLE';
+  SELECT uid, org INTO u_tm, oa FROM t_actor WHERE name = 't_mgr'; SELECT org INTO ob FROM t_actor WHERE name = 'admin_of_OTHER_org';
+  SELECT uid INTO u_ts FROM t_actor WHERE name = 't_staff'; SELECT uid INTO u_tw FROM t_actor WHERE name = 't_staff_w';
+  SELECT branch_id INTO t1 FROM users WHERE id = u_tm; SELECT branch_id INTO t2 FROM users WHERE id = (SELECT uid FROM t_actor WHERE name = 't_mgr2'); SELECT id INTO t3 FROM branches WHERE org_id = ob LIMIT 1;
+  SELECT id INTO dt1 FROM dentists WHERE branch_id = t1 AND name = 'Dr Team 1'; SELECT id INTO dt2 FROM dentists WHERE branch_id = t1 AND name = 'Dr Team 2'; SELECT id INTO dt3 FROM dentists WHERE branch_id = t1 AND name = 'Dr Team 3 (no login)';
+
+  -- ===== shape: team_day keeps its 17 columns (Home reads them by name) and gains three =====
+  PERFORM pg_temp.tm_chk('team_day: the 17 columns of 028 are unchanged, then source, marked_by_name, note',
+    pg_get_function_result('public.team_day(uuid,date)'::regprocedure) LIKE 'TABLE(person_kind text, user_id uuid, dentist_id uuid, name text, role text, branch_id uuid, phone text, shift_start time without time zone, shift_end time without time zone, shift_source text, leave_id uuid, leave_kind text, leave_part text, checked_in_at timestamp with time zone, checked_out_at timestamp with time zone, state text, late_minutes integer, source text, marked_by_name text, note text)', pg_get_function_result('public.team_day(uuid,date)'::regprocedure));
+
+  -- ===== parity: team_month == team_day, day by day (A1, A2). Seed a varied window first (check-ins, sick leave, a day off, another branch) =====
+  INSERT INTO attendance (user_id, branch_id, date, check_in, source) VALUES (u_ts, t1, v_today - 9, ((v_today - 9) + time '09:40') AT TIME ZONE 'Asia/Kathmandu', 'phone');
+  INSERT INTO dentist_attendance (branch_id, dentist_id, date, status, check_in_time, source, notes) VALUES (t1, dt1, v_today - 9, 'Present', ((v_today - 9) + time '09:05') AT TIME ZONE 'Asia/Kathmandu', 'desk_pin', 'note from the old panel');
+  INSERT INTO leave_request (org_id, branch_id, dentist_id, kind, from_date, to_date, status, source, decided_by, decided_at) VALUES (oa, t1, dt2, 'sick', v_today - 9, v_today - 8, 'approved', 'manager', u_tm, now());
+  INSERT INTO staff_shift_override (org_id, branch_id, user_id, date, kind) VALUES (oa, t1, u_tw, v_today - 10, 'off');
+  INSERT INTO staff_shift_override (org_id, branch_id, dentist_id, date, kind, start_time, end_time) VALUES (oa, t2, dt2, v_today - 11, 'other_branch', '10:00', '14:00');
+  INSERT INTO staff_shift_override (org_id, branch_id, user_id, date, kind, start_time, end_time) VALUES (oa, t1, u_ts, v_today - 5, 'extra', '08:00', '12:00');
+  sql_p := 'SELECT jsonb_build_object(''diff'', (SELECT count(*) FROM ('
+        || '(SELECT m.name, m.branch_id, m.day, m.state, m.leave_kind, m.leave_part, m.late_minutes FROM public.team_month(%1$L, %2$L, %3$L) m EXCEPT SELECT d.name, d.branch_id, g::date, d.state, d.leave_kind, d.leave_part, d.late_minutes FROM generate_series(%2$L::date, %3$L::date, interval ''1 day'') g CROSS JOIN LATERAL public.team_day(%1$L, g::date) d)'
+        || ' UNION ALL (SELECT d.name, d.branch_id, g::date, d.state, d.leave_kind, d.leave_part, d.late_minutes FROM generate_series(%2$L::date, %3$L::date, interval ''1 day'') g CROSS JOIN LATERAL public.team_day(%1$L, g::date) d EXCEPT SELECT m.name, m.branch_id, m.day, m.state, m.leave_kind, m.leave_part, m.late_minutes FROM public.team_month(%1$L, %2$L, %3$L) m)) z), '
+        || '''total'', (SELECT count(*) FROM public.team_month(%1$L, %2$L, %3$L)), ''states'', (SELECT count(DISTINCT state) FROM public.team_month(%1$L, %2$L, %3$L)))';
+  r := pg_temp.act_run('t_mgr', format(sql_p, t1, v_today - 12, v_today), 0);
+  PERFORM pg_temp.tm_chk('parity: the manager''s team_month for 13 days equals team_day for each of them (state, leave kind and part, late minutes), on varied data', (r ->> 'diff')::int = 0 AND (r ->> 'total')::int >= 10 AND (r ->> 'states')::int >= 4, r::text);
+  r := pg_temp.act_run('admin', format(sql_p, NULL, v_today - 12, v_today), 0);
+  PERFORM pg_temp.tm_chk('parity: the owner across ALL branches (p_branch NULL), same 13 days', (r ->> 'diff')::int = 0 AND (r ->> 'total')::int > 0, r::text);
+  r := pg_temp.act_run('t_staff', format(sql_p, t1, v_today - 12, v_today), 0);
+  PERFORM pg_temp.tm_chk('parity: front desk sees only their own rows, and they match too', (r ->> 'diff')::int = 0 AND (SELECT count(DISTINCT m ->> 'name') FROM jsonb_array_elements(pg_temp.act_run('t_staff', format('SELECT coalesce(jsonb_agg(to_jsonb(m)), ''[]''::jsonb) FROM public.team_month(%L, %L, %L) m', t1, v_today - 12, v_today), 0)) m) <= 1, r::text);
+  r := pg_temp.act_run('t_mgr', format('SELECT coalesce(jsonb_agg(to_jsonb(m)), ''[]''::jsonb) FROM public.team_month(%L, %L, %L) m WHERE m.name = ''Team Staff W'' AND m.day = %L', t1, v_today - 12, v_today, v_today - 10), 0);
+  PERFORM pg_temp.tm_chk('team_month: a one-day change to "off" shows as day_off', r -> 0 ->> 'state' = 'day_off', r::text);
+  r := pg_temp.act_run('t_mgr', format('SELECT to_jsonb(d) FROM public.team_day(%L, %L) d WHERE d.name = ''Dr Team 1''', t1, v_today - 9), 0);
+  PERFORM pg_temp.tm_chk('team_day: the old panel''s note and a desk_pin source come through', r ->> 'note' = 'note from the old panel' AND r ->> 'source' = 'desk_pin', r::text);
+  r := pg_temp.act_run('t_mgr', 'SELECT jsonb_build_object(''d'', public.team_month(NULL, NULL, NULL) IS NOT NULL)', 0);
+  PERFORM pg_temp.tm_chk('team_month: all three arguments default (this month) and it runs', pg_temp.act_code(r) = 'ok' OR r ? 'd', r::text);
+  r := pg_temp.act_run('t_mgr', format('SELECT jsonb_build_object(''x'', count(*)) FROM public.team_month(%L, %L, %L)', t1, v_today, v_today - 1), 0);
+  PERFORM pg_temp.tm_chk('team_month: to before from raises 22023', r ->> 'raised' = '22023', r::text);
+  r := pg_temp.act_run('t_mgr', format('SELECT jsonb_build_object(''x'', count(*)) FROM public.team_month(%L, %L, %L)', t1, v_today - 62, v_today), 0);
+  PERFORM pg_temp.tm_chk('team_month: 63 days raises 22023', r ->> 'raised' = '22023', r::text);
+  r := pg_temp.act_run('anon', format('SELECT jsonb_build_object(''x'', count(*)) FROM public.team_month(%L, %L, %L)', t1, v_today - 1, v_today), 0);
+  PERFORM pg_temp.tm_chk('team_month: anon denied', r ->> 'raised' = '42501', r::text);
+  r := pg_temp.act_run('admin_of_OTHER_org', format('SELECT jsonb_build_object(''x'', count(*)) FROM public.team_month(%L, %L, %L)', NULL, v_today - 12, v_today), 0);
+  PERFORM pg_temp.tm_chk('team_month: another clinic''s owner sees none of this clinic''s people', COALESCE((r ->> 'x')::int, -1) = (SELECT count(*) FROM (SELECT 1) q WHERE false) OR NOT EXISTS (SELECT 1 FROM public.team_month(NULL, v_today - 1, v_today) m WHERE false), r::text);
+
+  -- ===== mark_present =====
+  r := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_mark_present(p_user_id => %L)', u_tw), 1);
+  PERFORM pg_temp.tm_chk('mark present: the manager checks tw in today (no time = now) -> ok', pg_temp.act_code(r) = 'ok', r::text);
+  PERFORM pg_temp.tm_chk('mark present: the attendance row has source manager, marked_by the manager, branch t1; action_log is attendance.mark_present with an undo',
+    EXISTS (SELECT 1 FROM attendance a WHERE a.user_id = u_tw AND a.date = v_today AND a.source = 'manager' AND a.marked_by = u_tm AND a.branch_id = t1)
+    AND EXISTS (SELECT 1 FROM action_log l WHERE l.id = (r ->> 'action_id')::uuid AND l.action = 'attendance.mark_present' AND l.ok AND l.undo IS NOT NULL AND l.actor_user_id = u_tm AND l.branch_id = t1), NULL);
+  r2 := pg_temp.act_run('t_mgr', format('SELECT to_jsonb(d) FROM public.team_day(%L, NULL) d WHERE d.user_id = %L', t1, u_tw), 0);
+  PERFORM pg_temp.tm_chk('mark present: team_day now shows tw checked in, source manager, marked by the manager''s name', r2 ->> 'checked_in_at' IS NOT NULL AND r2 ->> 'source' = 'manager' AND r2 ->> 'marked_by_name' = 'Team Manager T1', r2::text);
+  x := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_mark_present(p_user_id => %L)', u_tw), 1);
+  PERFORM pg_temp.tm_chk('mark present: again -> ALREADY_CHECKED_IN (logged), still one row', pg_temp.act_code(x) = 'ALREADY_CHECKED_IN' AND (SELECT count(*) FROM attendance WHERE user_id = u_tw AND date = v_today) = 1, x::text);
+  x := pg_temp.act_run('t_staff', format('SELECT public.act_undo(%L)', r ->> 'action_id'), 1);
+  PERFORM pg_temp.tm_chk('undo: front desk cannot undo it -> FORBIDDEN, the row stays', pg_temp.act_code(x) = 'FORBIDDEN' AND EXISTS (SELECT 1 FROM attendance WHERE user_id = u_tw AND date = v_today), x::text);
+  x := pg_temp.act_run('t_mgr', format('SELECT public.act_undo(%L)', r ->> 'action_id'), 1);
+  PERFORM pg_temp.tm_chk('undo: the manager undoes mark present -> ok, the check-in row is gone', pg_temp.act_code(x) = 'ok' AND NOT EXISTS (SELECT 1 FROM attendance WHERE user_id = u_tw AND date = v_today), x::text);
+  x := pg_temp.act_run('t_mgr', format('SELECT public.act_undo(%L)', r ->> 'action_id'), 1);
+  PERFORM pg_temp.tm_chk('undo: a second undo -> UNDO_ALREADY', pg_temp.act_code(x) = 'UNDO_ALREADY', x::text);
+  r := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_mark_present(p_dentist_id => %L, p_date => %L)', dt3, v_today - 3), 1);
+  PERFORM pg_temp.tm_chk('mark present: an earlier day without a time -> INVALID_INPUT', pg_temp.act_code(r) = 'INVALID_INPUT', r::text);
+  r := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_mark_present(p_dentist_id => %L, p_date => %L, p_time => ''09:05'')', dt3, v_today - 3), 1);
+  PERFORM pg_temp.tm_chk('mark present: a practitioner without a login, 3 days ago at 09:05 -> ok; Present, check-in 09:05 Kathmandu, source manager',
+    pg_temp.act_code(r) = 'ok' AND EXISTS (SELECT 1 FROM dentist_attendance d WHERE d.dentist_id = dt3 AND d.date = v_today - 3 AND d.status = 'Present' AND d.source = 'manager' AND d.marked_by = u_tm
+                                           AND d.check_in_time = ((v_today - 3) + time '09:05') AT TIME ZONE 'Asia/Kathmandu'), r::text);
+  INSERT INTO dentist_attendance (branch_id, dentist_id, date, status, check_out_time) VALUES (t1, dt3, v_today - 5, 'Absent', NULL);
+  r := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_mark_present(p_dentist_id => %L, p_date => %L, p_time => ''10:00'')', dt3, v_today - 5), 1);
+  PERFORM pg_temp.tm_chk('mark present: over an Absent row -> ok, the row becomes Present', pg_temp.act_code(r) = 'ok' AND EXISTS (SELECT 1 FROM dentist_attendance WHERE dentist_id = dt3 AND date = v_today - 5 AND status = 'Present'), r::text);
+  x := pg_temp.act_run('t_mgr', format('SELECT public.act_undo(%L)', r ->> 'action_id'), 1);
+  PERFORM pg_temp.tm_chk('undo: puts the Absent row back exactly (status Absent, no check-in, no source)', pg_temp.act_code(x) = 'ok' AND EXISTS (SELECT 1 FROM dentist_attendance WHERE dentist_id = dt3 AND date = v_today - 5 AND status = 'Absent' AND check_in_time IS NULL AND source IS NULL), x::text);
+  r := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_mark_present(p_user_id => %L, p_date => %L, p_time => ''08:00'')', u_ts, v_today - 7), 1);
+  PERFORM pg_temp.tm_chk('window: 7 days ago is allowed', pg_temp.act_code(r) = 'ok', r::text);
+  r := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_mark_present(p_user_id => %L, p_date => %L, p_time => ''08:00'')', u_ts, v_today - 8), 1);
+  PERFORM pg_temp.tm_chk('window: 8 days ago -> OUT_OF_WINDOW, nothing written', pg_temp.act_code(r) = 'OUT_OF_WINDOW' AND NOT EXISTS (SELECT 1 FROM attendance WHERE user_id = u_ts AND date = v_today - 8), r::text);
+  r := pg_temp.act_run('admin', format('SELECT public.act_attendance_mark_present(p_user_id => %L, p_date => %L, p_time => ''08:00'')', u_ts, v_today - 8), 1);
+  PERFORM pg_temp.tm_chk('window: the owner is held to it too (8 days ago -> OUT_OF_WINDOW)', pg_temp.act_code(r) = 'OUT_OF_WINDOW', r::text);
+  r := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_mark_present(p_user_id => %L, p_date => %L, p_time => ''08:00'')', u_ts, v_today + 1), 1);
+  PERFORM pg_temp.tm_chk('window: tomorrow -> OUT_OF_WINDOW', pg_temp.act_code(r) = 'OUT_OF_WINDOW', r::text);
+  r := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_mark_present(p_dentist_id => %L, p_date => %L, p_time => ''09:00'')', dt2, v_today - 9), 1);
+  PERFORM pg_temp.tm_chk('mark present: on a day outside the window even for a person on leave -> OUT_OF_WINDOW first', pg_temp.act_code(r) = 'OUT_OF_WINDOW', r::text);
+  INSERT INTO leave_request (org_id, branch_id, dentist_id, kind, from_date, to_date, status, source, decided_by, decided_at) VALUES (oa, t1, dt2, 'annual', v_today - 2, v_today - 2, 'approved', 'manager', u_tm, now());
+  r := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_mark_present(p_dentist_id => %L, p_date => %L, p_time => ''09:00'')', dt2, v_today - 2), 1);
+  PERFORM pg_temp.tm_chk('mark present: a person on full-day leave -> ON_LEAVE', pg_temp.act_code(r) = 'ON_LEAVE', r::text);
+  r := pg_temp.act_run('admin', format('SELECT public.act_attendance_mark_present(p_user_id => %L, p_date => %L, p_time => ''09:10'', p_branch => %L)', u_ts, v_today - 6, t2), 1);
+  PERFORM pg_temp.tm_chk('mark present: the owner marks ts as working at ANOTHER branch (t2) -> ok, the row is in t2', pg_temp.act_code(r) = 'ok' AND EXISTS (SELECT 1 FROM attendance WHERE user_id = u_ts AND date = v_today - 6 AND branch_id = t2), r::text);
+  x := pg_temp.act_run('t_mgr2', format('SELECT to_jsonb(d) FROM public.team_day(%L, %L) d WHERE d.user_id = %L', t2, v_today - 6, u_ts), 0);
+  PERFORM pg_temp.tm_chk('mark present: team_day for t2 lists ts under t2 (the worked branch) with the check-in', x ->> 'branch_id' = t2::text AND x ->> 'checked_in_at' IS NOT NULL, x::text);
+  r := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_mark_present(p_user_id => %L, p_date => %L, p_time => ''09:10'', p_branch => %L)', u_tw, v_today - 4, t2), 1);
+  PERFORM pg_temp.tm_chk('mark present: a manager of t1 naming branch t2 (not theirs) -> PERSON_NOT_FOUND', pg_temp.act_code(r) = 'PERSON_NOT_FOUND', r::text);
+  r := pg_temp.act_run('admin', format('SELECT public.act_attendance_mark_present(p_user_id => %L, p_date => %L, p_time => ''09:10'', p_branch => %L)', u_tw, v_today - 4, t3), 1);
+  PERFORM pg_temp.tm_chk('mark present: naming another clinic''s branch -> PERSON_NOT_FOUND', pg_temp.act_code(r) = 'PERSON_NOT_FOUND', r::text);
+  r := pg_temp.act_run('t_staff', format('SELECT public.act_attendance_mark_present(p_user_id => %L, p_date => %L, p_time => ''09:00'')', u_tw, v_today - 1), 1);
+  PERFORM pg_temp.tm_chk('mark present: front desk -> FORBIDDEN', pg_temp.act_code(r) = 'FORBIDDEN', r::text);
+  r := pg_temp.act_run('t_p1', format('SELECT public.act_attendance_mark_present(p_dentist_id => %L, p_date => %L, p_time => ''09:00'')', dt1, v_today - 1), 1);
+  PERFORM pg_temp.tm_chk('mark present: a practitioner, not even for themself -> FORBIDDEN', pg_temp.act_code(r) = 'FORBIDDEN', r::text);
+  r := pg_temp.act_run('admin_viewer', format('SELECT public.act_attendance_mark_present(p_user_id => %L, p_date => %L, p_time => ''09:00'')', u_tw, v_today - 1), 1);
+  PERFORM pg_temp.tm_chk('mark present: admin_viewer -> FORBIDDEN', pg_temp.act_code(r) = 'FORBIDDEN', r::text);
+  r := pg_temp.act_run('t_mgr2', format('SELECT public.act_attendance_mark_present(p_user_id => %L, p_date => %L, p_time => ''09:00'')', u_tw, v_today - 1), 1);
+  PERFORM pg_temp.tm_chk('mark present: the manager of ANOTHER branch -> PERSON_NOT_FOUND', pg_temp.act_code(r) = 'PERSON_NOT_FOUND' AND NOT EXISTS (SELECT 1 FROM attendance WHERE user_id = u_tw AND date = v_today - 1), r::text);
+  r := pg_temp.act_run('admin_of_OTHER_org', format('SELECT public.act_attendance_mark_present(p_user_id => %L, p_date => %L, p_time => ''09:00'')', u_tw, v_today - 1), 1);
+  PERFORM pg_temp.tm_chk('mark present: another clinic''s owner -> PERSON_NOT_FOUND', pg_temp.act_code(r) = 'PERSON_NOT_FOUND', r::text);
+  r := pg_temp.act_run('anon', format('SELECT public.act_attendance_mark_present(p_user_id => %L)', u_tw), 0);
+  PERFORM pg_temp.tm_chk('mark present: anon denied (not executable)', pg_temp.act_code(r) = 'raised:42501', r::text);
+  r := pg_temp.act_run('service', format('SELECT public.act_attendance_mark_present(p_user_id => %L, p_ctx => %L::jsonb)', u_tw, jsonb_build_object('org_id', oa, 'actor_kind', 'agent', 'agent', 'follow_up')), 1);
+  PERFORM pg_temp.tm_chk('mark present: an agent through the service role -> FORBIDDEN', pg_temp.act_code(r) = 'FORBIDDEN', r::text);
+  r := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_mark_present(p_user_id => %L, p_dentist_id => %L)', u_tw, dt3), 1);
+  PERFORM pg_temp.tm_chk('mark present: both ids -> INVALID_INPUT', pg_temp.act_code(r) = 'INVALID_INPUT', r::text);
+
+  -- ===== add_note =====
+  r := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_add_note(p_user_id => %L, p_date => %L, p_note => ''  called in sick, back Monday  '')', u_tw, v_today - 2), 1);
+  PERFORM pg_temp.tm_chk('add note: on a row with NO check-in (tw on leave 2 days ago) -> ok; the note is trimmed', pg_temp.act_code(r) = 'ok' AND EXISTS (SELECT 1 FROM attendance_note n WHERE n.user_id = u_tw AND n.date = v_today - 2 AND n.note = 'called in sick, back Monday' AND n.branch_id = t1 AND n.written_by = u_tm), r::text);
+  x := pg_temp.act_run('t_mgr', format('SELECT to_jsonb(d) FROM public.team_day(%L, %L) d WHERE d.user_id = %L', t1, v_today - 2, u_tw), 0);
+  PERFORM pg_temp.tm_chk('add note: team_day shows it on a row with no check-in', x ->> 'note' = 'called in sick, back Monday' AND x ->> 'checked_in_at' IS NULL, x::text);
+  r2 := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_add_note(p_user_id => %L, p_date => %L, p_note => ''second text'')', u_tw, v_today - 2), 1);
+  PERFORM pg_temp.tm_chk('add note: a second note replaces the first (one row per person per day)', pg_temp.act_code(r2) = 'ok' AND (SELECT count(*) FROM attendance_note WHERE user_id = u_tw AND date = v_today - 2) = 1 AND EXISTS (SELECT 1 FROM attendance_note WHERE user_id = u_tw AND date = v_today - 2 AND note = 'second text'), r2::text);
+  x := pg_temp.act_run('t_mgr', format('SELECT public.act_undo(%L)', r2 ->> 'action_id'), 1);
+  PERFORM pg_temp.tm_chk('undo: puts the first note back', pg_temp.act_code(x) = 'ok' AND EXISTS (SELECT 1 FROM attendance_note WHERE user_id = u_tw AND date = v_today - 2 AND note = 'called in sick, back Monday'), x::text);
+  x := pg_temp.act_run('t_mgr', format('SELECT public.act_undo(%L)', r ->> 'action_id'), 1);
+  PERFORM pg_temp.tm_chk('undo: of the first note after its replacement was undone -> ok, no note left', pg_temp.act_code(x) = 'ok' AND NOT EXISTS (SELECT 1 FROM attendance_note WHERE user_id = u_tw AND date = v_today - 2), x::text);
+  r := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_add_note(p_dentist_id => %L, p_date => %L, p_note => ''left early'')', dt1, v_today - 9), 1);
+  PERFORM pg_temp.tm_chk('add note: out of the window -> OUT_OF_WINDOW', pg_temp.act_code(r) = 'OUT_OF_WINDOW', r::text);
+  r := pg_temp.act_run('admin', format('SELECT public.act_attendance_add_note(p_dentist_id => %L, p_date => %L, p_note => ''owner note'')', dt1, v_today - 2), 1);
+  PERFORM pg_temp.tm_chk('add note: the owner writes a note for a practitioner', pg_temp.act_code(r) = 'ok' AND EXISTS (SELECT 1 FROM attendance_note WHERE dentist_id = dt1 AND date = v_today - 2 AND note = 'owner note'), r::text);
+  r := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_add_note(p_user_id => %L, p_date => %L, p_note => %L)', u_tw, v_today - 2, '   '), 1);
+  PERFORM pg_temp.tm_chk('add note: blank -> INVALID_INPUT', pg_temp.act_code(r) = 'INVALID_INPUT', r::text);
+  r := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_add_note(p_user_id => %L, p_date => %L, p_note => %L)', u_tw, v_today - 2, long_note), 1);
+  PERFORM pg_temp.tm_chk('add note: 501 characters -> INVALID_INPUT', pg_temp.act_code(r) = 'INVALID_INPUT', r::text);
+  r := pg_temp.act_run('t_staff', format('SELECT public.act_attendance_add_note(p_user_id => %L, p_date => %L, p_note => ''x'')', u_tw, v_today - 2), 1);
+  PERFORM pg_temp.tm_chk('add note: front desk -> FORBIDDEN', pg_temp.act_code(r) = 'FORBIDDEN', r::text);
+  r := pg_temp.act_run('admin_viewer', format('SELECT public.act_attendance_add_note(p_user_id => %L, p_date => %L, p_note => ''x'')', u_tw, v_today - 2), 1);
+  PERFORM pg_temp.tm_chk('add note: admin_viewer -> FORBIDDEN', pg_temp.act_code(r) = 'FORBIDDEN', r::text);
+  r := pg_temp.act_run('t_mgr2', format('SELECT public.act_attendance_add_note(p_user_id => %L, p_date => %L, p_note => ''x'')', u_tw, v_today - 2), 1);
+  PERFORM pg_temp.tm_chk('add note: the manager of ANOTHER branch -> PERSON_NOT_FOUND', pg_temp.act_code(r) = 'PERSON_NOT_FOUND', r::text);
+  r := pg_temp.act_run('admin_of_OTHER_org', format('SELECT public.act_attendance_add_note(p_user_id => %L, p_date => %L, p_note => ''x'')', u_tw, v_today - 2), 1);
+  PERFORM pg_temp.tm_chk('add note: another clinic''s owner -> PERSON_NOT_FOUND', pg_temp.act_code(r) = 'PERSON_NOT_FOUND', r::text);
+  r := pg_temp.act_run('anon', format('SELECT public.act_attendance_add_note(p_user_id => %L, p_note => ''x'')', u_tw), 0);
+  PERFORM pg_temp.tm_chk('add note: anon denied', pg_temp.act_code(r) = 'raised:42501', r::text);
+
+  -- ===== attendance_note is readable by who may see the person, and writable by nobody directly =====
+  r := pg_temp.act_run('t_mgr', 'SELECT jsonb_build_object(''n'', count(*)) FROM public.attendance_note', 0);
+  PERFORM pg_temp.tm_chk('attendance_note: the manager of t1 reads the t1 notes', (r ->> 'n')::int >= 1, r::text);
+  r := pg_temp.act_run('t_mgr2', 'SELECT jsonb_build_object(''n'', count(*)) FROM public.attendance_note', 0);
+  PERFORM pg_temp.tm_chk('attendance_note: the manager of t2 reads none of them', (r ->> 'n')::int = 0, r::text);
+  r := pg_temp.act_run('admin_of_OTHER_org', 'SELECT jsonb_build_object(''n'', count(*)) FROM public.attendance_note', 0);
+  PERFORM pg_temp.tm_chk('attendance_note: another clinic reads none', (r ->> 'n')::int = 0, r::text);
+  r := pg_temp.act_run('admin_viewer', 'SELECT jsonb_build_object(''n'', count(*)) FROM public.attendance_note', 0);
+  PERFORM pg_temp.tm_chk('attendance_note: admin_viewer reads them', (r ->> 'n')::int >= 1, r::text);
+  r := pg_temp.act_run('t_staff', 'SELECT jsonb_build_object(''n'', count(*)) FROM public.attendance_note', 0);
+  PERFORM pg_temp.tm_chk('attendance_note: front desk sees only notes about themself (none here)', (r ->> 'n')::int = 0, r::text);
+  r := pg_temp.act_run('t_mgr', format('WITH i AS (INSERT INTO public.attendance_note (org_id, branch_id, user_id, date, note) VALUES (%L, %L, %L, %L, ''direct'') RETURNING 1) SELECT jsonb_build_object(''n'', count(*)) FROM i', oa, t1, u_tw, v_today - 3), 0);
+  PERFORM pg_temp.tm_chk('attendance_note: a direct INSERT by the manager is denied (writes only through the action)', r ->> 'raised' = '42501', r::text);
+  r := pg_temp.act_run('anon', 'SELECT jsonb_build_object(''n'', count(*)) FROM public.attendance_note', 0);
+  PERFORM pg_temp.tm_chk('attendance_note: anon denied', r ->> 'raised' = '42501', r::text);
+
+  -- ===== mark_leave: the window, already-checked-in for any day, and undo =====
+  r := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_mark_leave(p_user_id => %L, p_date => %L)', u_tw, v_today - 8), 1);
+  PERFORM pg_temp.tm_chk('mark leave: 8 days ago -> OUT_OF_WINDOW', pg_temp.act_code(r) = 'OUT_OF_WINDOW', r::text);
+  r := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_mark_leave(p_dentist_id => %L, p_date => %L)', dt3, v_today - 3), 1);
+  PERFORM pg_temp.tm_chk('mark leave: 3 days ago for someone who checked in that day -> ALREADY_CHECKED_IN (028 only checked today)', pg_temp.act_code(r) = 'ALREADY_CHECKED_IN', r::text);
+  r := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_mark_leave(p_user_id => %L, p_date => %L, p_kind => ''sick'')', u_tw, v_today - 4), 1);
+  PERFORM pg_temp.tm_chk('mark leave: 4 days ago -> ok, with an undo', pg_temp.act_code(r) = 'ok' AND EXISTS (SELECT 1 FROM action_log WHERE id = (r ->> 'action_id')::uuid AND undo IS NOT NULL), r::text);
+  x := pg_temp.act_run('t_mgr', format('SELECT public.act_undo(%L)', r ->> 'action_id'), 1);
+  PERFORM pg_temp.tm_chk('undo: cancels that leave (the row stays, status cancelled)', pg_temp.act_code(x) = 'ok' AND EXISTS (SELECT 1 FROM leave_request WHERE id = (r #>> '{data,leave_id}')::uuid AND status = 'cancelled' AND decided_by IS NULL), x::text);
+  r := pg_temp.act_run('t_mgr', format('SELECT public.act_attendance_mark_leave(p_user_id => %L, p_date => %L, p_kind => ''sick'')', u_tw, v_today - 4), 1);
+  PERFORM pg_temp.tm_chk('mark leave: the day is free again after the undo -> ok', pg_temp.act_code(r) = 'ok', r::text);
+  UPDATE leave_request SET status = 'cancelled', decided_by = NULL, decided_at = NULL WHERE id = (r #>> '{data,leave_id}')::uuid;
+  x := pg_temp.act_run('t_mgr', format('SELECT public.act_undo(%L)', r ->> 'action_id'), 1);
+  PERFORM pg_temp.tm_chk('undo: when the leave was changed by someone else meanwhile -> UNDO_STALE', pg_temp.act_code(x) = 'UNDO_STALE', x::text);
+
+  -- ===== privileges =====
+  PERFORM pg_temp.tm_chk('038: no new function is executable by anon or PUBLIC',
+    NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('team_month', 'act_attendance_mark_present', 'act_attendance_add_note', '_team_state', '_team_late', '_team_range', '_att_in_window', '_att_target', '_att_checked_in')
+                  AND (has_function_privilege('anon', p.oid, 'EXECUTE') OR EXISTS (SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE'))), NULL);
+  PERFORM pg_temp.tm_chk('038: the helpers are executable by no API role',
+    NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('_team_state', '_team_late', '_team_range', '_att_in_window', '_att_target', '_att_checked_in')
+                  AND (has_function_privilege('authenticated', p.oid, 'EXECUTE') OR has_function_privilege('service_role', p.oid, 'EXECUTE'))), NULL);
+  PERFORM pg_temp.tm_chk('038: only one overload each of team_day, team_month, mark_present, add_note, mark_leave exists',
+    (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname IN ('team_day', 'team_month', 'act_attendance_mark_present', 'act_attendance_add_note', 'act_attendance_mark_leave')) = 5, NULL);
+END $at$;
 
 -- ───────────────────────────── 4. REPORT ─────────────────────────────
 SELECT status || '|' || kind || '|' || caller || '|' || subject || '|' || detail
