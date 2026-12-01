@@ -43,8 +43,9 @@ export function statusChip(r) {
 }
 
 /** Who can be marked present on a row: nobody who is in already or on leave. A manager can still add a note to every row. */
-/** 'Late 45 min' up to 59, then 'Late 4 h 56 min' (whole hours: 'Late 2 h'). */
-export const lateLabel = (m) => (m < 60 ? `Late ${m} min` : `Late ${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`);
+/** '45 min' up to 59, then '4 h 56 min' (whole hours: '2 h'). */
+export const lateSpan = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`);
+export const lateLabel = (m) => `Late ${lateSpan(m)}`;
 
 export const canMarkPresent = (r) => !['on_time', 'late', 'checked_in', 'on_leave'].includes(r.state);
 
