@@ -13,6 +13,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { getTeamWeek } from '../../services/teamApi';
 import { EmptyCard } from '../home/components/SectionState';
 import { Cell, PersonCell } from './schedule/SchedulePage';
+import WeekScroller from './WeekScroller';
 import { MyLeaveCard } from './optionalLeave';
 import { addDays, clock12, dayLabel, groupWeek, longDay, weekLabel, weekStart } from './teamCopy';
 import '../home/home.css';
@@ -71,10 +72,10 @@ export default function MyWorkPage() {
                       <Button size="sm" variant="ghost" label="Next week" onClick={() => setStart(addDays(start, 7))} />
                       <Text weight="semibold">{weekLabel(start)}</Text>
                     </HStack>
-                    <div role="table" aria-label={`My schedule, ${weekLabel(start)}`}>
-                      <div role="row" style={GRID}><div />{days.map((d) => <div key={d} role="columnheader" style={{ padding: '6px 8px', fontSize: 12, fontWeight: d === today ? 700 : 400, color: d === today ? undefined : 'var(--color-text-secondary)' }}>{dayLabel(d)}{d === today ? ' · today' : ''}</div>)}</div>
+                    <WeekScroller weekKey={start}><div role="table" aria-label={`My schedule, ${weekLabel(start)}`} style={{ minWidth: 'max-content' }}>
+                      <div role="row" style={GRID}><div />{days.map((d) => <div key={d} role="columnheader" data-today={d === today ? '' : undefined} style={{ padding: '6px 8px', fontSize: 12, fontWeight: d === today ? 700 : 400, color: d === today ? undefined : 'var(--color-text-secondary)' }}>{dayLabel(d)}{d === today ? ' · today' : ''}</div>)}</div>
                       <div role="row" style={GRID}><PersonCell p={me} />{me.cells.map((c) => <Cell key={c.day} c={c} />)}</div>
-                    </div>
+                    </div></WeekScroller>
                     <Text type="caption" color="secondary">Your manager sets your hours.</Text>
                   </VStack>
                 </Card>

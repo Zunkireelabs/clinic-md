@@ -16,6 +16,7 @@ import { getTeamWeek } from '../../../services/teamApi';
 import { OVERALL_BRANCH_ID } from '../../../services/api';
 import { EmptyCard } from '../../home/components/SectionState';
 import TeamTabs from '../TeamTabs';
+import WeekScroller from '../WeekScroller';
 import PatternDrawer from './PatternDrawer';
 import DayDrawer from './DayDrawer';
 import { addDays, cellView, dayLabel, groupWeek, initials, weekLabel, weekStart } from '../teamCopy';
@@ -39,7 +40,7 @@ export function PersonCell({ p, onClick }) {
       <span style={{ minWidth: 0, textAlign: 'left' }}><span style={{ display: 'block', fontWeight: 600, fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.name}</span><span style={{ display: 'block', fontSize: 11, color: 'var(--color-text-secondary)' }}>{p.label}</span></span>
     </>
   );
-  const base = { display: 'flex', gap: 8, alignItems: 'center', padding: '4px 0', minWidth: 0 };
+  const base = { display: 'flex', gap: 8, alignItems: 'center', padding: '4px 0', minWidth: 0, position: 'sticky', left: 0, zIndex: 1, background: 'var(--color-surface, #fff)' };
   return onClick ? <button type="button" onClick={onClick} aria-label={`Weekly hours for ${p.name}`} style={{ ...base, border: 0, background: 'transparent', font: 'inherit', color: 'inherit', cursor: 'pointer' }}>{inner}</button> : <div style={base}>{inner}</div>;
 }
 
@@ -124,10 +125,10 @@ export default function SchedulePage() {
                   ) : people.length === 0 ? (
                     <EmptyCard icon="Users" title="No one is scheduled here yet" text="Add the people who work at this branch in Team, then set their weekly hours here." />
                   ) : (
-                    <div role="table" aria-label={`Schedule, ${weekLabel(start)}`}>
+                    <WeekScroller weekKey={start}><div role="table" aria-label={`Schedule, ${weekLabel(start)}`} style={{ minWidth: 'max-content' }}>
                       <div role="row" style={GRID}>
                         <div />
-                        {days.map((d) => <div key={d} role="columnheader" style={{ padding: '6px 8px', fontSize: 12, color: d === today ? undefined : 'var(--color-text-secondary)', fontWeight: d === today ? 700 : 400 }}>{dayLabel(d)}{d === today ? ' · today' : ''}</div>)}
+                        {days.map((d) => <div key={d} role="columnheader" data-today={d === today ? '' : undefined} style={{ padding: '6px 8px', fontSize: 12, color: d === today ? undefined : 'var(--color-text-secondary)', fontWeight: d === today ? 700 : 400 }}>{dayLabel(d)}{d === today ? ' · today' : ''}</div>)}
                       </div>
                       {people.map((p) => (
                         <div role="row" key={p.key} style={GRID}>
@@ -137,7 +138,7 @@ export default function SchedulePage() {
                           ))}
                         </div>
                       ))}
-                    </div>
+                    </div></WeekScroller>
                   )}
                   <HStack gap={4} wrap="wrap">
                     {[['pattern', 'Weekly pattern'], ['changed', 'Changed for this day']].map(([t, l]) => (
