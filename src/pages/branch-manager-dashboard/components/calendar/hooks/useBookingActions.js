@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import {
   updateBookingStatus,
+  checkInBooking,
   assignDentist,
   recordPayment,
   updateBookingDetails,
@@ -22,6 +23,15 @@ export function useBookingActions({ showToast, refreshCalendar, selectedBooking,
       return;
     }
     showToast(`Status updated to ${newStatus}`);
+  };
+
+  const handleCheckIn = async (bookingId, undo = false) => {
+    const result = await checkInBooking({ bookingId, undo });
+    if (result.error) {
+      showToast(result.error.message || 'Could not update the check in.', 'error');
+      return;
+    }
+    showToast(undo ? 'Check in undone' : 'Checked in');
   };
 
   const handleAssignDentist = async (bookingId, dentistIds, notes, chairId) => {
@@ -135,5 +145,5 @@ export function useBookingActions({ showToast, refreshCalendar, selectedBooking,
     return { error: null };
   };
 
-  return { handleStatusUpdate, handleAssignDentist, handleBookingResize, handleEditBooking, handleApplyDiscount, handleRecordPayment };
+  return { handleStatusUpdate, handleCheckIn, handleAssignDentist, handleBookingResize, handleEditBooking, handleApplyDiscount, handleRecordPayment };
 }

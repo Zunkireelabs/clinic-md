@@ -20,6 +20,9 @@ const ACTIONS = {
     rpc: 'act_booking_reschedule',
     args: ({ bookingId, date, startTime, changes }) => ({ p_booking: bookingId, p_date: date, p_start_time: startTime, p_changes: changes ?? {} }),
   },
+  // Migration 041 (CMD-216): the patient reached the front desk. Today's Confirmed bookings only; not staff attendance (CMD-196).
+  'booking.check_in': { rpc: 'act_booking_check_in', args: ({ bookingId }) => ({ p_booking: bookingId }) },
+  'booking.check_in_undo': { rpc: 'act_booking_check_in_undo', args: ({ bookingId }) => ({ p_booking: bookingId }) },
   'booking.flag_not_confirmed': {
     rpc: 'act_booking_flag_not_confirmed',
     args: ({ bookingId, reason }) => ({ p_booking: bookingId, p_reason: reason ?? null }),

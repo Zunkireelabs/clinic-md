@@ -26,7 +26,7 @@ describe('runAction', () => {
       'agent.set_enabled',
       'alert.add', 'alert.confirm', 'alert.remove', 'alert.update',
       'approval.approve', 'approval.reject', 'attendance.add_note', 'attendance.mark_leave', 'attendance.mark_present', 'autonomy.dismiss',
-      'booking.flag_not_confirmed', 'booking.reschedule', 'booking.set_status',
+      'booking.check_in', 'booking.check_in_undo', 'booking.flag_not_confirmed', 'booking.reschedule', 'booking.set_status',
       'consent.record_marketing_yes',
       'conversation.assign', 'conversation.take_over',
       'duplicates.dismiss', 'duplicates.link_family', 'duplicates.merge',
@@ -108,6 +108,10 @@ describe('runAction', () => {
     expect(rpc).toHaveBeenLastCalledWith('act_booking_reschedule', expect.objectContaining({ p_changes: {} }));
     await runAction('booking.flag_not_confirmed', { bookingId: 'b1', reason: '6 pm' });
     expect(rpc).toHaveBeenLastCalledWith('act_booking_flag_not_confirmed', { p_booking: 'b1', p_reason: '6 pm' });
+    await runAction('booking.check_in', { bookingId: 'b1' });
+    expect(rpc).toHaveBeenLastCalledWith('act_booking_check_in', { p_booking: 'b1' });
+    await runAction('booking.check_in_undo', { bookingId: 'b1' });
+    expect(rpc).toHaveBeenLastCalledWith('act_booking_check_in_undo', { p_booking: 'b1' });
     await runAction('undo', { actionId: 'a9', reason: 'oops' });
     expect(rpc).toHaveBeenLastCalledWith('act_undo', { p_action_id: 'a9', p_reason: 'oops' });
   });

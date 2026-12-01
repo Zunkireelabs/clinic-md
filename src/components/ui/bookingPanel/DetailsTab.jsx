@@ -5,12 +5,12 @@ import Icon from '../../AppIcon';
 import { canOpenConsultation } from '../../../utils/consultationLoadError';
 import BlockOverlapWarning from '../BlockOverlapWarning';
 import { AlertsBlock } from '../../../pages/branch-manager-dashboard/components/calendar/BookingHoverCard';
-import { hasBookingStarted, getBookingFlags, getDiscountLimits, resolveDiscountRows, getDiscountSummary } from '../bookingPanel/panelLogic';
+import { hasBookingStarted } from '../bookingPanel/panelLogic';
 import { to12h, formatCreatedAt, STATUS_STYLES } from './panelFormat';
 
 // Moved verbatim out of BookingActionModal.jsx (CMD-216 split). `ctx` is the modal's scope.
 const DetailsTab = ({ ctx }) => {
-  const { actionError, aiConsultationOn, booking, creator, customerReferral, dentists, editBlockMsg, editError, editForm, handleResolveReferralReward, handleStatusUpdate, inputClasses, isEditing, isLoading, isLocked, isMutationBlocked, isPanel, isSettled, isTerminal, isTreatmentStarted, navigate, nextStatuses, noShowGated, notes, onEditBooking, orgSlug, previewBooking, referredByOpen, rewardAmount, rewardError, rewardSubmitting, selectedTreatment, setActiveTab, setEditForm, setPendingStatus, setReferredByOpen, setRewardAmount, startEditing, treatments, userRole, variant, wideBody } = ctx;
+  const { actionError, aiConsultationOn, booking, checkInState, handleCheckIn, creator, customerReferral, dentists, editBlockMsg, editError, editForm, handleResolveReferralReward, handleStatusUpdate, inputClasses, isEditing, isLoading, isLocked, isMutationBlocked, isPanel, isSettled, isTerminal, isTreatmentStarted, navigate, nextStatuses, noShowGated, notes, onEditBooking, orgSlug, previewBooking, referredByOpen, rewardAmount, rewardError, rewardSubmitting, selectedTreatment, setActiveTab, setEditForm, setPendingStatus, setReferredByOpen, setRewardAmount, startEditing, treatments, userRole, variant, wideBody } = ctx;
   return (
               <div className={isPanel ? 'space-y-5' : 'space-y-4 sm:space-y-6'}>
                 {/* Lock / Immutability Banner — payment-aware on Completed so it complements the Record Payment button */}
@@ -126,6 +126,13 @@ const DetailsTab = ({ ctx }) => {
                       <div className="space-y-2" data-booking-summary>
                         <p className="font-body text-[15px] font-semibold text-text-primary">{dateLabel}{range ? ` · ${range}` : ''}</p>
                         <p className="font-body text-[13px] text-text-secondary">{booking.treatment}{mins ? ` · ${mins} min` : ''}</p>
+                        {checkInState === 'arrived' && (
+                          <p className="flex items-center gap-2 text-[13px] text-text-primary" data-arrived>
+                            <Icon name="CheckCircle" size={14} className="text-success shrink-0" />
+                            <span>Arrived at {new Date(booking.arrivedAt).toLocaleTimeString('en-US', { timeZone: 'Asia/Kathmandu', hour: 'numeric', minute: '2-digit' }).toLowerCase()}</span>
+                            {handleCheckIn && !isLoading && <button type="button" onClick={() => handleCheckIn(true)} className="text-primary hover:underline">Undo</button>}
+                          </p>
+                        )}
                         {(dlist.length > 0 || booking.chairName) && (
                           <div className="flex items-center gap-2 text-[13px] text-text-primary min-w-0">
                             {dlist.length > 0 && (

@@ -22,7 +22,7 @@ import DiscountTab from './bookingPanel/DiscountTab';
 import PaymentTab from './bookingPanel/PaymentTab';
 import ExtendAndNewBookingPanels from './bookingPanel/ExtendAndNewBookingPanels';
 import { BOOKING_PANEL_WIDTH } from './bookingPanel/panelFormat';
-import { hasBookingStarted, getBookingFlags, getDiscountLimits, resolveDiscountRows, getDiscountSummary } from './bookingPanel/panelLogic';
+import { hasBookingStarted, getCheckInState, getBookingFlags, getDiscountLimits, resolveDiscountRows, getDiscountSummary } from './bookingPanel/panelLogic';
 
 const BookingActionModal = ({
   isOpen = false,
@@ -33,6 +33,7 @@ const BookingActionModal = ({
   treatments = [],
   onAssignDentist,
   onUpdateStatus,
+  onCheckIn,
   onRecordPayment,
   onApplyDiscount,
   onEditBooking,
@@ -492,6 +493,21 @@ const BookingActionModal = ({
     }
   };
 
+  // Patient check in / undo (migration 041). The panel stays open on the refreshed booking.
+  const handleCheckIn = async (undo = false) => {
+    if (!booking || !onCheckIn) return;
+    setIsLoading(true);
+    setActionError(null);
+    try {
+      await onCheckIn(booking.bookingId, undo);
+      await onRefreshBooking?.(booking.bookingId);
+    } catch (error) {
+      setActionError(error?.message || 'Check in failed. Please try again.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const handleStatusUpdate = async (newStatus, reason) => {
     if (!booking) return;
     setIsLoading(true);
@@ -759,21 +775,25 @@ const BookingActionModal = ({
     </span>
   );
 
+  const checkInState = getCheckInState(booking);
   // Primary next action for the booking's status; everything else lives in the "⋯" overflow.
   const primaryAction = (() => {
     if (isLocked) return null;
     if (booking.status === 'pending') return { key: 'confirm', label: 'Confirm', run: () => handleStatusUpdate('confirmed') };
+    // Pending shows Confirm; Check in appears once it is Confirmed, today, and the patient has not arrived yet (migration 041).
+    if (checkInState === 'check-in' && onCheckIn) return { key: 'checkin', label: 'Check in', run: () => handleCheckIn(false) };
     if (booking.status === 'confirmed') return { key: 'start', label: 'Start', run: () => handleStatusUpdate('in-progress') };
     if (booking.status === 'in-progress') return { key: 'complete', label: 'Complete', run: () => handleStatusUpdate('completed') };
     if (canPay) return { key: 'pay', label: 'Collect payment', run: () => { setActiveTab('payment'); setShowPaymentModal(true); } };
     return null;
   })();
-  // Visible secondary actions (left), in collapse-priority order; disabled ones are not shown here (only in the overflow).
+  // Footer order (board CalFrontDeskPanel): primary · Reschedule · Open chart · ⋯. Lower priorities collapse into ⋯ first; disabled ones show only in ⋯.
+  const openChart = booking.customerId && orgSlug ? () => navigate(`/${orgSlug}/patients/${booking.customerId}`) : null;
+  const bookAgain = onCreateBooking && !isEditing ? { key: 'rebook', label: 'Book again', icon: 'CalendarClock', run: () => onRebookStart?.(booking) } : null;
   const secondaryVisible = [
     aiConsultationOn && booking.status === 'in-progress' && canOpenConsultation(userRole) && orgSlug && !isEditing && { key: 'consult', label: 'Consultation', icon: 'Mic', run: () => navigate(`/${orgSlug}/bookings/${booking.bookingId}/consultation`) },
-    onCreateBooking && !isEditing && { key: 'rebook', label: rebookLabel, icon: 'CalendarClock', run: () => onRebookStart?.(booking) },
-    onCreateBooking && !isEditing && { key: 'add', label: '+ Treatment', icon: 'PlusCircle', run: () => { setActiveTab('details'); openNewBookingForm('add-treatment'); } },
-    !isTerminal && !isLocked && extendOptions.length > 0 && { key: 'extend', label: 'Extend', icon: 'Timer', run: () => { setActiveTab('details'); setShowExtendPanel(true); } },
+    !isTerminal && bookAgain && { key: 'reschedule', label: 'Reschedule', icon: 'CalendarClock', run: bookAgain.run },
+    openChart && !isEditing && { key: 'chart', label: 'Open chart', icon: 'FileText', run: openChart },
   ].filter(Boolean);
   // Fit: footer width minus the ⋯ button, the primary action and gaps; each button's width is estimated from its label.
   const primaryW = primaryAction ? 24 + primaryAction.label.length * 7.5 : 0;
@@ -787,6 +807,9 @@ const BookingActionModal = ({
   const noShowGated = !hasBookingStarted(booking);
   const overflowItems = [
     ...secondaryVisible.filter((it) => !shownKeys.includes(it.key)),
+    bookAgain,
+    onCreateBooking && !isEditing && { key: 'add', label: 'Add a treatment', icon: 'PlusCircle', run: () => { setActiveTab('details'); openNewBookingForm('add-treatment'); } },
+    !isTerminal && !isLocked && extendOptions.length > 0 && { key: 'extend', label: 'Extend', icon: 'Timer', run: () => { setActiveTab('details'); setShowExtendPanel(true); } },
     onEditBooking && !isMutationBlocked && !isEditing && { key: 'edit', label: 'Edit details', icon: 'Pencil', run: () => { setActiveTab('details'); startEditing(); } },
     onEditBooking && isMutationBlocked && !isEditing && !isTerminal && { key: 'edit', label: 'Edit details', icon: 'Pencil', disabled: true, reason: isLocked ? 'Booking is locked (day closed)' : isSettled ? 'Paid bookings can\'t be edited' : 'Locked once treatment has started', run: () => {} },
     canPay && primaryAction?.key !== 'pay' && { key: 'pay', label: 'Collect payment', icon: 'CreditCard', run: () => { setActiveTab('payment'); setShowPaymentModal(true); } },
@@ -820,6 +843,9 @@ const BookingActionModal = ({
         </>
       ) : (
         <>
+          {activeTab !== 'assign' && primaryAction && (
+            <Button variant="primary" size="sm" onClick={primaryAction.run} loading={isLoading} className="shrink-0">{primaryAction.label}</Button>
+          )}
           {visibleSecondary.map((it) => (
             <button
               key={it.key}
@@ -830,6 +856,7 @@ const BookingActionModal = ({
               {it.label}
             </button>
           ))}
+          <div className="flex-1" />
           <div className="relative shrink-0" ref={moreRef}>
             <button
               type="button"
@@ -843,7 +870,7 @@ const BookingActionModal = ({
               <Icon name="MoreHorizontal" size={16} />
             </button>
             {moreOpen && (
-              <div role="menu" className="absolute bottom-full left-0 mb-1 w-56 bg-surface border border-border rounded-spa-lg shadow-spa-elevated py-1 z-dropdown">
+              <div role="menu" className="absolute bottom-full right-0 mb-1 w-56 bg-surface border border-border rounded-spa-lg shadow-spa-elevated py-1 z-dropdown">
                 {overflowItems.map((it) => (
                   <button
                     key={it.key}
@@ -861,11 +888,8 @@ const BookingActionModal = ({
               </div>
             )}
           </div>
-          <div className="flex-1" />
           {activeTab === 'assign' && !isAssignmentBlocked ? (
             <Button variant="primary" size="sm" onClick={handleAssignDentist} loading={isLoading} disabled={selectedDentists.length === 0 && !isDentistOptional}>Save assignment</Button>
-          ) : primaryAction ? (
-            <Button variant="primary" size="sm" onClick={primaryAction.run} loading={isLoading}>{primaryAction.label}</Button>
           ) : null}
         </>
       )}
@@ -973,6 +997,8 @@ const BookingActionModal = ({
     handleResolveReferralReward,
     handleStatusUpdate,
     inputClasses,
+    checkInState,
+    handleCheckIn,
     isAssignmentBlocked,
     isDentistOptional,
     isEditing,

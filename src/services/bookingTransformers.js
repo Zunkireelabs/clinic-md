@@ -136,6 +136,8 @@ export function transformBooking(dbBooking) {
     referralSourceDetail: dbBooking.referral_source_detail || null,
     price: formatNPR(dbBooking.final_amount ?? dbBooking.base_amount ?? 0),
     isLocked: dbBooking.is_locked || false,
+    arrivedAt: dbBooking.arrived_at || null,
+    checkInSupported: 'arrived_at' in dbBooking, // false until migration 041 is applied: the panel hides Check in
     bookingGroupId: dbBooking.booking_group_id || null,
     payments: paymentRows
       ? paymentRows.map(p => ({ amount: Number(p.amount || 0), paymentMode: p.payment_mode, createdAt: p.created_at }))

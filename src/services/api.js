@@ -1678,6 +1678,18 @@ export async function updateBookingStatus({ bookingId, newStatus, reason }) {
   }
 }
 
+/** Check a patient in (or undo it): migration 041 actions. `undo: true` clears the arrival. */
+export async function checkInBooking({ bookingId, undo = false }) {
+  try {
+    const result = await runAction(undo ? 'booking.check_in_undo' : 'booking.check_in', { bookingId });
+    if (!result.ok) return { data: null, error: result.error };
+    return { data: { success: true, bookingId, arrivedAt: result.data?.arrived_at ?? null }, error: null };
+  } catch (error) {
+    console.error('[API] checkInBooking error:', error.message);
+    return { data: null, error };
+  }
+}
+
 export async function assignDentist({ bookingId, dentistIds = [], chairId }) {
   try {
     // Support legacy single dentistId param

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   hasBookingStarted, getNextStatuses, getBookingFlags, getDiscountLimits,
-  resolveDiscountRows, getDiscountSummary,
+  resolveDiscountRows, getDiscountSummary, getCheckInState, nepalToday,
 } from './panelLogic';
 
 const b = (o = {}) => ({ status: 'pending', paymentStatus: 'unpaid', isLocked: false, ...o });
@@ -135,5 +135,30 @@ describe('getDiscountSummary (cap / approver routing)', () => {
   });
   it('no checked rows gives 0', () => {
     expect(getDiscountSummary({ checkedRowIds: [], resolveRow: () => ({}), limits: getDiscountLimits('staff') })).toMatchObject({ effPercent: 0, hasInput: false, previewAmount: 0 });
+  });
+});
+
+describe('check in (migration 041)', () => {
+  const T = '2031-03-01';
+  const c = (o = {}) => b({ status: 'confirmed', date: T, arrivedAt: null, checkInSupported: true, ...o });
+  it('nepalToday is the Kathmandu date, zero padded', () => {
+    expect(nepalToday(new Date(2031, 0, 5, 23, 59))).toBe('2031-01-05');
+  });
+  it('Confirmed, today, not arrived -> check-in', () => expect(getCheckInState(c(), T)).toBe('check-in'));
+  it('Confirmed, other day -> null (today only)', () => {
+    expect(getCheckInState(c({ date: '2031-03-08' }), T)).toBeNull();
+    expect(getCheckInState(c({ date: '2031-02-28' }), T)).toBeNull();
+  });
+  it('arrived while Confirmed -> arrived, even if the day has moved on', () => {
+    expect(getCheckInState(c({ arrivedAt: '2031-03-01T06:00:00Z' }), T)).toBe('arrived');
+    expect(getCheckInState(c({ arrivedAt: '2031-02-28T06:00:00Z', date: '2031-02-28' }), T)).toBe('arrived');
+  });
+  it('Pending shows Confirm, not Check in; later statuses and closed days show neither', () => {
+    for (const status of ['pending', 'in-progress', 'completed', 'cancelled', 'no show']) expect(getCheckInState(c({ status }), T)).toBeNull();
+    expect(getCheckInState(c({ isLocked: true }), T)).toBeNull();
+  });
+  it('hidden when 041 is not applied (no arrived_at column)', () => {
+    expect(getCheckInState(c({ checkInSupported: false }), T)).toBeNull();
+    expect(getCheckInState(null, T)).toBeNull();
   });
 });

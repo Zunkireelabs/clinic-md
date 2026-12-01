@@ -14,6 +14,20 @@ export function hasBookingStarted(booking, now = getNepalNow()) {
   return now >= start;
 }
 
+// Kathmandu calendar date as YYYY-MM-DD (never the browser's own date).
+export function nepalToday(now = getNepalNow()) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+}
+
+// Patient check in (migration 041, CMD-216). 'check-in' = the button shows; 'arrived' = already checked in (undo link shows); null = neither.
+// `checkInSupported` is false when the booking row has no arrived_at column, i.e. 041 is not applied on this database: the panel then hides it all.
+export function getCheckInState(booking, today = nepalToday()) {
+  if (!booking || booking.checkInSupported === false || booking.status !== 'confirmed' || booking.isLocked) return null;
+  if (booking.arrivedAt) return 'arrived';
+  return booking.date === today ? 'check-in' : null;
+}
+
 // Valid next-status transitions (lowercase UI values)
 export function getNextStatuses(currentStatus) {
   const transitions = {

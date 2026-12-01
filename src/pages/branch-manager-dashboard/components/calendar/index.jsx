@@ -117,7 +117,7 @@ const OperationalCalendar = ({ branchId }) => {
   } = useCalendarPanels({ branchId, currentDate, calendarData, refreshCalendar, blocksAvailable, showToast, gridRef });
 
   const {
-    handleStatusUpdate, handleAssignDentist, handleBookingResize, handleEditBooking, handleApplyDiscount, handleRecordPayment,
+    handleStatusUpdate, handleCheckIn, handleAssignDentist, handleBookingResize, handleEditBooking, handleApplyDiscount, handleRecordPayment,
   } = useBookingActions({ showToast, refreshCalendar, selectedBooking, setSelectedBooking, getSelectedBookingsRef, staffLabel });
 
   // Auto-refresh every 60s. Paused while any modal/panel/drag/confirm is active
@@ -353,6 +353,7 @@ const OperationalCalendar = ({ branchId }) => {
         chairs={calendarData?.chairs || []}
         treatments={treatmentsCache || []}
         onUpdateStatus={handleStatusUpdate}
+        onCheckIn={handleCheckIn}
         onAssignDentist={handleAssignDentist}
         onRecordPayment={handleRecordPayment}
         onApplyDiscount={handleApplyDiscount}
