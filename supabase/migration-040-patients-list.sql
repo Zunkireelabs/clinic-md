@@ -140,7 +140,7 @@ RETURNS TABLE (id uuid, patient_no integer, full_name text, full_name_ne text, p
                max_severity text, alerts jsonb, is_mine boolean, practitioner_name text, balance numeric, total_count bigint)
     LANGUAGE plpgsql STABLE SET search_path = public
     AS $$
-DECLARE v_role text := public.get_user_role()::text; v_money boolean := public.can_read_money(); v_order text; v_dir text;
+DECLARE v_role text := public.get_user_role()::text; v_money boolean := public.can_read_money(); v_order text; v_dir text; v_tie text;
 BEGIN
   IF v_role IS NULL THEN RAISE EXCEPTION 'patient_list: staff only' USING ERRCODE = '42501'; END IF;
   IF p_view NOT IN ('all', 'mine', 'today', 'upcoming', 'attention', 'owes', 'lapsed', 'new', 'alerts_to_confirm') THEN RAISE EXCEPTION 'patient_list: unknown view %', p_view USING ERRCODE = '22023'; END IF;
@@ -150,11 +150,13 @@ BEGIN
   v_order := CASE p_sort WHEN 'name' THEN 'lower(c.full_name)' WHEN 'next_visit' THEN 'f.next_visit' WHEN 'last_visit' THEN 'f.last_visit'
                          WHEN 'balance' THEN 'f.balance' WHEN 'created' THEN 'c.created_at' ELSE NULL END;
   IF v_dir IS NULL OR v_order IS NULL THEN RAISE EXCEPTION 'patient_list: unknown sort % %', p_sort, p_dir USING ERRCODE = '22023'; END IF;
-  -- v_order and v_dir come from the two whitelists above: the only text put into the statement
+  -- next_visit is a date: on one day the earlier time comes first (same direction), then the patient number
+  v_tie := CASE WHEN p_sort = 'next_visit' THEN 'f.next_visit_time ' || v_dir || ' NULLS LAST, ' ELSE '' END;
+  -- v_order, v_dir and v_tie come from the whitelists above: the only text put into the statement
   RETURN QUERY EXECUTE format($q$
     WITH sel AS (
       SELECT f.id, f.last_visit, f.next_visit, f.next_visit_time, f.pract_id, f.balance, f.f_mine, count(*) OVER () AS total,
-             row_number() OVER (ORDER BY %1$s %2$s NULLS LAST, c.patient_no) AS rn
+             row_number() OVER (ORDER BY %1$s %2$s NULLS LAST, %3$s c.patient_no) AS rn
         FROM public._patient_facts($1, $3, $9, $2 = 'attention') f JOIN public.customers c ON c.id = f.id
        WHERE (CASE $2 WHEN 'all' THEN true WHEN 'mine' THEN f.f_mine WHEN 'today' THEN f.f_today WHEN 'upcoming' THEN f.f_upcoming
                       WHEN 'attention' THEN f.f_attention WHEN 'owes' THEN f.f_owes WHEN 'lapsed' THEN f.f_lapsed WHEN 'new' THEN f.f_new
@@ -183,7 +185,7 @@ BEGIN
       LEFT JOIN public.families fam ON fam.id = c.family_id
       LEFT JOIN public.dentists dn ON dn.id = s.pract_id
      ORDER BY s.rn
-  $q$, v_order, v_dir)
+  $q$, v_order, v_dir, v_tie)
   USING p_branch, p_view, p_q, p_practitioner, p_treatment, p_last_visit,
         LEAST(GREATEST(COALESCE(p_limit, 50), 1), 200), GREATEST(COALESCE(p_offset, 0), 0), p_archived;
 END $$;

@@ -6347,6 +6347,23 @@ BEGIN
   r := pg_temp.act_run('pl_prac', format('SELECT to_jsonb(c) FROM public.patient_view_counts(NULL, %L) c', sfx), 0);
   PERFORM pg_temp.pl_chk('MONEY: a practitioner''s counts have owes NULL and duplicates NULL', r -> 'owes' = 'null'::jsonb AND r -> 'duplicates' = 'null'::jsonb AND (r ->> 'all')::int > 0, r::text);
 
+  -- ── 1b. sort by next visit: on one day the earlier time comes first (migration 040 orders by next_visit, next_visit_time) ──────────────
+  DECLARE so_a uuid; so_b uuid; so_c uuid;
+  BEGIN
+    INSERT INTO customers (branch_id, org_id, full_name, phone) VALUES (a1, oa, 'SortOrder A ' || sfx, '9769100001') RETURNING id INTO so_a;   -- lowest patient number, latest time
+    INSERT INTO customers (branch_id, org_id, full_name, phone) VALUES (a1, oa, 'SortOrder B ' || sfx, '9769100002') RETURNING id INTO so_b;
+    INSERT INTO customers (branch_id, org_id, full_name, phone) VALUES (a1, oa, 'SortOrder C ' || sfx, '9769100003') RETURNING id INTO so_c;
+    PERFORM pg_temp.pl_bk(a1, tr, so_a, today, time '15:00', 'Pending',1);
+    PERFORM pg_temp.pl_bk(a1, tr, so_b, today, time '09:00', 'Pending',1);
+    PERFORM pg_temp.pl_bk(a1, tr, so_c, today + 1, time '08:00', 'Pending',1);
+    PERFORM pg_temp.pl_chk('SORT: next visit ascending is date, then time (B 09:00 today, A 15:00 today, C tomorrow)',
+      regexp_replace(pg_temp.pl_names(pg_temp.pl_l('admin', 'NULL, ''all'', ''SortOrder'', NULL, NULL, NULL, ''next_visit'', ''asc'', 200, 0')), ' ' || sfx, '', 'g') = 'SortOrder B,SortOrder A,SortOrder C',
+      pg_temp.pl_names(pg_temp.pl_l('admin', 'NULL, ''all'', ''SortOrder'', NULL, NULL, NULL, ''next_visit'', ''asc'', 200, 0')));
+    PERFORM pg_temp.pl_chk('SORT: next visit descending reverses date and time (C, A, B)',
+      regexp_replace(pg_temp.pl_names(pg_temp.pl_l('admin', 'NULL, ''all'', ''SortOrder'', NULL, NULL, NULL, ''next_visit'', ''desc'', 200, 0')), ' ' || sfx, '', 'g') = 'SortOrder C,SortOrder A,SortOrder B',
+      pg_temp.pl_names(pg_temp.pl_l('admin', 'NULL, ''all'', ''SortOrder'', NULL, NULL, NULL, ''next_visit'', ''desc'', 200, 0')));
+  END;
+
   -- ── 2. who may call, other org, archived, erased ───────────────────────────────────────────────────────────────────────
   PERFORM pg_temp.pl_chk('ACCESS: anon and a patient login are refused everywhere',
     pg_temp.fn_try('anon', 'SELECT * FROM public.patient_list()') = 'denied' AND pg_temp.fn_try('customer_no_staff_row', 'SELECT * FROM public.patient_list()') = 'denied'

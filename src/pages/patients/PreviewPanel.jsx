@@ -13,7 +13,7 @@ const H = ({ children, extra }) => <div style={{ fontSize: 14, fontWeight: 600 }
 
 // The list's preview panel (board "Preview panel"): alerts, next visit, forms for the required templates, recent visits. No clinical text (notes) is read here.
 // ↑ / ↓ move through the list while it is open (onStep); Esc and the close button close it.
-// Not here yet: New booking / Message / Collect buttons (they open other flows) and the "Sign at the desk" action.
+// Buttons without a handler are left out on purpose (lead): New booking / Message / Collect / Sign at the desk open other flows.
 export default function PreviewPanel({ row, today, onClose, onStep }) {
   const { orgSlug } = useParams();
   const [s, setS] = useState({ loading: true, error: null, data: null });
@@ -47,7 +47,8 @@ export default function PreviewPanel({ row, today, onClose, onStep }) {
             <span aria-hidden style={{ width: 44, height: 44, borderRadius: 999, background: 'var(--color-background-muted)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 600 }}>{initials(row.full_name)}</span>
             <VStack gap={0}><Text type="caption" color="secondary">{[subLine(row), row.phone].filter(Boolean).join(' · ')}</Text></VStack>
           </HStack>
-          <HStack gap={2}>
+          <HStack gap={2} wrap="wrap">
+            <Link to={`/${orgSlug}/patients/${row.id}`}><Button label="Open record" variant="primary" size="sm" /></Link>
             <Button label="Previous" variant="secondary" size="sm" onClick={() => onStep(-1)} />
             <Button label="Next patient" variant="secondary" size="sm" onClick={() => onStep(1)} />
           </HStack>
@@ -72,10 +73,7 @@ export default function PreviewPanel({ row, today, onClose, onStep }) {
               </VStack>
             </>
           )}
-          <HStack gap={3} align="center">
-            <Link to={`/${orgSlug}/patients/${row.id}`} style={{ fontWeight: 600 }}>Open record</Link>
-            <Text type="caption" color="secondary" style={{ marginLeft: 'auto' }}>↑ ↓ patients · Esc close</Text>
-          </HStack>
+          <Text type="caption" color="secondary">↑ ↓ to move between patients · Esc to close</Text>
         </VStack>
       ) : null}
     </Drawer>
