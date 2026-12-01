@@ -79,7 +79,7 @@ export function Row({ r, orgSlug, money, selected, cursor, onSelect, cols = ALL_
       {on('phone') ? <td style={{ ...td, whiteSpace: 'nowrap' }} className={HIDE.phone}>{r.phone ? formatPhone(r.phone) : <Text color="secondary">—</Text>}</td> : null}
       {on('next') ? <td style={{ ...td, whiteSpace: 'nowrap' }}>{nv ? <HStack gap={2} align="center">{nv.today ? <Badge variant="green" label="Today" /> : null}<span>{nv.text}</span></HStack> : <Text color="secondary">—</Text>}</td> : null}
       {on('last') ? <td style={td} className={HIDE.last}><Text color="secondary">{shortDate(r.last_visit)}</Text></td> : null}
-      {on('practitioner') ? <td style={td} className={HIDE.practitioner}><Text color="secondary">{r.practitioner_name || '—'}</Text></td> : null}
+      {on('practitioner') ? <td style={{ ...td, whiteSpace: 'nowrap' }} className={HIDE.practitioner}><Text color="secondary">{r.practitioner_name || '—'}</Text></td> : null}
       {money && on('balance') ? <td style={td} className={HIDE.balance}>{due ? <Badge variant="yellow" label={due} /> : <Text color="secondary">—</Text>}</td> : null}
       {on('alerts') ? <td style={td}>{chips.length ? <HStack gap={1} wrap="wrap">{chips.map((c, i) => <Chip key={i} c={c} />)}</HStack> : <Text color="secondary">—</Text>}</td> : null}
     </tr>
@@ -228,8 +228,9 @@ export default function PatientsPage() {
   const filtered = lastVisit !== 'any' || practitioner !== 'any' || treatment !== 'any';
   const kind = d.loading || d.error ? null : emptyKind({ total: d.total, q: q.trim(), view, filtered });
   const views = viewsFor(role, d.counts);
-  const sub = role === 'practitioner' ? headerSub({ role, counts: d.counts, where, q })
+  const sub0 = role === 'practitioner' ? headerSub({ role, counts: d.counts, where, q })
     : (q || '').trim() ? where : orgSubtitle({ orgTotal: d.orgTotal, branchTotal: d.counts ? d.counts.all : null, where, branchCount: branches.length, overall: isOverall });
+  const sub = role === 'admin_viewer' ? `${sub0} · read-only` : sub0;
   const clear = () => { setText(''); setLastVisit('any'); setPractitioner('any'); setTreatment('any'); };
   const shownCols = cols.filter((k) => k !== 'balance' || money);
 
@@ -293,7 +294,7 @@ export default function PatientsPage() {
               </VStack>
               <HStack gap={2}>
                 {manage ? <Button label="Export" variant="secondary" isDisabled={!d.total} onClick={exportCsv} /> : null}
-                {role !== 'admin_viewer' ? <span title="Opens a new booking: patients are added when someone books"><Button label="New patient" variant="primary" onClick={() => navigate(`/${orgSlug}/dashboard?view=calendar&newBooking=1`)} /></span> : null}
+                {role !== 'admin_viewer' && role !== 'practitioner' ? <span title="Opens a new booking: patients are added when someone books"><Button label="New patient" variant="primary" onClick={() => navigate(`/${orgSlug}/dashboard?view=calendar&newBooking=1`)} /></span> : null}
               </HStack>
             </HStack>
             {newClinic ? (
@@ -322,17 +323,17 @@ export default function PatientsPage() {
               <VStack gap={3}>
                 {!duplicates ? (
                   <HStack gap={3} align="end" wrap="wrap">
-                    <div style={{ flex: '0 1 372px', minWidth: 220 }}><TextInput label="Search patients" isLabelHidden placeholder="Search name, phone, P-number or old file number" value={text} onChange={setText} /></div>
-                    <div style={{ width: 190 }}>
+                    <div style={{ flex: '1 1 200px', minWidth: 180, maxWidth: 372 }}><TextInput label="Search patients" isLabelHidden placeholder="Search name, phone, P-number or old file number" value={text} onChange={setText} /></div>
+                    <div style={{ width: 170 }}>
                       <Selector label="Branch" isLabelHidden options={branchOptions} value={isOverall ? OVERALL_BRANCH_ID : (ctxBranchId || 'one')} isDisabled={branchOptions.length < 2}
                         onChange={(v) => { if (v && v !== 'one') switchBranch?.(v); }} />
                     </div>
-                    <div style={{ width: 150 }}><Selector label="Practitioner" isLabelHidden options={options('Practitioner', people)} value={practitioner} onChange={(v) => setPractitioner(v ?? 'any')} /></div>
-                    <div style={{ width: 150 }}><Selector label="Treatment" isLabelHidden options={options('Treatment', treatments)} value={treatment} onChange={(v) => setTreatment(v ?? 'any')} /></div>
+                    <div style={{ width: 132 }}><Selector label="Practitioner" isLabelHidden options={options('Practitioner', people)} value={practitioner} onChange={(v) => setPractitioner(v ?? 'any')} /></div>
+                    <div style={{ width: 132 }}><Selector label="Treatment" isLabelHidden options={options('Treatment', treatments)} value={treatment} onChange={(v) => setTreatment(v ?? 'any')} /></div>
                     <div style={{ width: 150 }}><Selector label="Last visit" isLabelHidden options={LAST_VISIT_OPTIONS} value={lastVisit} onChange={(v) => setLastVisit(v ?? 'any')} /></div>
                     <span style={{ flex: '1 1 auto' }} />
                     <Text type="caption" color="secondary">Sort</Text>
-                    <div style={{ width: 150 }}><Selector label="Sort" isLabelHidden options={sortOptionsFor(role)} value={sort} onChange={(v) => v && setSort(v)} /></div>
+                    <div style={{ width: 132 }}><Selector label="Sort" isLabelHidden options={sortOptionsFor(role)} value={sort} onChange={(v) => v && setSort(v)} /></div>
                     <ColumnsMenu role={role} cols={shownCols} onChange={saveCols} />
                   </HStack>
                 ) : null}

@@ -58,10 +58,10 @@ export default function PreviewPanel({ row, today, onClose, onStep, onOpen }) {
       <Drawer isOpen={Boolean(row)} onOpenChange={(o) => { if (!o) onClose(); }} label="Patient preview" width={400}>
         {row ? (
           <VStack gap={0} style={{ height: '100%' }}>
-            <HStack gap={3} align="center" style={{ padding: '20px 24px 12px' }}>
+            <HStack gap={2} align="center" style={{ padding: '20px 24px 12px' }}>
               <span aria-hidden style={{ width: 44, height: 44, borderRadius: 999, background: 'var(--color-background-muted)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 600, flex: '0 0 auto' }}>{initials(row.full_name)}</span>
               <VStack gap={0} style={{ flex: '1 1 auto', minWidth: 0 }}>
-                <span style={{ fontSize: 17, fontWeight: 700 }}>{row.full_name}</span>
+                <span style={{ fontSize: 17, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{row.full_name}</span>
                 <Text type="caption" color="secondary">{sub}</Text>
               </VStack>
               <IconButton label="Previous patient" variant="ghost" icon={<Icon d="M6 15l6-6 6 6" />} onClick={() => onStep(-1)} />
@@ -92,7 +92,7 @@ export default function PreviewPanel({ row, today, onClose, onStep, onOpen }) {
                       <>
                         <HStack gap={2} align="center">{nx.today ? <Badge variant="green" label="Today" /> : null}<span style={{ fontWeight: 600 }}>{nx.when} · {nx.what}</span></HStack>
                         <Text color="secondary">{nx.who}</Text>
-                        {PATIENTS_DEMO_DATA ? <HStack gap={2} align="center"><Badge variant="purple" label="Follow-up agent" /><Text type="caption" color="secondary">Confirmed by WhatsApp reply, yesterday 9:15 am</Text></HStack> : null}
+                        {PATIENTS_DEMO_DATA ? <HStack gap={2} align="center"><span style={{ flex: '0 0 auto', whiteSpace: 'nowrap' }}><Badge variant="purple" label="Follow-up agent" /></span><Text type="caption" color="secondary">Confirmed by WhatsApp reply, yesterday 9:15 am</Text></HStack> : null}
                       </>
                     ) : <Text color="secondary">Nothing booked</Text>}
                   </VStack>
@@ -102,13 +102,13 @@ export default function PreviewPanel({ row, today, onClose, onStep, onOpen }) {
                   </VStack>
                   <VStack gap={2}><H extra={d.visitCount ? `${d.visitCount} in all` : null}>Recent visits</H>
                     {d.visits.length ? d.visits.map((b) => { const v = previewVisit(b); return (
-                      <HStack key={v.id} gap={3} align="start"><span style={{ flex: '0 0 52px', opacity: 0.7, fontVariantNumeric: 'tabular-nums' }}>{v.date}</span><span>{v.what}<Text type="caption" color="secondary" style={{ display: 'block' }}>{v.where}</Text></span></HStack>); }) : <Text color="secondary">No completed visits</Text>}
+                      <HStack key={v.id} gap={3} align="start"><span style={{ flex: '0 0 52px', opacity: 0.7, fontVariantNumeric: 'tabular-nums' }}>{v.date}</span><span>{v.what}<Text type="caption" color="secondary" style={{ display: 'block', fontSize: 12 }}>{v.where}</Text></span></HStack>); }) : <Text color="secondary">No completed visits</Text>}
                   </VStack>
                 </>
               )}
             </VStack>
             <HStack gap={3} align="center" style={{ padding: '14px 24px', borderTop: '1px solid var(--color-border)' }}>
-              <Link to={`/${orgSlug}/patients/${row.id}`} style={{ fontWeight: 600, color: 'inherit' }}>Open record</Link>
+              <Link to={`/${orgSlug}/patients/${row.id}`} style={{ fontWeight: 600, color: 'inherit', textDecoration: 'underline' }}>Open record</Link>
               <Text type="caption" color="secondary" style={{ marginLeft: 'auto' }}>Enter opens it · Esc closes</Text>
             </HStack>
           </VStack>
