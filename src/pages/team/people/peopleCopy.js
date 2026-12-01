@@ -54,8 +54,8 @@ export function tiles(rows) {
     due: on.filter((r) => DUE.includes(r.state)).length,
     late: { n: late.length, names: list(late.map((r) => r.name)) },
     leave: { n: leave.length, names: list(leave.map((r) => r.name)) },
-    // shortcut: "free after 2 pm" = takes bookings and today's shift ends by 14:00 (no booking data in team_people); upgrade if the lead wants real open slots.
-    free: (() => { const f = on.filter((r) => r.takes_bookings && WORKING.includes(r.state) && r.shift_end && r.shift_end <= '14:00:00'); return { n: f.length, names: list(f.map((r) => r.name)) }; })(),
+    // shortcut: "free after 2 pm" = takes bookings, is on today's shift (not on leave, not absent) and the shift ends after 14:00 (no booking data in team_people); upgrade if the lead wants real open slots.
+    free: (() => { const f = on.filter((r) => r.takes_bookings && DUE.includes(r.state) && r.state !== 'absent' && r.shift_end && r.shift_end > '14:00:00'); return { n: f.length, names: list(f.map((r) => r.name)) }; })(),
   };
 }
 

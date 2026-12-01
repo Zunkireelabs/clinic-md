@@ -71,8 +71,9 @@ describe('people copy', () => {
     expect(head).toBe('Name,Title,Access,Branch,Phone,Email,Login,Active');
     expect(row.startsWith('"\'=HYPERLINK(""x"")","a, b",Practitioner,Lalitpur')).toBe(true);
   });
-  it('counts practitioners whose shift ends by 2 pm', () => {
-    const t = tiles([P({ shift_end: '13:00:00' }), P({ name: 'B', shift_end: '17:00:00' }), P({ name: 'C', shift_end: '12:00:00', takes_bookings: false }), P({ name: 'D', shift_end: '13:00:00', state: 'on_leave' })]);
-    expect(t.free).toEqual({ n: 1, names: 'Dr. Ritu Joshi' });
+  it('counts bookable practitioners on today\'s shift whose shift ends after 2 pm', () => {
+    const t = tiles([P({ shift_end: '13:00:00' }), P({ name: 'B', shift_end: '17:00:00' }), P({ name: 'C', shift_end: '17:00:00', takes_bookings: false }), P({ name: 'D', shift_end: '17:00:00', state: 'on_leave' }), P({ name: 'E', shift_end: '17:00:00', state: 'absent' })]);
+    expect(t.free).toEqual({ n: 1, names: 'B' });
   });
+
 });
