@@ -1,4 +1,5 @@
 import React, { Suspense, useEffect, useMemo, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Text } from '@astryxdesign/core/Text';
 import { Badge } from '@astryxdesign/core/Badge';
@@ -14,6 +15,7 @@ import { getTeamWeek } from '../../services/teamApi';
 import { EmptyCard } from '../home/components/SectionState';
 import { Cell, PersonCell } from './schedule/SchedulePage';
 import WeekScroller from './WeekScroller';
+import WeekNav from './WeekNav';
 import { MyLeaveCard } from './optionalLeave';
 import { addDays, clock12, dayLabel, groupWeek, longDay, weekLabel, weekStart } from './teamCopy';
 import '../home/home.css';
@@ -25,6 +27,7 @@ const GRID = { display: 'grid', gridTemplateColumns: '200px repeat(7, minmax(104
 
 export default function MyWorkPage() {
   const { profile } = useAuth();
+  const { orgSlug } = useParams();
   const today = todayKathmandu();
   const [start, setStart] = useState(weekStart(today));
   const [state, setState] = useState({ weeks: null, error: null });
@@ -68,15 +71,16 @@ export default function MyWorkPage() {
                 <Card padding={4}>
                   <VStack gap={3}>
                     <HStack gap={2} align="center">
-                      <Button size="sm" variant="ghost" label="Previous week" onClick={() => setStart(addDays(start, -7))} />
-                      <Button size="sm" variant="ghost" label="Next week" onClick={() => setStart(addDays(start, 7))} />
+                      <WeekNav onPrev={() => setStart(addDays(start, -7))} onNext={() => setStart(addDays(start, 7))} />
                       <Text weight="semibold">{weekLabel(start)}</Text>
                     </HStack>
                     <WeekScroller weekKey={start}><div role="table" aria-label={`My schedule, ${weekLabel(start)}`} style={{ minWidth: 'max-content' }}>
                       <div role="row" style={GRID}><div />{days.map((d) => <div key={d} role="columnheader" data-today={d === today ? '' : undefined} style={{ padding: '6px 8px', fontSize: 12, fontWeight: d === today ? 700 : 400, color: d === today ? undefined : 'var(--color-text-secondary)' }}>{dayLabel(d)}{d === today ? ' · today' : ''}</div>)}</div>
                       <div role="row" style={GRID}><PersonCell p={me} />{me.cells.map((c) => <Cell key={c.day} c={c} />)}</div>
                     </div></WeekScroller>
-                    <Text type="caption" color="secondary">Your manager sets your hours.</Text>
+                    {profile?.role === 'admin_viewer' ? null : profile?.role === 'admin'
+                      ? <Text type="caption" color="secondary">You set your hours in <Link to={`/${orgSlug}/team/schedule`}>Schedule</Link>.</Text>
+                      : <Text type="caption" color="secondary">Your manager sets your hours.</Text>}
                   </VStack>
                 </Card>
                 <Card padding={4}>

@@ -17,6 +17,7 @@ import { OVERALL_BRANCH_ID } from '../../../services/api';
 import { EmptyCard } from '../../home/components/SectionState';
 import TeamTabs from '../TeamTabs';
 import WeekScroller from '../WeekScroller';
+import WeekNav from '../WeekNav';
 import PatternDrawer from './PatternDrawer';
 import DayDrawer from './DayDrawer';
 import { addDays, cellView, dayLabel, groupWeek, initials, weekLabel, weekStart } from '../teamCopy';
@@ -109,8 +110,7 @@ export default function SchedulePage() {
               <Card padding={4}>
                 <VStack gap={3}>
                   <HStack gap={2} align="center" wrap="wrap">
-                    <Button size="sm" variant="ghost" label="Previous week" onClick={() => setStart(addDays(start, -7))} />
-                    <Button size="sm" variant="ghost" label="Next week" onClick={() => setStart(addDays(start, 7))} />
+                    <WeekNav onPrev={() => setStart(addDays(start, -7))} onNext={() => setStart(addDays(start, 7))} />
                     <Text weight="semibold">{weekLabel(start)}</Text>
                     {start !== weekStart(today) ? <Button size="sm" variant="ghost" label="This week" onClick={() => setStart(weekStart(today))} /> : null}
                     <span style={{ flex: 1 }} />
