@@ -38,7 +38,7 @@ export const NAV_SECTIONS = [
     { id: 'reports', label: 'Reports', icon: 'BarChart3', view: 'all-reports', keywords: 'analytics insights', roles: STAFF_UP, isActiveView: isReportView },
   ] },
   { id: 'operations', label: 'Operations', items: [
-    { id: 'bookings', label: 'Bookings', icon: 'ClipboardList', view: 'bookings', keywords: 'appointments', roles: ALL,
+    { id: 'bookings', label: 'Bookings', icon: 'ClipboardList', view: 'bookings', keywords: 'appointments all bookings list', roles: ALL,
       activeViews: ['bookings', 'new-booking', 'check-booking', 'collect-payment', 'new-membership', 'new-voucher'] },
     { id: 'customers', label: 'Patients', icon: 'Users', view: 'customers', keywords: 'patients customers clients', roles: WITH_PRACTITIONER(STAFF_UP) },
   ] },
