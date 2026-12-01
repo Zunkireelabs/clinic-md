@@ -248,6 +248,7 @@ const OperationalCalendar = ({ branchId }) => {
             <div className="flex-1 min-w-0 overflow-x-auto md:overflow-clip">
               {calendarData ? (
                 <CalendarGrid
+                  pickMode={!!rebookSource}
                   dentists={filteredDentists}
                   chairs={calendarData.chairs || []}
                   bookings={calendarData.bookings}

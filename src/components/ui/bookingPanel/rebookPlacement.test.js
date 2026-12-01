@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { placeRebook, whenLabel, placeBarText } from './rebookPlacement';
+import { placeRebook, whenLabel, placeBarText, isSameSlot, ALREADY_THERE } from './rebookPlacement';
 
 const TODAY = '2031-03-01';
 const booking = { bookingId: 'b1', customerName: 'Suman Khadka', customerPhone: '+9779841000006', treatmentId: 't1', treatment: 'Extraction', duration: '45 min' };
@@ -34,6 +34,22 @@ describe('placeRebook: Reschedule moves, Book again creates', () => {
     expect(await placeRebook({ source: src('reschedule'), slot: slot(), branchId: 'br', api, today: TODAY })).toMatchObject({ ok: false, message: 'Dr. Anil Sharma is not working then.' });
     api.createBooking.mockResolvedValue({ data: null, error: { message: 'Slot taken.' } });
     expect(await placeRebook({ source: src('again'), slot: slot(), branchId: 'br', api, today: TODAY })).toMatchObject({ ok: false, message: 'Slot taken.' });
+  });
+});
+
+describe('same time', () => {
+  const at = { ...booking, date: TODAY, startTime: '16:00:00', chairId: 'c1', dentists: [{ id: 'd1' }] };
+  it('moving to the time it is already at does not call the move', async () => {
+    const api = mkApi();
+    const r = await placeRebook({ source: { ...src('reschedule'), booking: at }, slot: slot(), branchId: 'br', api, today: TODAY });
+    expect(r).toEqual({ ok: false, message: ALREADY_THERE });
+    expect(api.rescheduleBooking).not.toHaveBeenCalled();
+  });
+  it('same time but another practitioner or chair is a real move', () => {
+    expect(isSameSlot(at, { date: TODAY, startTime: '16:00', dentistId: 'd2' })).toBe(false);
+    expect(isSameSlot(at, { date: TODAY, startTime: '16:00', chairId: 'c2' })).toBe(false);
+    expect(isSameSlot(at, { date: TODAY, startTime: '16:10' })).toBe(false);
+    expect(isSameSlot(at, { date: TODAY, startTime: '16:00' })).toBe(true);
   });
 });
 

@@ -162,6 +162,7 @@ const CalendarGrid = ({
   columnMode = 'dentist',
   activeDragId = null,
   gridRef, // Ref to get grid position for time calculation
+  pickMode = false, // Reschedule / Book again pick mode: the overlay draws its own ghost, so no hover label
   freezeUnassigned = true,
   onToggleFreezeUnassigned,
   onDentistReorder,
@@ -1114,7 +1115,7 @@ const CalendarGrid = ({
     const pill = hoverPillRef.current;
     if (!line || !pill) return;
     const col = e.target.closest ? e.target.closest('[data-cal-column]') : null;
-    if (activeDragId || dragCreateRef.current?.dragging || !col || e.target.closest('[data-booking-card]') || e.target.closest('[data-block-overlay]')) {
+    if (pickMode || activeDragId || dragCreateRef.current?.dragging || !col || e.target.closest('[data-booking-card]') || e.target.closest('[data-block-overlay]')) {
       hideHoverTime();
       return;
     }

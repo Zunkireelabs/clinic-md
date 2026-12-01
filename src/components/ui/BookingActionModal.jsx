@@ -19,6 +19,7 @@ import { useBlockOverlap } from '../../hooks/useBlockOverlap';
 import DetailsTab from './bookingPanel/DetailsTab';
 import AssignTab from './bookingPanel/AssignTab';
 import DiscountTab from './bookingPanel/DiscountTab';
+import { isSameSlot, ALREADY_THERE } from './bookingPanel/rebookPlacement';
 import { ExtendBody, BookingFormBody, bookingFormHeader, bookingFormSubmitLabel } from './bookingPanel/PanelForms';
 import PaymentTab from './bookingPanel/PaymentTab';
 import ExtendAndNewBookingPanels from './bookingPanel/ExtendAndNewBookingPanels';
@@ -414,8 +415,11 @@ const BookingActionModal = ({
         opts.push(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
       }
     }
+    // Reschedule: the booking's own time is always an option, so the field is prefilled even when it is off the 15-minute grid.
+    const cur = (booking?.startTime || booking?.time || '').slice(0, 5);
+    if (newBookingMode === 'reschedule' && cur && !opts.includes(cur)) { opts.push(cur); opts.sort(); }
     return opts;
-  }, [branchHours]);
+  }, [branchHours, newBookingMode, booking?.startTime, booking?.time]);
 
   const format12h = (time24) => {
     const [h, m] = time24.split(':').map(Number);
@@ -443,6 +447,8 @@ const BookingActionModal = ({
   const submitReschedule = async () => {
     if (!newBookingForm.date || !newBookingForm.startTime) { setNewBookingError('Please pick a date and a time.'); return; }
     if (newBookingBlockMsg) return;
+    const dId = newBookingForm.dentistId && newBookingForm.dentistId !== bookingDentistIds[0] ? newBookingForm.dentistId : undefined;
+    if (isSameSlot(booking, { date: newBookingForm.date, startTime: newBookingForm.startTime, dentistId: dId, chairId: newBookingForm.chairId && newBookingForm.chairId !== booking.chairId ? newBookingForm.chairId : undefined })) { setNewBookingError(ALREADY_THERE); return; }
     setNewBookingSubmitting(true);
     setNewBookingError(null);
     try {

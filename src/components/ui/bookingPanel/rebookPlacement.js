@@ -25,6 +25,16 @@ export function placeBarText(source) {
   return { lead, text: `${what}${mins ? ` (${mins} min)` : ''}. Click a free time on the calendar. Esc opens the form instead.` };
 }
 
+// True when a move would change nothing: same day and time, and no different practitioner or chair asked for.
+export function isSameSlot(booking, { date, startTime, dentistId, chairId }) {
+  const cur = (booking.startTime || booking.time || '').slice(0, 5);
+  return booking.date === date && cur === startTime.slice(0, 5)
+    && (!dentistId || (booking.dentists || []).some((d) => d.id === dentistId))
+    && (!chairId || booking.chairId === chairId);
+}
+
+export const ALREADY_THERE = 'It’s already at that time.';
+
 // Place `source` at `slot` ({ day, colId, colType, hour, minute }). Never throws: `{ ok, message, bookingId?, error? }`.
 export async function placeRebook({ source, slot, branchId, api, today }) {
   const startTime = `${String(slot.hour).padStart(2, '0')}:${String(slot.minute).padStart(2, '0')}`;
@@ -33,6 +43,7 @@ export async function placeRebook({ source, slot, branchId, api, today }) {
   const chairId = slot.colType === 'chair' ? slot.colId : null;
 
   if (source.mode === 'reschedule') {
+    if (isSameSlot(source.booking, { date: slot.day, startTime, dentistId, chairId })) return { ok: false, message: ALREADY_THERE };
     // Dropping on a practitioner or chair column also moves the booking to it (same as drag and drop); other columns leave them alone.
     const result = await api.rescheduleBooking({
       bookingId: source.booking.bookingId, newDate: slot.day, newStartTime: startTime,
