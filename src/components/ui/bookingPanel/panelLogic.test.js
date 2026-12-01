@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatTimeRange, getPanelSubline, formatWhen } from './panelFormat';
+import { formatTimeRange, getPanelSubline, formatWhen, formatClockAfter } from './panelFormat';
 import {
   hasBookingStarted, getNextStatuses, getBookingFlags, getDiscountLimits,
   resolveDiscountRows, getDiscountSummary, getCheckInState, getArrival, nepalToday, getDiscountView,
@@ -232,5 +232,13 @@ describe('arrival line vs Undo', () => {
   it('nothing without arrivedAt or when 041 is not applied', () => {
     expect(getArrival(a({ arrivedAt: null }), T)).toEqual({ shown: false, undoable: false });
     expect(getArrival(a({ checkInSupported: false }), T)).toEqual({ shown: false, undoable: false });
+  });
+});
+
+describe('formatClockAfter', () => {
+  it('adds minutes and formats 12-hour', () => {
+    expect(formatClockAfter('12:15:00', 60)).toBe('1:15 pm');
+    expect(formatClockAfter('11:30', 45)).toBe('12:15 pm');
+    expect(formatClockAfter('', 30)).toBe('');
   });
 });

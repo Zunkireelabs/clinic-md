@@ -12,6 +12,7 @@ import TransferManagementModal from '../../../../components/ui/TransferManagemen
 import CalendarGrid from './CalendarGrid';
 import CalendarToolbar from './CalendarToolbar';
 import DragPreviewOverlay from './DragPreviewOverlay';
+import RebookOverlay from './RebookOverlay';
 import ReassignConfirmDialog from './ReassignConfirmDialog';
 import QuickCreatePanel from './QuickCreatePanel';
 import { useCalendarData } from './hooks/useCalendarData';
@@ -53,9 +54,10 @@ const OperationalCalendar = ({ branchId }) => {
   // Multi-drag: ref to get selected bookings from CalendarGrid
   const getSelectedBookingsRef = useRef(() => []);
 
-  const showToast = (msg, type = 'success') => {
-    setActionToast({ msg, type });
-    setTimeout(() => setActionToast(null), 3000);
+  // `action` = { label, run }: a link in the toast (e.g. Open after Book again); such a toast stays longer.
+  const showToast = (msg, type = 'success', action) => {
+    setActionToast({ msg, type, action });
+    setTimeout(() => setActionToast(null), action ? 8000 : 3000);
   };
 
 
@@ -112,12 +114,12 @@ const OperationalCalendar = ({ branchId }) => {
     transferCancelRequest, setTransferCancelRequest, blockPanelOpen, blockRetarget,
     treatmentsCache, treatmentsLoading, rebookSource, rebookFallback, rebookCardRef,
     openQuickCreateForSlot, handleNewBooking, handleDragCreate, handleEmptySlotClick, handleConfirmTransferCancel,
-    handleDeleteManualBlock, handleResizeManualBlock, handleQuickCreateClose, handleQuickCreateSubmit, handleRebookStart,
+    handleDeleteManualBlock, handleResizeManualBlock, handleQuickCreateClose, handleQuickCreateSubmit, handleRebookStart, handleRebookCancel,
     runThroughPanelGuard, openOnlyPanel, handleBookingClick, refreshOpenBooking, handleModalClose,
   } = useCalendarPanels({ branchId, currentDate, calendarData, refreshCalendar, blocksAvailable, showToast, gridRef });
 
   const {
-    handleStatusUpdate, handleCheckIn, handleAssignDentist, handleBookingResize, handleEditBooking, handleApplyDiscount, handleRecordPayment,
+    handleStatusUpdate, handleCheckIn, handleReschedule, handleAssignDentist, handleBookingResize, handleEditBooking, handleApplyDiscount, handleRecordPayment,
   } = useBookingActions({ showToast, refreshCalendar, selectedBooking, setSelectedBooking, getSelectedBookingsRef, staffLabel });
 
   // Auto-refresh every 60s. Paused while any modal/panel/drag/confirm is active
@@ -311,34 +313,8 @@ const OperationalCalendar = ({ branchId }) => {
         <DragPreviewOverlay activeDragBlock={activeDragBlock} activeDragBooking={activeDragBooking} overSlotData={overSlotData} />
       </DndContext>
 
-      {/* Rebook floating cursor card */}
-      {rebookSource && (
-        <div
-          ref={rebookCardRef}
-          role="status"
-          aria-live="polite"
-          aria-label={`Rebook mode active for ${rebookSource.customerName}. Click an empty calendar slot to place, or press Escape to cancel.`}
-          className="fixed pointer-events-none z-notification"
-          style={{ left: -9999, top: -9999, opacity: 0 }}
-        >
-          <div className="bg-white rounded-md border-2 border-primary shadow-lg px-3 py-2 min-w-[140px]">
-            <div className="font-body font-semibold text-xs text-text-primary">
-              {rebookSource.customerName}
-            </div>
-            <div className="font-body text-[11px] text-text-secondary">
-              {rebookSource.treatmentName}
-            </div>
-            <div className="flex items-center justify-between mt-1">
-              <span className="font-caption text-[10px] text-text-secondary">
-                {rebookSource.duration}
-              </span>
-              <span className="font-caption text-[10px] text-primary font-medium">
-                Click to place
-              </span>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Reschedule / Book again: pick a time (bar, ghost, cursor card). Esc opens the form instead (useCalendarPanels). */}
+      {rebookSource && <RebookOverlay source={rebookSource} gridRef={gridRef} onCancel={handleRebookCancel} />}
 
       {/* Booking Action Modal */}
       <BookingActionModal
@@ -354,6 +330,7 @@ const OperationalCalendar = ({ branchId }) => {
         treatments={treatmentsCache || []}
         onUpdateStatus={handleStatusUpdate}
         onCheckIn={handleCheckIn}
+        onRescheduleBooking={handleReschedule}
         onAssignDentist={handleAssignDentist}
         onRecordPayment={handleRecordPayment}
         onApplyDiscount={handleApplyDiscount}
@@ -361,7 +338,7 @@ const OperationalCalendar = ({ branchId }) => {
         onCreateBooking={handleQuickCreateSubmit}
         onRebookStart={handleRebookStart}
         branchHours={calendarData?.branchHours}
-        defaultNewBookingMode={rebookFallback ? 'rebook' : null}
+        defaultNewBookingMode={rebookFallback ? (rebookFallback === 'reschedule' ? 'reschedule' : 'rebook') : null}
         userRole={profile?.role || 'staff'}
       />
 
@@ -374,6 +351,9 @@ const OperationalCalendar = ({ branchId }) => {
         }`}>
           <Icon name={actionToast.type === 'error' ? 'AlertCircle' : actionToast.type === 'info' ? 'Clock' : 'CheckCircle'} size={16} />
           <span className="font-body font-body-medium text-sm">{actionToast.msg}</span>
+          {actionToast.action && (
+            <button type="button" onClick={() => { actionToast.action.run(); setActionToast(null); }} className="ml-2 font-body font-semibold text-sm underline underline-offset-2">{actionToast.action.label}</button>
+          )}
         </div>
       )}
 

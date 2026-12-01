@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import {
   fetchTreatments,
   createBooking,
+  rescheduleBooking,
   fetchBookingById,
   cancelScheduledTransfer,
   revertStaffTransferNow,
@@ -13,6 +14,7 @@ import { transformBooking } from '../../../../../services/bookingTransformers';
 import { findBlockOverlap, describeBlockOverlap } from '../../../../../utils/blockOverlap';
 import { toKathmanduParts, formatTimeFromSlot } from '../calendarDates';
 import { isCheckedOutBlockedSlot, DEFAULT_SLOT_MINUTES } from '../calendarSlots';
+import { placeRebook } from '../../../../../components/ui/bookingPanel/rebookPlacement';
 
 // Panel routing for the calendar: which panel is open (booking details, quick-create, block / transfer forms), the
 // dirty-guard refs and open/switch/close helpers, the empty-slot / drag-to-create / new-booking entry points, the
@@ -63,7 +65,8 @@ export function useCalendarPanels({ branchId, currentDate, calendarData, refresh
   const [treatmentsLoading, setTreatmentsLoading] = useState(false);
 
   // Rebook "pick and place" mode
-  // Shape: { booking, customerName, customerPhone, treatmentId, treatmentName, duration }
+  // Shape: { mode: 'again' | 'reschedule', booking, customerName, customerPhone, treatmentId, treatmentName, duration }
+  // 'reschedule' moves the same booking; 'again' creates a new one (see bookingPanel/rebookPlacement.js).
   const [rebookSource, setRebookSource] = useState(null);
   const [rebookFallback, setRebookFallback] = useState(false);
 
@@ -97,7 +100,7 @@ export function useCalendarPanels({ branchId, currentDate, calendarData, refresh
         // Reopen modal with rebook inline form
         setSelectedBooking(rebookSource.booking);
         setModalOpen(true);
-        setRebookFallback(true);
+        setRebookFallback(rebookSource.mode || 'again'); // the form version of the same mode
         setRebookSource(null);
       }
     };
@@ -189,25 +192,15 @@ export function useCalendarPanels({ branchId, currentDate, calendarData, refresh
       const source = rebookSource;
       setRebookSource(null);
 
-      const startTime = `${String(slotInfo.hour).padStart(2, '0')}:${String(slotInfo.minute).padStart(2, '0')}`;
-      const dentistId = slotInfo.colType === 'dentist' ? slotInfo.colId : null;
-      const chairId = slotInfo.colType === 'chair' ? slotInfo.colId : null;
-      const result = await createBooking({
-        branchId,
-        treatmentId: source.treatmentId,
-        date: slotInfo.day,
-        startTime,
-        customerName: source.customerName,
-        customerPhone: source.customerPhone,
-        dentistId,
-        chairId,
-      });
-      if (result.error) {
-        showToast(result.error.message || 'Failed to rebook.', 'error');
-        // Restore rebook mode on failure so user can retry
+      const placed = await placeRebook({ source, slot: slotInfo, branchId, api: { createBooking, rescheduleBooking } });
+      if (!placed.ok) {
+        // Refused: red toast, and the mode stays on so the user can pick another time.
+        showToast(placed.message, 'error');
         setRebookSource(source);
       } else {
-        showToast('Rebooked successfully — payment will be collected at the new appointment.');
+        showToast(placed.message, 'success', source.mode === 'again' && placed.bookingId
+          ? { label: 'Open', run: () => openBookingPanel({ bookingId: placed.bookingId, id: placed.bookingId }) }
+          : undefined);
         refreshCalendar();
       }
       return;
@@ -374,8 +367,9 @@ export function useCalendarPanels({ branchId, currentDate, calendarData, refresh
 
   // ── Rebook "pick and place" handlers ───────────────────────
 
-  const handleRebookStart = useCallback((booking) => {
+  const handleRebookStart = useCallback((booking, mode = 'again') => {
     setRebookSource({
+      mode,
       booking,
       customerName: booking.customerName,
       customerPhone: booking.customerPhone,
@@ -475,7 +469,7 @@ export function useCalendarPanels({ branchId, currentDate, calendarData, refresh
     transferCancelRequest, setTransferCancelRequest, blockPanelOpen, blockRetarget,
     treatmentsCache, treatmentsLoading, rebookSource, rebookFallback, rebookCardRef,
     openQuickCreateForSlot, handleNewBooking, handleDragCreate, handleEmptySlotClick, handleConfirmTransferCancel,
-    handleDeleteManualBlock, handleResizeManualBlock, handleQuickCreateClose, handleQuickCreateSubmit, handleRebookStart,
+    handleDeleteManualBlock, handleResizeManualBlock, handleQuickCreateClose, handleQuickCreateSubmit, handleRebookStart, handleRebookCancel,
     runThroughPanelGuard, openOnlyPanel, handleBookingClick, refreshOpenBooking, handleModalClose,
   };
 }

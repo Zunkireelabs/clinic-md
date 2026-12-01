@@ -19,6 +19,7 @@ import { useBlockOverlap } from '../../hooks/useBlockOverlap';
 import DetailsTab from './bookingPanel/DetailsTab';
 import AssignTab from './bookingPanel/AssignTab';
 import DiscountTab from './bookingPanel/DiscountTab';
+import { ExtendBody, BookingFormBody, bookingFormHeader, bookingFormSubmitLabel } from './bookingPanel/PanelForms';
 import PaymentTab from './bookingPanel/PaymentTab';
 import ExtendAndNewBookingPanels from './bookingPanel/ExtendAndNewBookingPanels';
 import { BOOKING_PANEL_WIDTH, getPanelSubline } from './bookingPanel/panelFormat';
@@ -34,6 +35,7 @@ const BookingActionModal = ({
   onAssignDentist,
   onUpdateStatus,
   onCheckIn,
+  onRescheduleBooking,
   onRecordPayment,
   onApplyDiscount,
   onEditBooking,
@@ -292,8 +294,8 @@ const BookingActionModal = ({
     startTime: newBookingForm.startTime,
     durationMinutes: newTreatment?.duration_minutes || currentDurationMin,
     dentistId: newBookingForm.dentistId || null,
-    dentistIds: newBookingForm.dentistId ? [newBookingForm.dentistId] : (newBookingMode === 'rebook' ? bookingDentistIds : []),
-    chairId: newBookingForm.chairId || (newBookingMode === 'rebook' ? booking?.chairId || null : null),
+    dentistIds: newBookingForm.dentistId ? [newBookingForm.dentistId] : (newBookingMode && newBookingMode !== 'add-treatment' ? bookingDentistIds : []),
+    chairId: newBookingForm.chairId || (newBookingMode && newBookingMode !== 'add-treatment' ? booking?.chairId || null : null),
   }, !!newBookingMode);
 
   // Extend-duration options (same treatment, category, longer duration)
@@ -301,6 +303,7 @@ const BookingActionModal = ({
   const extendPanelRef = useRef(null);
   const [extendError, setExtendError] = useState(null);
   const [extendSubmitting, setExtendSubmitting] = useState(false);
+  const [extendChoiceId, setExtendChoiceId] = useState(null);
 
   const currentTreatmentObj = useMemo(() => {
     if (!booking?.treatmentId || !treatments?.length) return null;
@@ -311,6 +314,8 @@ const BookingActionModal = ({
     () => getExtendOptions(currentTreatmentObj, treatments),
     [currentTreatmentObj, treatments]
   );
+
+  const extendChoice = extendOptions.find((o) => o.id === extendChoiceId) || extendOptions[0] || null; // the radio's value; the first version until one is picked
 
   // Auto-scroll to the extend panel once it renders, so the option list is
   // immediately visible instead of hidden below the fold.
@@ -421,19 +426,41 @@ const BookingActionModal = ({
 
   const openNewBookingForm = (mode) => {
     const today = new Date().toISOString().slice(0, 10);
+    const moving = mode === 'reschedule';   // starts on the booking's current time, practitioner and chair
     setNewBookingForm({
-      treatmentId: mode === 'rebook' ? (booking.treatmentId || '') : '',
+      treatmentId: mode === 'add-treatment' ? '' : (booking.treatmentId || ''),
       date: mode === 'rebook' ? '' : (booking.date || today),
-      startTime: '',
-      dentistId: '',
-      chairId: '',
+      startTime: moving ? (booking.startTime ? booking.startTime.slice(0, 5) : (booking.time || '')) : '',
+      dentistId: moving && bookingDentistIds.length === 1 ? bookingDentistIds[0] : '',
+      chairId: moving ? (booking.chairId || '') : '',
     });
     setNewBookingError(null);
     setNewBookingSubmitting(false);
     setNewBookingMode(mode);
   };
 
+  // Reschedule MOVES this booking (act_booking_reschedule); Book again and Add a treatment create a new one (createBooking).
+  const submitReschedule = async () => {
+    if (!newBookingForm.date || !newBookingForm.startTime) { setNewBookingError('Please pick a date and a time.'); return; }
+    if (newBookingBlockMsg) return;
+    setNewBookingSubmitting(true);
+    setNewBookingError(null);
+    try {
+      const err = await onRescheduleBooking(booking.bookingId, {
+        date: newBookingForm.date, startTime: newBookingForm.startTime,
+        dentistId: newBookingForm.dentistId && newBookingForm.dentistId !== bookingDentistIds[0] ? newBookingForm.dentistId : undefined,
+        chairId: newBookingForm.chairId && newBookingForm.chairId !== booking.chairId ? newBookingForm.chairId : undefined,
+      });
+      if (err) setNewBookingError(err); else setNewBookingMode(null);
+    } catch (e) {
+      setNewBookingError(e?.message || 'Unexpected error. Please try again.');
+    } finally {
+      setNewBookingSubmitting(false);
+    }
+  };
+
   const handleNewBookingSubmit = async () => {
+    if (newBookingMode === 'reschedule') { if (booking && onRescheduleBooking) await submitReschedule(); return; }
     if (!booking || !onCreateBooking) return;
     if (!newBookingForm.treatmentId) {
       setNewBookingError('Please select a treatment.');
@@ -773,10 +800,11 @@ const BookingActionModal = ({
   // ── Panel variant: header title, primary footer action, overflow menu ─────────────────────
   const statusKey = booking.status === 'in-progress' ? 'In-Progress' : booking.status === 'no show' ? 'No Show' : booking.status.charAt(0).toUpperCase() + booking.status.slice(1);
   const statusColors = getBookingStatusColors(statusKey);
+  const formHeader = newBookingMode ? bookingFormHeader(booking, newBookingMode) : null; // Add a treatment / Book again / Reschedule own the whole sheet
   const panelTitle = (
     <span className="block min-w-0">
-      <span className="block truncate text-[20px] font-semibold leading-tight">{booking.customerName}</span>
-      <span className="block truncate text-[13px] font-normal text-text-secondary mt-0.5">{getPanelSubline(booking)}</span>
+      <span className="block truncate text-[20px] font-semibold leading-tight">{formHeader ? formHeader.title : booking.customerName}</span>
+      <span className="block truncate text-[13px] font-normal text-text-secondary mt-0.5">{formHeader ? formHeader.sub : getPanelSubline(booking)}</span>
     </span>
   );
 
@@ -795,10 +823,13 @@ const BookingActionModal = ({
   })();
   // Footer order (board CalFrontDeskPanel): primary · Reschedule · Open chart · ⋯. Lower priorities collapse into ⋯ first; disabled ones show only in ⋯.
   const openChart = booking.customerId && orgSlug ? () => navigate(`/${orgSlug}/patients/${booking.customerId}`) : null;
-  const bookAgain = onCreateBooking && !isEditing ? { key: 'rebook', label: 'Book again', icon: 'CalendarClock', run: () => onRebookStart?.(booking) } : null;
+  // Reschedule MOVES this booking, Book again CREATES a new one. On the calendar both start pick-a-time mode (onRebookStart with the mode);
+  // where there is no grid (Bookings list, lookup) Book again opens the form, and Reschedule is not offered.
+  const bookAgain = onCreateBooking && !isEditing ? { key: 'rebook', label: 'Book again', icon: 'CalendarClock', run: () => (onRebookStart ? onRebookStart(booking, 'again') : (setActiveTab('details'), openNewBookingForm('rebook'))) } : null;
+  const reschedule = onRescheduleBooking && !isEditing && !isTerminal && !isLocked ? { key: 'reschedule', label: 'Reschedule', icon: 'CalendarClock', run: () => (onRebookStart ? onRebookStart(booking, 'reschedule') : (setActiveTab('details'), openNewBookingForm('reschedule'))) } : null;
   const secondaryVisible = [
     aiConsultationOn && booking.status === 'in-progress' && canOpenConsultation(userRole) && orgSlug && !isEditing && { key: 'consult', label: 'Consultation', icon: 'Mic', run: () => navigate(`/${orgSlug}/bookings/${booking.bookingId}/consultation`) },
-    !isTerminal && bookAgain && { key: 'reschedule', label: 'Reschedule', icon: 'CalendarClock', run: bookAgain.run },
+    reschedule,
     openChart && !isEditing && { key: 'chart', label: 'Open chart', icon: 'FileText', run: openChart },
   ].filter(Boolean);
   // Fit: footer width minus the ⋯ button, the primary action and gaps; each button's width is estimated from its label.
@@ -839,6 +870,16 @@ const BookingActionModal = ({
       >
         Discard
       </button>
+    </div>
+  ) : isPanel && newBookingMode ? (
+    <div key="form-actions" className="flex items-center gap-2 flex-nowrap whitespace-nowrap">
+      <button type="button" onClick={handleNewBookingSubmit} disabled={newBookingSubmitting || !!newBookingBlockMsg} className={primaryBtn}>{bookingFormSubmitLabel(newBookingMode, newBookingForm, format12h)}</button>
+      <button type="button" onClick={() => setNewBookingMode(null)} className="h-9 px-3 shrink-0 text-[13px] font-body font-body-medium text-text-primary rounded-spa hover:bg-background spa-transition-fast whitespace-nowrap">Cancel</button>
+    </div>
+  ) : isPanel && showExtendPanel ? (
+    <div key="extend-actions" className="flex items-center gap-2 flex-nowrap whitespace-nowrap">
+      <button type="button" onClick={() => extendChoice && handleExtendTreatment(extendChoice)} disabled={extendSubmitting || !extendChoice} className={primaryBtn}>{extendChoice ? `Extend to ${extendChoice.duration_minutes} min` : 'Extend'}</button>
+      <button type="button" onClick={() => setShowExtendPanel(false)} className="h-9 px-3 shrink-0 text-[13px] font-body font-body-medium text-text-primary rounded-spa hover:bg-background spa-transition-fast whitespace-nowrap">Cancel</button>
     </div>
   ) : isPanel && activeTab === 'discount' ? (
     <div key="discount-actions" className="flex items-center gap-2 flex-nowrap whitespace-nowrap">
@@ -1014,6 +1055,8 @@ const BookingActionModal = ({
     editForm,
     extendError,
     extendOptions,
+    extendChoice,
+    setExtendChoiceId,
     extendPanelRef,
     extendSubmitting,
     format12h,
@@ -1105,6 +1148,7 @@ const BookingActionModal = ({
     <>
           {/* Content - Scrollable area takes remaining space, extra bottom padding on mobile for bottom nav */}
           <div ref={bodyRef} className={isPanel ? 'p-5' : 'p-4 sm:p-6 pb-24 sm:pb-6 overflow-y-auto flex-1'}>
+            {isPanel && newBookingMode ? <BookingFormBody ctx={ctx} /> : isPanel && showExtendPanel ? <ExtendBody ctx={ctx} /> : (<>
             {/* Details Tab */}
             {activeTab === 'details' && <DetailsTab ctx={ctx} />}
 
@@ -1117,7 +1161,8 @@ const BookingActionModal = ({
             {/* Payment Tab */}
             {activeTab === 'payment' && <PaymentTab ctx={ctx} />}
 
-            <ExtendAndNewBookingPanels ctx={ctx} />
+            {!isPanel && <ExtendAndNewBookingPanels ctx={ctx} />}
+            </>)}
           </div>
 
     </>
@@ -1179,7 +1224,7 @@ const BookingActionModal = ({
     return (
       <>
         <SidePanel isOpen={isOpen} width={BOOKING_PANEL_WIDTH} title={panelTitle} onClose={requestPanelClose} footer={panelFooter}>
-          {panelTabsNode}
+          {!newBookingMode && panelTabsNode}
           {contentNode}
         </SidePanel>
         {createPortal(overlays, document.body)}

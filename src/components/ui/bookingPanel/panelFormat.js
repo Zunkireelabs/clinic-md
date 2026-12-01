@@ -68,3 +68,12 @@ export function getPanelSubline(booking) {
   const dentists = (booking?.dentists?.length > 0 ? booking.dentists : [booking?.dentist]).filter(Boolean).map((t) => t.name).join(', ');
   return [formatDayLabel(booking?.date), formatTimeRange(booking?.time || booking?.startTime, mins), dentists, booking?.chairName].filter(Boolean).join(' · ');
 }
+
+// "1:15 pm": a start "HH:MM[:SS]" plus minutes, in 12-hour time ('' when there is no start).
+export function formatClockAfter(startTime, addMinutes = 0) {
+  if (!startTime) return '';
+  const [h, m] = String(startTime).slice(0, 5).split(':').map(Number);
+  if (!Number.isFinite(h)) return '';
+  const t = (h * 60 + (m || 0) + addMinutes) % (24 * 60);
+  return to12h(`${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`);
+}

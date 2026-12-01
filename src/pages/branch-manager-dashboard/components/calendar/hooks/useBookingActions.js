@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import {
   updateBookingStatus,
   checkInBooking,
+  rescheduleBooking,
   assignDentist,
   recordPayment,
   updateBookingDetails,
@@ -10,6 +11,7 @@ import {
   updateDentistTime,
   resizeSharedBookingTime,
 } from '../../../../../services/api';
+import { whenLabel } from '../../../../../components/ui/bookingPanel/rebookPlacement';
 import { transformBooking, toDbStatus } from '../../../../../services/bookingTransformers';
 
 // Booking-level actions wired to the booking panel (status, assignment, edit, discount, payment) plus the
@@ -32,6 +34,17 @@ export function useBookingActions({ showToast, refreshCalendar, selectedBooking,
       return;
     }
     showToast(undo ? 'Check in undone' : 'Checked in');
+  };
+
+  // The panel's Reschedule form (Esc from pick-a-time): MOVES the booking. Returns an error message, or null on success.
+  const handleReschedule = async (bookingId, { date, startTime, dentistId, chairId }) => {
+    const result = await rescheduleBooking({ bookingId, newDate: date, newStartTime: startTime, ...(dentistId ? { newDentistId: dentistId } : {}), ...(chairId ? { newChairId: chairId } : {}) });
+    if (result.error) return result.error.message || 'Could not move the booking.';
+    showToast(`Moved to ${whenLabel(date, startTime)}.`);
+    const refreshed = await fetchBookingById(bookingId);
+    if (!refreshed.error) setSelectedBooking(transformBooking(refreshed.data));
+    refreshCalendar();
+    return null;
   };
 
   const handleAssignDentist = async (bookingId, dentistIds, notes, chairId) => {
@@ -145,5 +158,5 @@ export function useBookingActions({ showToast, refreshCalendar, selectedBooking,
     return { error: null };
   };
 
-  return { handleStatusUpdate, handleCheckIn, handleAssignDentist, handleBookingResize, handleEditBooking, handleApplyDiscount, handleRecordPayment };
+  return { handleStatusUpdate, handleCheckIn, handleReschedule, handleAssignDentist, handleBookingResize, handleEditBooking, handleApplyDiscount, handleRecordPayment };
 }
