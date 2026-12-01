@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { viewsFor, defaultView, pno, subLine, ageOn, nextVisit, dueChip, alertChips, sortOptionsFor, rangeText, emptyKind, toApiQuery, shortDate, PAGE_SIZE } from './patientsCopy';
+import { viewsFor, defaultView, pno, subLine, ageOn, nextVisit, dueChip, alertChips, sortOptionsFor, rangeText, headerSub, emptyKind, toApiQuery, shortDate, PAGE_SIZE } from './patientsCopy';
 
 const counts = { all: 1016, today: 18, upcoming: 64, attention: 7, owes: 23, lapsed: 212, new: 31, mine: 342, alerts_to_confirm: 3 };
 
@@ -52,5 +52,13 @@ describe('patients list copy', () => {
     expect(toApiQuery({ view: 'owes', q: ' sita ', sort: 'balance:desc', page: 2, branchId: 'b1' })).toEqual({
       branchId: 'b1', view: 'owes', q: 'sita', practitionerId: null, treatmentId: null, lastVisit: null, sort: 'balance', dir: 'desc', limit: PAGE_SIZE, offset: 2 * PAGE_SIZE });
     expect(toApiQuery({ view: 'all' }).sort).toBe('next_visit');
+  });
+  it('subtitle: branch total with no search, only the branch name while searching, the practitioner line for practitioners', () => {
+    const base = { role: 'staff', counts: { all: 1016 }, where: 'Lalitpur' };
+    expect(headerSub({ ...base, q: '' })).toBe('1,016 patients at Lalitpur');
+    expect(headerSub({ ...base, counts: { all: 1 } })).toBe('1 patient at Lalitpur');
+    expect(headerSub({ ...base, counts: { all: 0 }, q: 'sushma' })).toBe('Lalitpur');
+    expect(headerSub({ ...base, counts: null })).toBe('Lalitpur');
+    expect(headerSub({ ...base, role: 'practitioner' })).toContain('Patients you have treated');
   });
 });

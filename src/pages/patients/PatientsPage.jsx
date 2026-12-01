@@ -15,7 +15,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useBranch } from '../../contexts/BranchContext';
 import { EmptyCard, useAfter } from '../home/components/SectionState';
 import { usePatientsData, useDebounced } from './usePatientsData';
-import { LAST_VISIT_OPTIONS, PAGE_SIZE, alertChips, defaultView, dueChip, emptyKind, fmtCount, initials, nextVisit, rangeText, shortDate, showBalance, sortOptionsFor, subLine, viewsFor } from './patientsCopy';
+import { LAST_VISIT_OPTIONS, PAGE_SIZE, alertChips, defaultView, dueChip, emptyKind, fmtCount, headerSub, initials, nextVisit, rangeText, shortDate, showBalance, sortOptionsFor, subLine, viewsFor } from './patientsCopy';
 import '../home/home.css';
 
 // Patients list (CMD-101 step D; boards Patients list: Front desk Normal / Loading / Error / No results / Empty, Practitioner My patients, Read-only).
@@ -100,7 +100,7 @@ export default function PatientsPage() {
   const filtered = lastVisit !== 'any';
   const kind = d.loading || d.error ? null : emptyKind({ total: d.total, q: q.trim(), view, filtered });
   const views = viewsFor(role, d.counts);
-  const sub = d.counts ? `${fmtCount(d.counts.all)} ${d.counts.all === 1 ? 'patient' : 'patients'} at ${where}` : where;
+  const sub = headerSub({ role, counts: d.counts, where, q });
   const clear = () => { setText(''); setLastVisit('any'); };
 
   return (
@@ -109,7 +109,7 @@ export default function PatientsPage() {
         <VStack gap={6}>
           <VStack gap={0}>
             <Heading level={1}>Patients</Heading>
-            <Text color="secondary">{role === 'practitioner' ? 'Patients you have treated or are booked with. You can open any patient at the clinic.' : sub}</Text>
+            <Text color="secondary">{sub}</Text>
           </VStack>
           <Card padding={4}>
             <VStack gap={3}>

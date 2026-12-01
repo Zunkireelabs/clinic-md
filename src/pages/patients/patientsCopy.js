@@ -88,3 +88,10 @@ export const toApiQuery = ({ view, q, sort, practitionerId, treatmentId, lastVis
   return { branchId: branchId || null, view, q: q?.trim() || null, practitionerId: practitionerId || null, treatmentId: treatmentId || null, lastVisit: lastVisit || null,
     sort: key, dir, limit: PAGE_SIZE, offset: (page || 0) * PAGE_SIZE };
 };
+
+/** The line under "Patients". The counts follow the search, so the branch total is only true with no search; with one, say where we are looking. */
+export const headerSub = ({ role, counts, where, q }) => {
+  if (role === 'practitioner') return 'Patients you have treated or are booked with. You can open any patient at the clinic.';
+  if (!counts || (q || '').trim()) return where;
+  return `${fmtCount(counts.all)} ${counts.all === 1 ? 'patient' : 'patients'} at ${where}`;
+};
