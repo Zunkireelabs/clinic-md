@@ -460,6 +460,9 @@ const CalendarGrid = ({
         referredBy: b.referred_by || null,
         previousDue: b.previousDue,     // { count, amount } | null | undefined
         isNewCustomer: !!b.isNewCustomer,
+        customerId: b.customer_id || null,
+        patientAlerts: b.patientAlerts,  // [{ text, severity }] | undefined if the lookup failed
+        arrivedAt: b.arrived_at || null, // check in (041); null/undefined = not arrived or not available
         createdByName: b.creator?.full_name || null,
         isShared,
         sharedCount: isShared ? b.booking_dentists.length : 0,
