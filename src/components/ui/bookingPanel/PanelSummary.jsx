@@ -12,7 +12,7 @@ const npr = (n) => `NPR ${Number(n || 0).toLocaleString('en-IN')}`;
 
 function Row({ label, children }) {
   return (
-    <div className="grid grid-cols-[110px_minmax(0,1fr)] gap-3 py-2 border-t border-border text-[13px]">
+    <div className="grid grid-cols-[120px_minmax(0,1fr)] gap-3 py-2 border-t border-border text-sm">
       <span className="text-text-secondary">{label}</span>
       <span className="text-text-primary min-w-0 wrap-break-word">{children}</span>
     </div>
@@ -38,7 +38,7 @@ export default function PanelSummary({ booking, extras, creator, arrival, onUndo
       </div>
 
       {arrivedAt && (
-        <p className="flex items-center gap-2 text-[13px] text-text-primary" data-arrived>
+        <p className="flex items-center gap-2 text-sm text-text-primary" data-arrived>
           <Icon name="CheckCircle" size={14} className="text-success shrink-0" />
           <span>Arrived at {arrivedAt}</span>
           {arrival?.undoable && onUndoCheckIn && !undoDisabled && <button type="button" onClick={onUndoCheckIn} className={linkBtn}>Undo</button>}

@@ -22,8 +22,9 @@ function useMediaQuery(query) {
 //  * below lg: a right-hand sheet (full-screen under 640px) with a light scrim covering the whole viewport.
 // `onClose` is called for ×, Esc and the scrim — callers put any dirty-draft guard behind it. Both variants are portalled to <body>.
 // `header`: replaces the default title row entirely (the caller then renders its own × and the element with `titleId`).
+// `board`: the Calendar boards' panel skin (CMD-226): Figtree + 1.45 leading (the portal sits outside .cal-board), header 20/24/12, footer 14/24, board shadow.
 // `width`: any CSS width for the docked panel (default 420px), e.g. 'min(560px, max(420px, 100vw - 720px))'.
-const SidePanel = ({ isOpen, title, onClose, children, footer, headerExtra, header, titleId: titleIdProp, width = `${PANEL_WIDTH}px` }) => {
+const SidePanel = ({ isOpen, title, onClose, children, footer, headerExtra, header, titleId: titleIdProp, width = `${PANEL_WIDTH}px`, board = false }) => {
   const docked = useMediaQuery('(min-width: 1024px)');
   const autoId = useId();
   const titleId = titleIdProp || `side-panel-title-${autoId}`;
@@ -67,7 +68,7 @@ const SidePanel = ({ isOpen, title, onClose, children, footer, headerExtra, head
       className="h-full flex flex-col bg-surface"
       style={{ width: '100%' }}
     >
-      {header ? <div className="shrink-0 bg-surface">{header}</div> : <div className="h-14 shrink-0 flex items-center justify-between gap-2 px-5 border-b border-border bg-surface">
+      {header ? <div className="shrink-0 bg-surface">{header}</div> : <div className={board ? 'shrink-0 flex items-start justify-between gap-2 px-6 pt-5 pb-3 bg-surface' : 'h-14 shrink-0 flex items-center justify-between gap-2 px-5 border-b border-border bg-surface'}>
         <h3 id={titleId} className="font-heading font-heading-semibold text-[15px] text-text-primary truncate">{title}</h3>
         <div className="flex items-center gap-1">
           {headerExtra}
@@ -82,7 +83,7 @@ const SidePanel = ({ isOpen, title, onClose, children, footer, headerExtra, head
         </div>
       </div>}
       <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">{children}</div>
-      {footer && <div className="shrink-0 border-t border-border bg-surface p-4">{footer}</div>}
+      {footer && <div className={`shrink-0 border-t border-border bg-surface ${board ? 'px-6 py-[14px]' : 'p-4'}`}>{footer}</div>}
     </div>
   );
 
@@ -93,12 +94,13 @@ const SidePanel = ({ isOpen, title, onClose, children, footer, headerExtra, head
       <aside
         aria-hidden={!isOpen}
         data-side-panel="true"
-        className="fixed top-0 right-0 h-screen z-modal bg-surface border-l border-border overflow-hidden transition-transform duration-200 ease-out motion-reduce:transition-none"
+        className={`fixed top-0 right-0 h-screen z-modal bg-surface${board ? ' cal-board' : ''} border-l border-border overflow-hidden transition-transform duration-200 ease-out motion-reduce:transition-none`}
         style={{
+          ...(board ? { fontFamily: 'var(--font-family-body)', fontSize: 14 } : null),
           width,
           maxWidth: '100vw',
           transform: shown ? 'translateX(0)' : 'translateX(100%)',
-          boxShadow: '-8px 0 24px rgba(14,13,12,0.06)',
+          boxShadow: board ? '-8px 0 32px rgba(0,0,0,0.14)' : '-8px 0 24px rgba(14,13,12,0.06)',
         }}
       >
         {inner}

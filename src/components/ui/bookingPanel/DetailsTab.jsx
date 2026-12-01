@@ -12,7 +12,7 @@ import { to12h, formatCreatedAt, STATUS_STYLES } from './panelFormat';
 const DetailsTab = ({ ctx }) => {
   const { actionError, aiConsultationOn, booking, arrival, handleCheckIn, creator, isAssignmentBlocked, customerReferral, dentists, editBlockMsg, editError, editForm, handleResolveReferralReward, handleStatusUpdate, inputClasses, isEditing, isLoading, isLocked, isMutationBlocked, isPanel, isSettled, isTerminal, isTreatmentStarted, navigate, nextStatuses, noShowGated, notes, onEditBooking, orgSlug, previewBooking, referredByOpen, rewardAmount, rewardError, rewardSubmitting, selectedTreatment, setActiveTab, setEditForm, setPendingStatus, setReferredByOpen, setRewardAmount, startEditing, treatments, userRole, variant, wideBody } = ctx;
   return (
-              <div className={isPanel ? 'space-y-5' : 'space-y-4 sm:space-y-6'}>
+              <div className={isPanel ? 'space-y-4' : 'space-y-4 sm:space-y-6'}>
                 {/* Lock / Immutability Banner — payment-aware on Completed so it complements the Record Payment button */}
                 {isMutationBlocked && (() => {
                   const banner = isLocked

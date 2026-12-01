@@ -22,7 +22,7 @@ export function formatCreatedAt(iso) {
 
 // Status badge styles
 // Booking details panel width: 560 on wide screens, shrinking (never below 420) so the calendar isn't starved.
-export const BOOKING_PANEL_WIDTH = 'min(560px, max(420px, 100vw - 720px))';
+export const BOOKING_PANEL_WIDTH = '480px';
 
 export const STATUS_STYLES = {
   pending: 'bg-warning/10 text-warning',

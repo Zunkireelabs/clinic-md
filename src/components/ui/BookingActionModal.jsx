@@ -659,6 +659,7 @@ const BookingActionModal = ({
     return (
       <>
       <SidePanel
+        board
         isOpen
         width={BOOKING_PANEL_WIDTH}
         onClose={onClose}
@@ -816,8 +817,8 @@ const BookingActionModal = ({
   const formHeader = newBookingMode ? bookingFormHeader(booking, newBookingMode) : null; // Add a treatment / Book again / Reschedule own the whole sheet
   const panelTitle = (
     <span className="block min-w-0">
-      <span className="block truncate text-[20px] font-semibold leading-tight">{formHeader ? formHeader.title : booking.customerName}</span>
-      <span className="block truncate text-[13px] font-normal text-text-secondary mt-0.5">{formHeader ? formHeader.sub : getPanelSubline(booking)}</span>
+      <span className="block truncate text-[20px] font-semibold">{formHeader ? formHeader.title : booking.customerName}</span>
+      <span className="block truncate text-sm font-normal text-text-secondary mt-0.5">{formHeader ? formHeader.sub : getPanelSubline(booking)}</span>
     </span>
   );
 
@@ -871,7 +872,7 @@ const BookingActionModal = ({
     !isTerminal && !isLocked && nextStatuses.includes('cancelled') && { key: 'cancel', label: 'Cancel booking', icon: 'XCircle', danger: true, run: () => setPendingStatus('cancelled') },
   ].filter(Boolean);
 
-  const primaryBtn = 'h-9 px-4 shrink-0 text-[13px] font-body font-body-medium bg-[#1b1b1b] text-white rounded-spa hover:opacity-90 disabled:opacity-50 spa-transition-fast whitespace-nowrap';
+  const primaryBtn = 'h-9 px-3 shrink-0 text-sm font-body font-body-medium bg-[#1b1b1b] text-white rounded-[10px] hover:opacity-90 disabled:opacity-50 spa-transition-fast whitespace-nowrap';
   const panelFooter = panelConfirm ? (
     <div key="confirm" role="alertdialog" aria-label="Unsaved changes" className="flex items-center gap-3">
       <p className="flex-1 min-w-0 text-[13px] text-text-primary">Discard unsaved changes?</p>
@@ -935,7 +936,7 @@ const BookingActionModal = ({
               key={it.key}
               type="button"
               onClick={it.run}
-              className="h-9 px-3 flex items-center gap-1.5 text-[13px] font-body font-body-medium text-text-primary border border-border rounded-spa hover:bg-background spa-transition-fast shrink-0 whitespace-nowrap"
+              className="h-9 px-3 flex items-center gap-1.5 text-sm font-body font-body-medium text-text-primary bg-black/6 rounded-[10px] hover:bg-black/10 spa-transition-fast shrink-0 whitespace-nowrap"
             >
               {it.label}
             </button>
@@ -949,7 +950,7 @@ const BookingActionModal = ({
               aria-expanded={moreOpen}
               onClick={() => setMoreOpen((v) => !v)}
               disabled={overflowItems.length === 0}
-              className="h-9 w-9 flex items-center justify-center border border-border rounded-spa text-text-secondary hover:bg-background spa-transition-fast disabled:opacity-40"
+              className="h-8 w-8 flex items-center justify-center rounded-[10px] text-text-secondary hover:bg-black/6 spa-transition-fast disabled:opacity-40"
             >
               <Icon name="MoreHorizontal" size={16} />
             </button>
@@ -991,7 +992,7 @@ const BookingActionModal = ({
   ];
   const panelTabsNode = (
     <div className="sticky top-0 z-10 bg-surface border-b border-border">
-      <nav className="flex gap-5 px-5" role="tablist" aria-label="Booking sections">
+      <nav className="flex gap-5 px-6" role="tablist" aria-label="Booking sections">
         {panelTabs.map((tab) => (
           <button
             key={tab.id}
@@ -999,7 +1000,7 @@ const BookingActionModal = ({
             role="tab"
             aria-selected={activeTab === tab.id}
             onClick={() => { setActiveTab(tab.id); setActionError(null); if (tab.id !== 'details') setIsEditing(false); }}
-            className={`h-10 inline-flex items-center text-[13px] border-b-2 -mb-px spa-transition-fast whitespace-nowrap ${
+            className={`h-10 inline-flex items-center text-sm border-b-2 -mb-px spa-transition-fast whitespace-nowrap ${
               activeTab === tab.id ? 'border-[#1b1b1b] text-text-primary font-semibold' : 'border-transparent text-text-secondary font-medium hover:text-text-primary'
             }`}
           >
@@ -1167,7 +1168,7 @@ const BookingActionModal = ({
   const contentNode = (
     <>
           {/* Content - Scrollable area takes remaining space, extra bottom padding on mobile for bottom nav */}
-          <div ref={bodyRef} className={isPanel ? 'p-5' : 'p-4 sm:p-6 pb-24 sm:pb-6 overflow-y-auto flex-1'}>
+          <div ref={bodyRef} className={isPanel ? 'px-6 py-4' : 'p-4 sm:p-6 pb-24 sm:pb-6 overflow-y-auto flex-1'}>
             {isPanel && newBookingMode ? <BookingFormBody ctx={ctx} /> : isPanel && showExtendPanel ? <ExtendBody ctx={ctx} /> : (<>
             {/* Details Tab */}
             {activeTab === 'details' && <DetailsTab ctx={ctx} />}
@@ -1246,7 +1247,7 @@ const BookingActionModal = ({
   if (isPanel) {
     return (
       <>
-        <SidePanel isOpen={isOpen} width={BOOKING_PANEL_WIDTH} title={panelTitle} onClose={requestPanelClose} footer={panelFooter}>
+        <SidePanel board isOpen={isOpen} width={BOOKING_PANEL_WIDTH} title={panelTitle} onClose={requestPanelClose} footer={panelFooter}>
           {!newBookingMode && panelTabsNode}
           {contentNode}
         </SidePanel>
