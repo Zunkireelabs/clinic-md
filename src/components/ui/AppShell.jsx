@@ -36,14 +36,14 @@ const AppShell = ({ sidebar, header, banner = null, floating = null, aside = nul
 
   const fill = variant === 'fill';
 
-  // CMD-226: the new shell's page is the boards' #f1f1f1 with white cards and the 1px --line between sidebar and page (kit.py:117) (flag-off frame below keeps surface-dim + border).
+  // CMD-226: the new shell's page is the boards' #f1f1f1 with white cards ; the 1px --line is the sidebar's border-right (src/new-shell/shellBoards.css, kit.py:117) (flag-off frame below keeps surface-dim + border).
   const frame = (
     <div className={`relative z-0 flex ${asideOpen ? 'gap-2 sm:gap-3' : ''} ${fill ? 'flex-1 min-h-0' : 'flex-1 min-h-0'}`}>
-      <div className="app-shell-frame flex-1 min-w-0 min-h-0 overflow-clip border-l border-[var(--color-border)] bg-[var(--color-background-body)]">
+      <div className="app-shell-frame flex-1 min-w-0 min-h-0 overflow-clip bg-[var(--color-background-body)]">
         <ScrollerContext.Provider value={scrollerRef}>
           <div
             ref={scrollerRef}
-            className={fill ? 'h-full overflow-hidden' : 'content-scroll h-full overflow-y-auto px-3 sm:px-4 md:px-6 lg:px-8 py-3 sm:py-4'}
+            className={fill ? 'h-full overflow-hidden' : 'content-scroll h-full overflow-y-auto px-3 sm:px-4 md:px-6 lg:px-8 py-3 sm:py-6'}
           >
             {children}
           </div>

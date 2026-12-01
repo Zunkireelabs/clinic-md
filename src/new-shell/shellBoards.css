@@ -1,0 +1,10 @@
+/* CMD-226: the new shell's sidebar, to the boards (tools/mockups/kit.py sidebar(), lines 97-130). Every value here is measured against the board in
+   temp_ss/CMD-226/measure/. Astryx draws the sidebar with StyleX atoms, so these override with !important. */
+.astryx-side-nav { width: 232px !important; box-sizing: border-box; line-height: 1.45; border-right: 1px solid var(--color-border); }
+.astryx-side-nav > div:nth-child(1) { padding: 16px 12px 0 !important; }
+.astryx-side-nav > div:nth-child(2) { padding: 16px 12px 0 !important; }
+.astryx-side-nav > div:nth-child(2) > div + div { margin-top: 2px; }
+.astryx-side-nav > div:nth-child(3) { padding: 0 12px 16px !important; }
+.astryx-side-nav-item { height: 36px !important; padding-inline: 10px !important; gap: 10px !important; border-radius: 10px !important; font-weight: 500 !important; color: var(--color-text-secondary) !important; }
+.astryx-side-nav-item[data-selected] { color: var(--color-text-primary) !important; }
+.astryx-side-nav button, .astryx-side-nav button span, .astryx-side-nav a { line-height: 1.45 !important; } /* Astryx's reset sets buttons to 'normal'; the board inherits 1.45 */

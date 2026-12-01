@@ -6,6 +6,7 @@ import '@astryxdesign/theme-neutral/fonts.css';
 import '@astryxdesign/core/reset.css';
 import '@astryxdesign/core/astryx.css';
 import 'theme/clinic.css'; // built theme (astryx theme build src/theme/clinicTheme.js)
+import './shellBoards.css'; // CMD-226: sidebar measured to the boards
 import '@fontsource/noto-sans-devanagari/devanagari-400.css';
 import '@fontsource/noto-sans-devanagari/devanagari-600.css';
 import { Theme } from '@astryxdesign/core/theme';
@@ -64,7 +65,7 @@ const BranchMenu = () => {
 
   const row = (
     <span style={{ display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left', width: '100%' }}>
-      <span aria-hidden style={{ flex: '0 0 32px', height: 32, borderRadius: 10, background: 'var(--color-text-primary)', color: 'var(--color-background-body)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 12 }}>{initials(orgName)}</span>
+      <span aria-hidden style={{ flex: '0 0 32px', height: 32, borderRadius: 10, background: '#1b1b1b', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 12 }}>{initials(orgName)}</span>
       <span style={{ flex: 1, minWidth: 0 }}>
         <span style={{ display: 'block', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{orgName}</span>
         <span style={{ display: 'block', fontSize: 12, color: 'var(--color-text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{current}</span>
@@ -104,7 +105,7 @@ const UserMenu = () => {
       menuWidth={220}
       renderTrigger={(props) => (
         <button type="button" className="focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-gray-900" aria-label="Account menu" {...props} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', border: 0, borderTop: '1px solid var(--color-border)', background: 'transparent', color: 'inherit', textAlign: 'left', cursor: 'pointer' }}>
-          <span aria-hidden style={{ flex: '0 0 28px', height: 28, borderRadius: 9999, background: 'var(--color-border)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 600, fontSize: 12 }}>{initials(name)}</span>
+          <span aria-hidden style={{ flex: '0 0 28px', height: 28, borderRadius: 9999, background: '#e2e2e2', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 600, fontSize: 12 }}>{initials(name)}</span>
           <span style={{ minWidth: 0 }}>
             <span style={{ display: 'block', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
             <span style={{ display: 'block', fontSize: 12, color: 'var(--color-text-secondary)' }}>{ROLE_LABELS[profile?.role] || 'Staff'}</span>

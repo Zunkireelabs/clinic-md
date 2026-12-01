@@ -60,7 +60,8 @@ const AreaTabs = ({ area, view, children }) => {
 
   return (
     <div className="h-full flex flex-col min-h-0">
-      <AreaPage title={hideTitle ? null : areaTitle} description={area.description(ctx)} tabs={tabRow}>
+      {/* bare: the calendar view brings its own padding (px-4 pt-6) and the board puts it 32px from the sidebar line and 24px from the top */}
+      <AreaPage title={hideTitle ? null : areaTitle} description={area.description(ctx)} tabs={tabRow} bare={hideTitle && view === 'calendar'}>
         {children}
       </AreaPage>
     </div>
