@@ -62,9 +62,9 @@ const CalendarToolbar = ({
   const views = [{ key: 'day', label: 'Day' }, { key: '4day', label: '4 days' }, ...(futureViews ? [{ key: 'week', label: 'Week' }, { key: 'month', label: 'Month' }] : [])];
 
   return (
-    <div className="flex flex-wrap items-center gap-2 shrink-0">
+    <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
       {/* Left: Today · ‹ › · date title */}
-      <div className="flex items-center gap-2 w-full sm:w-auto">
+      <div className="flex items-center gap-2 w-full sm:w-auto sm:min-w-0">
         <button
           onClick={goToday}
           title="Today (T)"
@@ -82,14 +82,14 @@ const CalendarToolbar = ({
           title={viewMode === '4day' ? 'Next 4 days (K or →)' : 'Next day (K or →)'} aria-keyshortcuts="k ArrowRight">
           <Icon name="ChevronRight" size={18} />
         </button>
-        <div className="relative" ref={dateRef}>
+        <div className="relative min-w-0" ref={dateRef}>
           <button
             onClick={() => setDateOpen(prev => !prev)}
-            className="h-9 flex items-center gap-1.5 px-2 text-[17px] font-semibold text-text-primary rounded-[10px] hover:bg-black/5 spa-transition-fast"
+            className="h-9 max-w-full flex items-center gap-1.5 px-2 text-[17px] font-semibold text-text-primary rounded-[10px] hover:bg-black/5 spa-transition-fast"
             aria-haspopup="dialog"
             aria-expanded={dateOpen}
           >
-            <span className="whitespace-nowrap">{formatDateTitle(currentDate, viewMode)}</span>
+            <span className="truncate">{formatDateTitle(currentDate, viewMode)}</span>
             <Icon name="ChevronDown" size={16} className={`spa-transition-fast ${dateOpen ? 'rotate-180' : ''}`} />
           </button>
           {dateOpen && (
@@ -101,7 +101,7 @@ const CalendarToolbar = ({
       </div>
 
       {/* Right */}
-      <div className="flex flex-wrap items-center gap-2 ml-auto">
+      <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 ml-auto sm:min-w-0">
         {/* By practitioner / By chair */}
         {enableChairs && (
           <div className="relative" ref={groupRef}>
@@ -125,11 +125,11 @@ const CalendarToolbar = ({
 
         {/* Practitioner filter (positions live inside it) */}
         {columnMode === 'dentist' && (
-          <div className="relative" ref={filterRef}>
+          <div className="relative min-w-0" ref={filterRef}>
             <button type="button" onClick={() => setFilterOpen(prev => !prev)} aria-haspopup="dialog" aria-expanded={filterOpen}
-              className={`${ctl} inline-flex items-center gap-1.5 px-3 bg-surface text-text-primary whitespace-nowrap`} style={{ border: `1px solid ${filterCount ? '#1b1b1b' : LINE}` }}>
+              className={`${ctl} inline-flex max-w-full items-center gap-1.5 px-3 bg-surface text-text-primary whitespace-nowrap`} style={{ border: `1px solid ${filterCount ? '#1b1b1b' : LINE}` }}>
               <Icon name="Filter" size={16} />
-              <span className="hidden sm:inline">{filterLabel}</span>
+              <span className="hidden sm:inline truncate">{filterLabel}</span>
               <Icon name="ChevronDown" size={14} />
             </button>
             {filterOpen && (
