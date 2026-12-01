@@ -95,3 +95,41 @@ export const headerSub = ({ role, counts, where, q }) => {
   if (!counts || (q || '').trim()) return where;
   return `${fmtCount(counts.all)} ${counts.all === 1 ? 'patient' : 'patients'} at ${where}`;
 };
+
+// ---- Needs attention (board "Patients list · Needs attention"): rows are reasons from patient_needs_attention (019); the words are made here.
+const ATTENTION = {
+  unconfirmed_alert: { what: 'Alert to confirm', how: 'Practitioner confirms', chip: { text: 'To confirm', tone: null } },
+  form_due: { what: 'A required form is not filled', how: 'Send the link or sign at the desk before the visit', chip: { text: 'Not filled', tone: 'yellow' } },
+  form_old: { what: 'A required form is out of date', how: 'Ask the patient to check it at the desk', chip: { text: 'Out of date', tone: 'yellow' } },
+  bounced_phone: { what: 'Phone number bounced', how: 'Ask for a new number at the next visit', chip: { text: 'Failed', tone: 'red' } },
+  possible_duplicate: { what: 'Same phone as another patient', how: 'Link as family, or mark as not related', chip: { text: 'Check', tone: null } },
+};
+/** One reason row -> { key, what, how, chip, next }. `alertText` (customer_id -> text of the first alert still to confirm) fills the alert reason. */
+export function attentionItem(r, alertText = {}) {
+  const base = ATTENTION[r.reason] || { what: r.reason, how: '', chip: { text: 'Check', tone: null } };
+  const what = r.reason === 'unconfirmed_alert' && alertText[r.customer_id] ? `${base.what}: ${alertText[r.customer_id]}` : base.what;
+  return { key: `${r.customer_id}:${r.reason}`, customerId: r.customer_id, name: r.full_name, patientNo: r.patient_no, what, how: base.how, chip: base.chip, nextDate: r.next_visit };
+}
+/** Sorted by the next visit, soonest first; patients with none last; ties by name then reason. */
+export const sortAttention = (items) => [...items].sort((a, b) => (a.nextDate || '9999').localeCompare(b.nextDate || '9999') || (a.name || '').localeCompare(b.name || '') || a.key.localeCompare(b.key));
+export const attentionNext = (iso, today) => (!iso ? '—' : iso === today ? 'Today' : nextVisit({ next_visit: iso, next_visit_today: false })?.text.replace(/, .*$/, '') || '—');
+
+// ---- Preview panel
+/** Required forms for one patient: done (signed within valid_days), not_signed (a link was sent and is still open), else due. */
+export function formStates(templates = [], submissions = [], now = new Date()) {
+  return templates.map((t) => {
+    const mine = submissions.filter((s) => s.template_id === t.id);
+    const signed = mine.filter((s) => s.status === 'signed' && s.signed_at).sort((a, b) => b.signed_at.localeCompare(a.signed_at))[0];
+    const fresh = signed && now - new Date(signed.signed_at) < t.valid_days * 86400000;
+    if (fresh) return { id: t.id, title: t.title, state: 'done', text: `Filled ${shortDate(signed.signed_at.slice(0, 10))}`, tone: 'green' };
+    if (mine.some((s) => s.status === 'sent' && (!s.expires_at || new Date(s.expires_at) > now))) return { id: t.id, title: t.title, state: 'not_signed', text: 'Not signed', tone: 'yellow' };
+    return { id: t.id, title: t.title, state: 'due', text: signed ? 'Out of date' : 'Not filled', tone: 'yellow' };
+  });
+}
+/** Next visit block for the panel: "12:15 pm · Extraction" + "Dr. X · Chair 2". */
+export function previewNext(b, today) {
+  if (!b) return null;
+  const t = b.start_time ? clock(b.start_time) : '';
+  return { today: b.date === today, when: b.date === today ? t : `${attentionNext(b.date, today)}${t ? `, ${t}` : ''}`, what: b.treatment_name_snapshot || 'Visit', who: [b.dentists?.name, b.chair_name_snapshot].filter(Boolean).join(' · ') };
+}
+export const previewVisit = (b) => ({ id: b.id, date: shortDate(b.date), what: b.treatment_name_snapshot || 'Visit', where: [b.dentists?.name, b.branches?.name].filter(Boolean).join(' · ') });

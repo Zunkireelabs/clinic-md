@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { viewsFor, defaultView, pno, subLine, ageOn, nextVisit, dueChip, alertChips, sortOptionsFor, rangeText, headerSub, emptyKind, toApiQuery, shortDate, PAGE_SIZE } from './patientsCopy';
+import { viewsFor, defaultView, pno, subLine, ageOn, nextVisit, dueChip, alertChips, sortOptionsFor, rangeText, headerSub, emptyKind, toApiQuery, shortDate, PAGE_SIZE, attentionItem, sortAttention, attentionNext, formStates, previewNext, previewVisit } from './patientsCopy';
 
 const counts = { all: 1016, today: 18, upcoming: 64, attention: 7, owes: 23, lapsed: 212, new: 31, mine: 342, alerts_to_confirm: 3 };
 
@@ -60,5 +60,32 @@ describe('patients list copy', () => {
     expect(headerSub({ ...base, counts: { all: 0 }, q: 'sushma' })).toBe('Lalitpur');
     expect(headerSub({ ...base, counts: null })).toBe('Lalitpur');
     expect(headerSub({ ...base, role: 'practitioner' })).toContain('Patients you have treated');
+  });
+  it('needs attention: words per reason, the alert text, sorted by next visit', () => {
+    const a = attentionItem({ customer_id: 'c1', full_name: 'Suman', patient_no: 1, reason: 'unconfirmed_alert', next_visit: '2026-12-01' }, { c1: 'diabetes, from his intake form' });
+    expect(a.what).toBe('Alert to confirm: diabetes, from his intake form');
+    expect(a.chip).toEqual({ text: 'To confirm', tone: null });
+    expect(attentionItem({ customer_id: 'c2', reason: 'bounced_phone' }).chip.tone).toBe('red');
+    expect(attentionItem({ customer_id: 'c3', reason: 'something_new' }).what).toBe('something_new');
+    const items = [{ key: 'b', name: 'B', nextDate: null }, { key: 'a2', name: 'A', nextDate: '2026-12-03' }, { key: 'a1', name: 'A', nextDate: '2026-12-01' }];
+    expect(sortAttention(items).map((i) => i.key)).toEqual(['a1', 'a2', 'b']);
+    expect(attentionNext('2026-12-01', '2026-12-01')).toBe('Today');
+    expect(attentionNext(null, '2026-12-01')).toBe('—');
+    expect(attentionNext('2026-12-04', '2026-12-01')).toBe('Fri 4 Dec');
+  });
+  it('forms: signed within valid_days is done, an open link is not signed, an old signature is out of date, nothing is not filled', () => {
+    const now = new Date('2026-12-01T00:00:00Z');
+    const t = [{ id: 't1', title: 'Medical history', valid_days: 365 }, { id: 't2', title: 'Consent', valid_days: 365 }, { id: 't3', title: 'Old', valid_days: 365 }, { id: 't4', title: 'Fresh' , valid_days: 365 }];
+    const subs = [{ template_id: 't1', status: 'signed', signed_at: '2026-11-20T05:00:00Z' }, { template_id: 't2', status: 'sent', expires_at: '2026-12-10T00:00:00Z' },
+      { template_id: 't3', status: 'signed', signed_at: '2025-01-01T00:00:00Z' }];
+    expect(formStates(t, subs, now).map((f) => [f.state, f.text])).toEqual([['done', 'Filled 20 Nov'], ['not_signed', 'Not signed'], ['due', 'Out of date'], ['due', 'Not filled']]);
+    expect(formStates(t, [{ template_id: 't2', status: 'sent', expires_at: '2026-11-01T00:00:00Z' }], now)[1].state).toBe('due');
+  });
+  it('preview next visit and recent visits', () => {
+    const b = { id: 'x', date: '2026-12-01', start_time: '12:15:00', treatment_name_snapshot: 'Extraction', chair_name_snapshot: 'Chair 2', dentists: { name: 'Dr. Ritu Joshi' }, branches: { name: 'Lalitpur' } };
+    expect(previewNext(b, '2026-12-01')).toEqual({ today: true, when: '12:15 pm', what: 'Extraction', who: 'Dr. Ritu Joshi · Chair 2' });
+    expect(previewNext({ ...b, date: '2026-12-04' }, '2026-12-01').when).toBe('Fri 4 Dec, 12:15 pm');
+    expect(previewNext(null, '2026-12-01')).toBeNull();
+    expect(previewVisit({ ...b, date: '2026-11-03' })).toEqual({ id: 'x', date: '3 Nov', what: 'Extraction', where: 'Dr. Ritu Joshi · Lalitpur' });
   });
 });

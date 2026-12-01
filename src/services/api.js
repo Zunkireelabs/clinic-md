@@ -6320,6 +6320,55 @@ export async function fetchPractitionerToday() {
   }
 }
 
+// Needs attention (019, patient_needs_attention): one row per reason (unconfirmed_alert, form_due, form_old, bounced_phone, possible_duplicate).
+export async function fetchPatientNeedsAttention(branchId = null) {
+  try {
+    const { data, error } = await supabase.rpc('patient_needs_attention', { p_branch: branchId });
+    if (error) throw error;
+    return { data: data || [], error: null };
+  } catch (error) {
+    console.error('[API] fetchPatientNeedsAttention error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// The text of the alerts still to confirm, for the patients shown (the reason rows only say "an alert to confirm"). RLS scopes the read.
+export async function fetchOpenAlertsFor(customerIds) {
+  try {
+    if (!customerIds?.length) return { data: [], error: null };
+    const { data, error } = await supabase.from('patient_alerts').select('customer_id, text, source, created_at')
+      .in('customer_id', customerIds).is('removed_at', null).is('confirmed_at', null).order('created_at');
+    if (error) throw error;
+    return { data: data || [], error: null };
+  } catch (error) {
+    console.error('[API] fetchOpenAlertsFor error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// One patient for the list's preview panel: alerts, next visit, forms (required templates + this patient's submissions) and the last three completed visits.
+// Booking and form reads are RLS-scoped; nothing clinical (no notes) is read here.
+export async function fetchPatientPreview(customerId, today) {
+  try {
+    const day = today || new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kathmandu' });
+    const bk = 'id, date, start_time, status, treatment_name_snapshot, chair_name_snapshot, dentists!bookings_dentist_id_fkey(name), branches!bookings_branch_id_fkey(name)';
+    const [alerts, next, visits, count, templates, subs] = await Promise.all([
+      supabase.from('patient_alerts').select('id, type, text, severity, confirmed_at, source').eq('customer_id', customerId).is('removed_at', null).order('created_at'),
+      supabase.from('bookings').select(bk).eq('customer_id', customerId).in('status', ['Pending', 'Confirmed']).gte('date', day).order('date').order('start_time').limit(1),
+      supabase.from('bookings').select(bk).eq('customer_id', customerId).eq('status', 'Completed').order('date', { ascending: false }).limit(3),
+      supabase.from('bookings').select('id', { count: 'exact', head: true }).eq('customer_id', customerId).eq('status', 'Completed'),
+      supabase.from('form_templates').select('id, title, valid_days').eq('is_active', true).eq('required', true),
+      supabase.from('form_submissions').select('template_id, status, signed_at, expires_at').eq('customer_id', customerId),
+    ]);
+    const failed = [alerts, next, visits, count, templates, subs].find((r) => r.error);
+    if (failed) throw failed.error;
+    return { data: { alerts: alerts.data || [], next: next.data?.[0] || null, visits: visits.data || [], visitCount: count.count || 0, templates: templates.data || [], submissions: subs.data || [] }, error: null };
+  } catch (error) {
+    console.error('[API] fetchPatientPreview error:', error.message);
+    return { data: null, error };
+  }
+}
+
 // Potential-duplicates review (migration-135). Dynamic — re-queries current
 // phone-collision groups every call, excluding pairs already dismissed as "not a duplicate".
 export async function fetchDuplicateCandidates(orgId) {
