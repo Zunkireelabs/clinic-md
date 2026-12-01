@@ -28,7 +28,7 @@ export function statusLine(booking, now) {
   const over = minutesOver(booking, now);
   switch (booking.status) {
     case 'Pending': return { label: 'Not confirmed', tone: 'yellow' };
-    case 'Confirmed': return booking.arrivedAt ? { label: 'Arrived', tone: 'green' } : { label: 'Confirmed', tone: 'green' };
+    case 'Confirmed': return booking.arrivedAt ? { label: 'Arrived', tone: 'gray' } : { label: 'Confirmed', tone: 'green' };
     case 'In-Progress': return { label: over > 0 ? `In chair · ${over} min over` : 'In chair', tone: 'plain' };
     case 'Completed': return { label: 'Done', tone: 'gray' };
     default: return { label: booking.status || '', tone: 'gray' };

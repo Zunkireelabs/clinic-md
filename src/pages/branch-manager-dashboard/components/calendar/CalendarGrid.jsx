@@ -26,6 +26,7 @@ import { findBlockOverlap, formatBlockRange } from '../../../../utils/blockOverl
 export const SLOT_HEIGHT = 36; // px per 30-min slot (72px per hour) - for visual grid lines
 export const HOUR_HEIGHT = SLOT_HEIGHT * 2; // 72px per hour
 const TIME_COL_WIDTH = 64;
+const UNASSIGNED_WIDTH = 132; // board: the Unassigned column is a fixed 132px
 const PINNED_SHADOW = '6px 0 8px -6px rgba(14,13,12,0.16)'; // right shadow on the pinned Unassigned column while the grid is scrolled
 
 // Pinch-to-zoom bounds (mobile/touch only) — effective hour height 40px–320px
@@ -395,6 +396,10 @@ const CalendarGrid = ({
       type: 'dentist',
       icon: 'User',
       subtitle: t.gender,
+      chairHours: t.chairHours || null,   // 'Chair 1 · 9:00–1:00' (no real source yet: calendarDemo.js)
+      lateMinutes: t.lateMinutes || 0,    // running-late chip (no real source yet)
+      lunch: t.lunch || null,             // { from, to } 'HH:MM'
+      notWorking: t.notWorking || null,   // { before?, after? } 'HH:MM'
       attendance: attendanceMap[t.id],
       transferredOut: t.transferredOut,
       transferredIn: t.transferredIn,
@@ -686,7 +691,7 @@ const CalendarGrid = ({
       if (!ghost) return;
       const g = ghost.getBoundingClientRect();
       const sr = scroller.getBoundingClientRect();
-      const stickyLeft = TIME_COL_WIDTH + (!isMultiDay && freezeUnassigned ? minColWidth : 0);
+      const stickyLeft = TIME_COL_WIDTH + (!isMultiDay && freezeUnassigned ? UNASSIGNED_WIDTH : 0);
       const visLeft = sr.left + stickyLeft + 24;
       const visRight = Math.min(sr.right, window.innerWidth - panelW) - 24;
       let dx = 0;
@@ -940,7 +945,9 @@ const CalendarGrid = ({
     const tryScroll = () => {
       const el = scrollRef.current;
       if (!el || el.clientHeight === 0 || el.scrollHeight <= el.clientHeight) return false;
-      el.scrollTop = Math.max(0, (nowTop || 0) - el.clientHeight / 2);
+      // Board: the day opens at its first hour. Only when "now" is below the fold do we scroll down to it.
+      const openLine = Math.max(0, ((parseInt(String(branchHours?.openTime || '').split(':')[0], 10) || openHour) - openHour) * eHH);
+      el.scrollTop = nowTop > openLine + el.clientHeight - 60 ? Math.max(0, nowTop - el.clientHeight / 2) : openLine;
       hasScrolledToNowRef.current = true;
       return true;
     };
@@ -989,67 +996,48 @@ const CalendarGrid = ({
     return (
       <div
         key={col.id}
-        className="relative flex-1 border-r border-border last:border-r-0 px-2 h-10 flex items-center justify-center"
-        style={{ minWidth: minColWidth }}
+        className="relative flex-1 border-r border-border last:border-r-0 px-[10px] py-2 min-h-[52px] flex items-center gap-2 min-w-0"
+        style={{ minWidth: isUnassigned ? UNASSIGNED_WIDTH : minColWidth }}
         onMouseEnter={(e) => showHeaderTooltip(e, col.name)}
         onMouseLeave={hideHeaderTooltip}
       >
-        <div className="flex items-center gap-2 overflow-hidden min-w-0">
-          <span className="w-6 h-6 rounded-full bg-gray-100 text-gray-700 flex items-center justify-center shrink-0 text-[10px] font-semibold">
-            {col.type === 'dentist' ? initials : <Icon name={isUnassigned ? 'AlertCircle' : col.icon} size={12} />}
+        {!isUnassigned && (
+          <span className="w-7 h-7 rounded-full bg-[#e2e2e2] text-text-primary flex items-center justify-center shrink-0 text-[11px] font-semibold">
+            {col.type === 'dentist' ? initials : <Icon name={col.icon} size={13} />}
           </span>
-          <span className="min-w-0 flex flex-col">
-            <span
-              className="font-body text-[13px] font-semibold truncate block leading-tight text-text-primary"
-            >
-              {col.name}
+        )}
+        <span className="min-w-0 flex flex-col items-start">
+          <span className="font-body text-[13px] font-semibold truncate block max-w-full leading-tight text-text-primary">{col.name}</span>
+          {isUnassigned ? (
+            <span className="font-body text-xs leading-tight text-text-secondary truncate max-w-full">
+              {unassignedCount === 0 ? 'None' : `${unassignedCount} online booking${unassignedCount === 1 ? '' : 's'}`}
             </span>
-            {isUnassigned ? (
-              <span className="font-body text-[10px] leading-tight text-text-tertiary truncate">
-                {unassignedCount === 0 ? 'None' : `${unassignedCount} booking${unassignedCount === 1 ? '' : 's'}`}
-              </span>
-            ) : col.transferredOut || col.transferredIn ? (
-              <button
-                type="button"
-                onClick={(e) => { e.stopPropagation(); onEditTransfer?.(col); }}
-                title="Manage this transfer"
-                className="font-body text-[10px] leading-tight text-primary truncate text-left hover:underline"
-              >
-                {getTransferReasonText(col)}
-              </button>
-            ) : col.scheduledTransfer ? (
-              <button
-                type="button"
-                onClick={(e) => { e.stopPropagation(); onCancelScheduledTransfer?.(col); }}
-                title={`Scheduled transfer to ${col.scheduledTransfer.toBranch || 'another branch'} — click to cancel`}
-                className="font-body text-[10px] leading-tight text-text-tertiary truncate text-left hover:underline hover:text-error"
-              >
-                Transfer at {to12h(col.scheduledTransfer.startTime)} · Cancel
-              </button>
-            ) : activeBlock && (
-              <span className="font-body text-[10px] leading-tight text-text-tertiary truncate">
-                back at {to12h(activeBlock.toTime)}
-              </span>
-            )}
-          </span>
-          {col.type === 'dentist' && (
-            <span
-              className={`w-1.5 h-1.5 rounded-full shrink-0 ${col.attendance ? 'bg-gray-300' : 'bg-success'}`}
-              title={col.attendance === 'Absent' ? 'Absent' : col.attendance === 'Leave' ? 'On leave' : 'Present'}
-            />
-          )}
-          {isUnassigned && onToggleFreezeUnassigned && (
+          ) : col.transferredOut || col.transferredIn ? (
             <button
-              onClick={(e) => { e.stopPropagation(); onToggleFreezeUnassigned(); }}
-              className={`p-0.5 rounded hover:bg-black/5 spa-transition-fast ${
-                freezeUnassigned ? 'text-primary' : 'text-text-tertiary'
-              }`}
-              title={freezeUnassigned ? 'Unpin column' : 'Pin column'}
+              type="button"
+              onClick={(e) => { e.stopPropagation(); onEditTransfer?.(col); }}
+              title="Manage this transfer"
+              className="font-body text-[11px] leading-tight text-primary truncate text-left hover:underline"
             >
-              <Icon name={freezeUnassigned ? 'Pin' : 'PinOff'} size={13} />
+              {getTransferReasonText(col)}
             </button>
-          )}
-        </div>
+          ) : col.scheduledTransfer ? (
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); onCancelScheduledTransfer?.(col); }}
+              title={`Scheduled transfer to ${col.scheduledTransfer.toBranch || 'another branch'} — click to cancel`}
+              className="font-body text-[11px] leading-tight text-text-secondary truncate text-left hover:underline hover:text-error"
+            >
+              Transfer at {to12h(col.scheduledTransfer.startTime)} · Cancel
+            </button>
+          ) : col.lateMinutes > 0 ? (
+            <span className="mt-0.5 inline-flex items-center h-5 px-2 rounded-full text-xs font-medium whitespace-nowrap" style={{ background: '#fae19e', color: '#4b3900' }}>Running {col.lateMinutes} min late</span>
+          ) : activeBlock ? (
+            <span className="font-body text-[11px] leading-tight text-text-secondary truncate">back at {to12h(activeBlock.toTime)}</span>
+          ) : col.chairHours ? (
+            <span className="font-body text-xs leading-tight text-text-secondary truncate max-w-full">{col.chairHours}</span>
+          ) : null}
+        </span>
       </div>
     );
   };
@@ -1063,7 +1051,7 @@ const CalendarGrid = ({
       {hours.map((hour) => (
         <div key={hour} className="absolute w-full" style={{ top: (hour - openHour) * eHH + TOP_PAD }}>
           <span className="absolute -top-2.5 right-2 font-data text-[11px] text-text-tertiary">
-            {hour === 0 ? '12am' : hour < 12 ? `${hour}am` : hour === 12 ? '12pm' : `${hour - 12}pm`}
+            {`${hour % 12 === 0 ? 12 : hour % 12} ${hour < 12 ? 'am' : 'pm'}`}
           </span>
         </div>
       ))}
@@ -1297,6 +1285,25 @@ const CalendarGrid = ({
   // still reach the column's own onClick, separately blocked in
   // onEmptySlotClick/handleDragEnd. Sits below the booking cards (rendered
   // after) so cards stay visible.
+  const HATCH = 'repeating-linear-gradient(135deg, rgba(0,0,0,0.04) 0 6px, transparent 6px 12px)';
+  const renderWorkShading = (col) => {
+    if (!col.lunch && !col.notWorking) return null;
+    const nw = col.notWorking;
+    return (
+      <>
+        {nw?.before && <div aria-hidden="true" className="absolute inset-x-0 pointer-events-none" style={{ top: 0, height: timeToTop(`${nw.before}:00`), backgroundImage: HATCH }} />}
+        {nw?.after && (
+          <div className="absolute inset-x-0 pointer-events-none" style={{ top: timeToTop(`${nw.after}:00`), bottom: 0, backgroundImage: HATCH }}>
+            <span className="absolute top-2 left-2 text-[11px] text-text-secondary">Not working after {to12h(nw.after)}</span>
+          </div>
+        )}
+        {col.lunch && (
+          <div className="absolute left-1 right-1 rounded-[8px] flex items-center px-2 text-[11px] text-text-secondary pointer-events-none" style={{ top: timeToTop(`${col.lunch.from}:00`) + 2, height: timeToHeight(`${col.lunch.from}:00`, `${col.lunch.to}:00`) - 4, background: 'rgba(0,0,0,0.06)' }}>Lunch</div>
+        )}
+      </>
+    );
+  };
+
   const renderCheckoutOverlay = (col, day) => {
     const range = getCheckoutBlockRange(col, day);
     if (!range) return null;
@@ -1440,6 +1447,7 @@ const CalendarGrid = ({
         isActive={!!activeDragId}
       />
       {v.nowLine === 'after-droppable' && renderNowIndicator(day, nowDot)}
+      {v.checkoutOverlay && renderWorkShading(col)}
       {v.checkoutOverlay && renderCheckoutOverlay(col, day)}
       {v.transferOverlays && renderTransferOverlays(col, day)}
       {renderManualBlocks(col, day)}
@@ -1463,7 +1471,7 @@ const CalendarGrid = ({
 
 
   // ── Single-day view ───────────────────────────────────────
-  const columnsMinWidth = columns.length * minColWidth;
+  const columnsMinWidth = columns.filter(c => c.type !== 'unassigned').length * minColWidth + UNASSIGNED_WIDTH;
   const unassignedCol = columns.find(c => c.type === 'unassigned');
   const regularColumns = columns.filter(c => c.type !== 'unassigned');
   const regularMinWidth = regularColumns.length * minColWidth;
@@ -1493,12 +1501,11 @@ const CalendarGrid = ({
       {/* Fixed header — outside scroll container */}
       <div
         ref={headerScrollRef}
-        className="shrink-0 z-header bg-background border-b border-border overflow-hidden"
+        className="shrink-0 z-header bg-surface border-b border-border overflow-hidden"
       >
         <div className="flex relative" style={{ width: '100%', minWidth: TIME_COL_WIDTH + columnsMinWidth }}>
           {draftSpacer > 0 && <div aria-hidden="true" data-draft-spacer="true" style={{ position: 'absolute', top: 0, left: `calc(100% + ${draftSpacer}px)`, width: 1, height: 1 }} />}
-          <div className="shrink-0 border-r border-border px-2 h-10 flex items-center sticky left-0 z-header bg-background" style={{ width: TIME_COL_WIDTH }}>
-            <Icon name="Clock" size={14} className="text-text-secondary" />
+          <div className="shrink-0 border-r border-border px-2 min-h-[52px] flex items-center sticky left-0 z-header bg-surface" style={{ width: TIME_COL_WIDTH }}>
           </div>
           {unassignedCol && (
             <div
@@ -1506,8 +1513,8 @@ const CalendarGrid = ({
                 freezeUnassigned ? 'sticky z-header' : ''
               }`}
               style={freezeUnassigned
-                ? { left: TIME_COL_WIDTH, width: minColWidth, boxShadow: gridScrolled ? PINNED_SHADOW : undefined }
-                : { minWidth: minColWidth }
+                ? { left: TIME_COL_WIDTH, width: UNASSIGNED_WIDTH, boxShadow: gridScrolled ? PINNED_SHADOW : undefined }
+                : { minWidth: UNASSIGNED_WIDTH }
               }
             >
               {renderColumnHeader(unassignedCol)}
@@ -1564,8 +1571,8 @@ const CalendarGrid = ({
                 freezeUnassigned ? 'sticky z-header' : ''
               }`}
               style={freezeUnassigned
-                ? { left: TIME_COL_WIDTH, width: minColWidth, height: totalHeight, boxShadow: gridScrolled ? PINNED_SHADOW : undefined }
-                : { minWidth: minColWidth, height: totalHeight }
+                ? { left: TIME_COL_WIDTH, width: UNASSIGNED_WIDTH, height: totalHeight, boxShadow: gridScrolled ? PINNED_SHADOW : undefined }
+                : { minWidth: UNASSIGNED_WIDTH, height: totalHeight }
               }
               data-cal-column="true"
               data-day={currentDate} data-col-id={unassignedCol.id} data-col-type={unassignedCol.type} data-col-name={unassignedCol.name}
@@ -1592,7 +1599,7 @@ const CalendarGrid = ({
       {/* Fixed header — outside scroll container */}
       <div
         ref={headerScrollRef}
-        className="shrink-0 z-header bg-background border-b border-border overflow-hidden"
+        className="shrink-0 z-header bg-surface border-b border-border overflow-hidden"
       >
         <div className="flex relative" style={{ width: '100%', minWidth: TIME_COL_WIDTH + daysMinWidth }}>
           {draftSpacer > 0 && <div aria-hidden="true" data-draft-spacer="true" style={{ position: 'absolute', top: 0, left: `calc(100% + ${draftSpacer}px)`, width: 1, height: 1 }} />}

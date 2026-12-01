@@ -3,7 +3,7 @@ import { useDraggable } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
 import Icon from '../../../../components/AppIcon';
 
-import { getBookingStatusColors, UNPAID_DOT_COLOR } from '../../../../utils/bookingStatusColors';
+import { getBookingStatusColors } from '../../../../utils/bookingStatusColors';
 import { useBookingHover, HOVER_CARD_ID } from './BookingHoverCard';
 import { statusLine, minutesOver, alertChip } from './calendarChrome';
 
@@ -59,7 +59,6 @@ export function canDragBooking(booking) {
 
 const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'dentist', onResize, isSelected = false, onSelect, isPanelSelected = false, isLinkedActive = false, onSharedActivate, onSharedDeactivate }) => {
   const colors = getBookingStatusColors(booking.status);
-  const isUnpaid = booking.paymentStatus === 'unpaid';
   const isPaid = booking.paymentStatus === 'paid';
   const isDraggable = canDragBooking(booking);
   // status check catches a treatment started before its scheduled slot, which
@@ -148,7 +147,7 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'dentist', 
   const alert = alertChip(booking.patientAlerts);
   const hasNotes = !!(booking.specialRequests || booking.patientNotes);
   const showNotesIcon = hasNotes && !alert; // an alert chip replaces the notes icon
-  const TONE = { green: '#00490b', yellow: '#4b3900', gray: 'var(--color-text-secondary, #5f5f66)', plain: 'inherit' };
+  const TONE = { green: '#00490b', yellow: '#4b3900', gray: '#474747', plain: 'inherit' };
   const chips = (alert || booking.isNewCustomer) && (
     <>
       {alert && (
@@ -167,9 +166,9 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'dentist', 
         cardRef.current = node;
         setNodeRef(node);
       }}
-      className={`absolute left-1 right-1 rounded-spa overflow-visible outline-hidden focus-visible:ring-2 focus-visible:ring-primary/60 transition-colors duration-150 ease-out hover:z-dropdown hover:brightness-[0.97] ${
+      className={`absolute left-1 right-1 rounded-[8px] box-border overflow-visible outline-hidden focus-visible:ring-2 focus-visible:ring-primary/60 transition-shadow duration-150 ease-out hover:z-dropdown hover:shadow-[0_4px_12px_rgba(0,0,0,0.16)] ${
         isDraggable && !isResizing ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
-      } ${isSelected ? 'ring-2 ring-violet-500 ring-offset-1' : ''} ${isPanelSelected ? 'ring-2 ring-primary z-3' : ''}`}
+      } ${isSelected ? 'ring-2 ring-violet-500 ring-offset-1' : ''} ${isPanelSelected ? 'z-3 shadow-[0_4px_12px_rgba(0,0,0,0.16)]' : ''}`}
       data-booking-card="true"
       data-booking-key={booking.bookingId || booking.id}
       data-booking-id={booking.isShared ? booking.bookingId : undefined}
@@ -180,14 +179,12 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'dentist', 
         ...(isResizing ? {} : dragStyle),
         ...(isResizing && resizeDir === 'bottom' ? { height: Math.max((style?.height || 60) + resizeDelta, 20), zIndex: 9999 } : {}),
         ...(isResizing && resizeDir === 'top' ? { top: (style?.top || 0) + resizeDelta, height: Math.max((style?.height || 60) - resizeDelta, 20), zIndex: 9999 } : {}),
-        // Secondary copies of a shared booking stay readable: a lighter fill and a softer bar, not ghosted.
-        backgroundColor: booking._isFaded ? `color-mix(in srgb, ${colors.fill} 55%, white)` : colors.fill,
-        borderLeft: `3px solid ${booking._isFaded ? `color-mix(in srgb, ${colors.bar} 50%, transparent)` : colors.bar}`,
+        // Board card: white, 1px line, no status bar (the status reads in the text line). Secondary copies of a shared booking are a touch lighter.
+        backgroundColor: booking._isFaded ? '#fafafa' : '#ffffff',
+        border: isPanelSelected ? '2px solid #1b1b1b' : over > 0 ? '1px solid #8a5a00' : '1px solid rgba(0,0,0,0.14)',
         opacity: isDragging ? 0.3 : booking.status === 'Completed' ? 0.55 : 1,
-        // outline all sides but the status bar (left)
-        ...Object.fromEntries(['borderTop', 'borderRight', 'borderBottom'].map((k) => [k, over > 0 ? '1px solid #8a5a00' : '1px solid rgba(0,0,0,0.14)'])),
-        // Linked highlight (all copies of the hovered/focused/open shared booking); the panel ring wins on the open card.
-        ...(isLinkedActive && !isPanelSelected && !isDragging ? { outline: `1.5px solid ${colors.bar}`, outlineOffset: 1 } : {}),
+        // Linked highlight (all copies of the hovered/focused/open shared booking); the panel border wins on the open card.
+        ...(isLinkedActive && !isPanelSelected && !isDragging ? { outline: '1.5px solid #1b1b1b', outlineOffset: 1 } : {}),
       }}
       onClick={(e) => {
         if (!isDragging && !isResizing) {
@@ -214,28 +211,24 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'dentist', 
     >
       {/* Drag handle area — middle section of card, not edges */}
       <div
-        className={`px-2 ${isShort ? 'py-0.5 justify-center' : 'py-1.5'} h-full flex flex-col overflow-hidden`}
+        className={`px-2 py-[5px] h-full flex flex-col gap-px overflow-hidden`}
         {...(isDraggable && !isResizing ? { ...listeners, ...attributes, tabIndex: -1, role: undefined, 'aria-describedby': undefined } : {})}
       >
         {isShort ? (
-          <div className="flex flex-col justify-center gap-0.5 min-w-0 leading-tight">
-            <div className="flex items-center gap-1 min-w-0">
-              {isUnpaid && <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: UNPAID_DOT_COLOR }} title="Unpaid" />}
-              <span className="font-body font-semibold text-xs text-text-primary truncate">{booking.customerName}</span>
-              <span className="font-data text-[11px] text-text-secondary shrink-1000 min-w-0 truncate">· {to12h(booking.startTime)}</span>
-              <span className="shrink-0 ml-auto flex items-center gap-1">
-                {sharedLabel && <span title={sharedLabel} aria-label={sharedLabel} className="text-text-tertiary"><Icon name="Users" size={11} /></span>}
-                {showNotesIcon && <span title="Has notes" aria-label="Has notes" style={{ color: booking.patientNotes ? '#C98A12' : undefined }}><Icon name="AlertTriangle" size={11} /></span>}
-              </span>
+          <div className="flex flex-col justify-center gap-px min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="flex-1 min-w-0 font-body font-semibold text-[13px] leading-[1.3] text-text-primary truncate">{booking.customerName}</span>
+              {sharedLabel && <span title={sharedLabel} aria-label={sharedLabel} className="shrink-0 text-text-tertiary"><Icon name="Users" size={11} /></span>}
+              {showNotesIcon && <span className="shrink-0" title="Has notes" aria-label="Has notes" style={{ color: booking.patientNotes ? '#C98A12' : undefined }}><Icon name="AlertTriangle" size={11} /></span>}
+              <span className="shrink-0 font-data text-[11px] text-text-secondary whitespace-nowrap tabular-nums">{rangeLabel}</span>
             </div>
             {chips && cardHeight >= 40 && <div className="flex items-center gap-1 min-w-0">{chips}</div>}
           </div>
         ) : (
           <>
-            <div className="flex items-center gap-1 min-w-0 shrink-0">
-              {isUnpaid && <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: UNPAID_DOT_COLOR }} title="Unpaid" />}
-              <span className="font-body font-semibold text-[13px] text-text-primary leading-tight truncate">{booking.customerName}</span>
-              <span className="ml-auto flex items-center gap-1 shrink-0 text-text-tertiary">
+            <div className="flex items-center gap-1.5 min-w-0 shrink-0">
+              <span className="flex-1 min-w-0 font-body font-semibold text-[13px] leading-[15px] text-text-primary truncate">{booking.customerName}</span>
+              <span className="flex items-center gap-1 shrink-0 text-text-tertiary">
                 {sharedLabel && (
                   <span title={sharedLabel} aria-label={sharedLabel} className="flex items-center gap-0.5">
                     <Icon name="Users" size={12} />
@@ -247,11 +240,11 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'dentist', 
                 {!isLocked && isPaid && <Icon name="Check" size={12} title="Paid" />}
               </span>
             </div>
-            <div className="font-body text-xs text-text-secondary leading-tight truncate shrink-0">
+            <div className="font-body text-xs text-text-secondary leading-[14px] truncate shrink-0">
               {rangeLabel}{booking.treatmentName ? ` · ${booking.treatmentName}` : ''}
             </div>
-            <div className="flex items-center gap-1 flex-wrap mt-0.5 min-w-0 shrink-0">
-              <span className="text-[11px] font-semibold leading-[18px]" style={{ color: TONE[status.tone] }}>{status.label}</span>
+            <div className="flex items-center gap-1 min-w-0 shrink-0 overflow-hidden">
+              <span className="text-[11px] font-semibold leading-[13px] whitespace-nowrap" style={{ color: TONE[status.tone] }}>{status.label}</span>
               {chips}
             </div>
             {isTall && columnMode === 'chair' && booking.dentistName && (
@@ -262,11 +255,6 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'dentist', 
             {isTall && columnMode === 'dentist' && booking.chairName && (
               <div className="font-body text-[11px] text-text-tertiary leading-tight truncate shrink-0">
                 {booking.chairName}
-              </div>
-            )}
-            {isTall && durationMins && (
-              <div className="font-body text-[11px] text-text-tertiary mt-auto shrink-0">
-                {durationMins} mins
               </div>
             )}
           </>
