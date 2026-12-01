@@ -8,6 +8,7 @@ vi.mock('lib/analytics', () => ({ capture: vi.fn(), identify: vi.fn(), reset: vi
 let role = 'staff';
 vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ profile: { id: 'u1', role } }) }));
 vi.mock('../../contexts/BranchContext', () => ({ useBranch: () => ({ branchId: 'b1', branchName: 'Lalitpur', isOverall: false }) }));
+vi.mock('../../contexts/OrgContext', () => ({ useOrg: () => ({ orgName: 'Bright Smile' }) }));
 const { default: PatientsPage, Row } = await import('./PatientsPage');
 
 const page = () => renderToStaticMarkup(<MemoryRouter><PatientsPage /></MemoryRouter>);

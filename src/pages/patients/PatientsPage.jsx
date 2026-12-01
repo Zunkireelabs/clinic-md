@@ -14,6 +14,7 @@ import { ToastViewport } from '@astryxdesign/core/Toast';
 import { clinicTheme } from 'theme/clinic';
 import { useAuth } from '../../contexts/AuthContext';
 import { useBranch } from '../../contexts/BranchContext';
+import { useOrg } from '../../contexts/OrgContext';
 import { EmptyCard, useAfter } from '../home/components/SectionState';
 import { fetchDentists, fetchTreatments, fetchPatientList, OVERALL_BRANCH_ID } from '../../services/api';
 import { usePatientsData, useDebounced } from './usePatientsData';
@@ -108,7 +109,14 @@ function PhoneRow({ r, orgSlug, selected, onSelect }) {
 function SkeletonRows() {
   return (
     <VStack gap={0} aria-busy="true" aria-label="Loading patients">
-      {Array.from({ length: 10 }, (_, i) => <div key={i} style={{ padding: '12px 12px', borderTop: '1px solid var(--color-border)' }}><Skeleton height={32} index={i} /></div>)}
+      {Array.from({ length: 10 }, (_, i) => (
+        <HStack key={i} gap={4} align="center" style={{ padding: '10px 12px', borderTop: '1px solid var(--color-border)' }}>
+          <div style={{ width: 36, flex: '0 0 36px' }}><Skeleton height={36} index={i} /></div>
+          <VStack gap={1} style={{ width: 132, flex: '0 0 132px' }}><Skeleton height={12} index={i} /><Skeleton height={10} index={i} /></VStack>
+          <span style={{ flex: '0 0 40px' }} />
+          {[96, 96, 52, 88, 60].map((w, k) => <div key={k} style={{ width: w, flex: `0 0 ${w}px` }}><Skeleton height={k === 4 ? 24 : 14} index={i} /></div>)}
+        </HStack>
+      ))}
     </VStack>
   );
 }
@@ -188,6 +196,7 @@ export default function PatientsPage() {
   const { orgSlug } = useParams();
   const navigate = useNavigate();
   const { profile } = useAuth();
+  const { orgName } = useOrg();
   const { branchId: ctxBranchId, branchName, branches = [], isOverall, switchBranch } = useBranch();
   const [allBranches, setAllBranches] = useState(false); // "Search all branches" on the No results card, for a role that cannot switch the app's branch
   const branchId = allBranches || isOverall || ctxBranchId === OVERALL_BRANCH_ID ? null : ctxBranchId; // "Overall" is not a branch: ask for every branch
@@ -230,11 +239,12 @@ export default function PatientsPage() {
   const late = useAfter(300, d.loading && !d.rows.length);
   const filtered = lastVisit !== 'any' || practitioner !== 'any' || treatment !== 'any';
   const kind = d.loading || d.error ? null : emptyKind({ total: d.total, q: q.trim(), view, filtered });
-  const views0 = viewsFor(role, d.counts).map((v) => (kind === 'no-match' ? { ...v, count: null } : v)); // the No results board shows no tab counts
+  const views0 = viewsFor(role, d.counts).map((v) => (kind === 'no-match' || (d.loading && !d.rows.length) ? { ...v, count: null } : v)); // the No results board shows no tab counts
   const views = views0;
+  const newClinic = !d.loading && !d.error && d.counts?.all === 0 && !q.trim() && !filtered && !allBranches && view === defaultView(role);
   const sub0 = role === 'practitioner' ? headerSub({ role, counts: d.counts, where, q })
     : (q || '').trim() ? where : orgSubtitle({ orgTotal: d.orgTotal ?? (DEMO && !isOverall ? DEMO_ORG_TOTAL : null), branchTotal: d.counts ? d.counts.all : null, where, branchCount: DEMO ? Math.max(2, branches.length) : branches.length, overall: isOverall });
-  const sub = role === 'admin_viewer' ? `${sub0} · read-only` : sub0;
+  const sub = newClinic ? [orgName, where].filter(Boolean).join(' · ') : role === 'admin_viewer' ? `${sub0} · read-only` : sub0;
   const clear = () => { setText(''); setLastVisit('any'); setPractitioner('any'); setTreatment('any'); };
   const shownCols = cols.filter((k) => k !== 'balance' || money);
 
@@ -245,7 +255,6 @@ export default function PatientsPage() {
     return d.rows[n]?.id ?? cur;
   }), [d.rows]);
   const phoneOnly = role === 'practitioner'; // on a phone the practitioner gets the board's Today / Mine / All screen; wider screens get the list
-  const newClinic = !d.loading && !d.error && d.counts?.all === 0 && !q.trim() && !filtered && !allBranches && view === defaultView(role);
   const attention = view === 'attention' && role !== 'practitioner';
   const duplicates = view === 'duplicates' && d.counts?.duplicates != null;
 
