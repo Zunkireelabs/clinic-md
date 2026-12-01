@@ -42,7 +42,7 @@ export function PersonCell({ p, onClick }) {
     </>
   );
   const base = { display: 'flex', gap: 8, alignItems: 'center', padding: '4px 0', minWidth: 0, position: 'sticky', left: 0, zIndex: 1, background: 'var(--color-surface, #fff)' };
-  return onClick ? <button type="button" onClick={onClick} aria-label={`Weekly hours for ${p.name}`} style={{ ...base, border: 0, background: 'transparent', font: 'inherit', color: 'inherit', cursor: 'pointer' }}>{inner}</button> : <div style={base}>{inner}</div>;
+  return onClick ? <button type="button" onClick={onClick} aria-label={`Weekly hours for ${p.name}`} style={{ ...base, border: 0, font: 'inherit', color: 'inherit', cursor: 'pointer' }}>{inner}</button> : <div style={base}>{inner}</div>;
 }
 
 export function Cell({ c, label, onClick, past }) {
@@ -115,7 +115,7 @@ export default function SchedulePage() {
                     {start !== weekStart(today) ? <Button size="sm" variant="ghost" label="This week" onClick={() => setStart(weekStart(today))} /> : null}
                     <span style={{ flex: 1 }} />
                     {real.length > 1 ? (
-                      <select aria-label="Branch" value={effBranch || ''} onChange={(e) => setBranch(e.target.value)} style={{ height: 32, borderRadius: 10, border: '1px solid var(--color-border)', background: 'var(--color-background)', padding: '0 10px', font: 'inherit', fontSize: 13 }}>
+                      <select aria-label="Branch" value={effBranch || ''} onChange={(e) => setBranch(e.target.value)} style={{ height: 32, borderRadius: 10, border: '1px solid var(--color-border)', background: 'var(--color-surface, #fff)', padding: '0 10px', font: 'inherit', fontSize: 13 }}>
                         {real.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                       </select>) : null}
                     {canEdit ? <Button size="sm" variant="secondary" label="Copy last week" isLoading={busy} isDisabled={addDays(start, 6) < today} onClick={copyLast} /> : null}
