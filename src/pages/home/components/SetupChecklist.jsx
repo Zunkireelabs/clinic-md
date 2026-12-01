@@ -58,6 +58,7 @@ export default function SetupChecklist({ setup, orgName, canAct, onChanged }) {
               <VStack gap={0.5}><Text weight="semibold">{r.title}</Text><Text type="caption" color="secondary">{r.text}</Text></VStack>
             </HStack>
             {r.done ? <Text type="caption" color="secondary" weight="semibold">Done</Text>
+              : r.key === 'channels' ? <Text type="caption" color="secondary">Coming soon</Text> // no channels settings page exists yet
               : r.key === 'reminders' && canAct ? <MainButton label="Turn on" isLoading={busy} onClick={() => turnOn(r.detail)} /> : null}
           </div>))}</VStack>
       </VStack>
