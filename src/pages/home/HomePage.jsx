@@ -154,7 +154,7 @@ function TodayOwner({ d }) {
 
 // Owner, new clinic (board HomeOwnerEmpty): while setup is open and no branch has a booking today, the branch rows give way to the board's first-use card.
 const noBookingsYet = (d, setupOpen) => !!(setupOpen && d?.view === 'owner' && (d.branches || []).every((b) => !b.bookings) && !(d.my_patients?.rows || []).length);
-function Today({ section, role, branchName, setupOpen, team }) {
+export function Today({ section, role, branchName, setupOpen, team }) {
   const { profile } = useAuth();
   const d = section.data; const rows = d?.rows || [];
   const firstUse = noBookingsYet(d, setupOpen);

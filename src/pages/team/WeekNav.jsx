@@ -1,19 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import Icon from '../../components/AppIcon';
-
-const PHONE = '(max-width: 639px)';
+import usePhone from './usePhone';
 
 // Previous / Next week: icon-only on a phone (label stays as the aria-label), text buttons elsewhere.
 export default function WeekNav({ onPrev, onNext }) {
-  const [phone, setPhone] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(PHONE).matches);
-  useEffect(() => {
-    const mq = window.matchMedia?.(PHONE);
-    if (!mq) return undefined;
-    const on = () => setPhone(mq.matches);
-    mq.addEventListener('change', on);
-    return () => mq.removeEventListener('change', on);
-  }, []);
+  const phone = usePhone();
   return (
     <>
       <Button size="sm" variant="ghost" label="Previous week" icon={phone ? <Icon name="ChevronLeft" size={16} /> : undefined} isIconOnly={phone} onClick={onPrev} />
