@@ -27,7 +27,7 @@ import {
   LAST_VISIT_OPTIONS, PAGE_SIZE, alertChips, columnsFor, defaultView, dueChip, emptyKind, fmtCount, formatPhone, headerSub, initials, nextVisit, orgSubtitle,
   parseColumns, patientsCsv, rangeText, shortDate, showBalance, sortOptionsFor, subLine, viewsFor,
 } from './patientsCopy';
-import { DEMO, DEMO_ORG_TOTAL, DEMO_PAIRS } from './demoData';
+import { DEMO, DEMO_ORG_TOTAL } from './demoData';
 import '../home/home.css';
 
 // Patients list (CMD-101; boards Patients list: Front desk Normal / Preview / Attention / Loading / Error / No results, Owner Empty, Practitioner, Manager Duplicates / Merge, Read-only).
@@ -230,9 +230,8 @@ export default function PatientsPage() {
   const late = useAfter(300, d.loading && !d.rows.length);
   const filtered = lastVisit !== 'any' || practitioner !== 'any' || treatment !== 'any';
   const kind = d.loading || d.error ? null : emptyKind({ total: d.total, q: q.trim(), view, filtered });
-  const demoDup = DEMO && d.counts && d.counts.duplicates == null && role !== 'practitioner'; // dev demo: the boards show Possible duplicates to front desk and read-only; the database refuses them
   const views0 = viewsFor(role, d.counts).map((v) => (kind === 'no-match' ? { ...v, count: null } : v)); // the No results board shows no tab counts
-  const views = demoDup ? [...views0, { key: 'duplicates', label: 'Duplicates', count: kind === 'no-match' ? null : DEMO_PAIRS.length }] : views0;
+  const views = views0;
   const sub0 = role === 'practitioner' ? headerSub({ role, counts: d.counts, where, q })
     : (q || '').trim() ? where : orgSubtitle({ orgTotal: d.orgTotal ?? (DEMO && !isOverall ? DEMO_ORG_TOTAL : null), branchTotal: d.counts ? d.counts.all : null, where, branchCount: DEMO ? Math.max(2, branches.length) : branches.length, overall: isOverall });
   const sub = role === 'admin_viewer' ? `${sub0} · read-only` : sub0;
@@ -248,7 +247,7 @@ export default function PatientsPage() {
   const phoneOnly = role === 'practitioner'; // on a phone the practitioner gets the board's Today / Mine / All screen; wider screens get the list
   const newClinic = !d.loading && !d.error && d.counts?.all === 0 && !q.trim() && !filtered && !allBranches && view === defaultView(role);
   const attention = view === 'attention' && role !== 'practitioner';
-  const duplicates = view === 'duplicates' && (d.counts?.duplicates != null || demoDup);
+  const duplicates = view === 'duplicates' && d.counts?.duplicates != null;
 
   // Keyboard on the list (board: "Use ↑ ↓ to move, Enter to open"): ↑ ↓ move a highlight, Enter opens the preview. The panel takes over once it is open.
   useEffect(() => {
@@ -343,7 +342,7 @@ export default function PatientsPage() {
                   </HStack>
                 ) : null}
                 <Tabs views={views} view={view} onChange={setView} />
-                {duplicates ? <DuplicatesList today={today} onChanged={d.retry} demo={demoDup} /> : attention ? <AttentionList branchId={branchId} today={today} /> : d.loading && !d.rows.length ? (late ? <SkeletonRows /> : null) : d.error ? (
+                {duplicates ? <DuplicatesList today={today} onChanged={d.retry} /> : attention ? <AttentionList branchId={branchId} today={today} /> : d.loading && !d.rows.length ? (late ? <SkeletonRows /> : null) : d.error ? (
                   <EmptyCard bare icon="CircleAlert" tone="error" title="The patient list did not load"
                     text="Nothing has changed. You can still open a patient from the calendar or the inbox. Try again in a moment." actions={<Button label="Try again" variant="secondary" onClick={d.retry} />} />
                 ) : kind === 'no-match' ? (

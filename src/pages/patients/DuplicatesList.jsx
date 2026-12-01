@@ -9,7 +9,6 @@ import { useToast } from '@astryxdesign/core/Toast';
 import { EmptyCard, useAfter } from '../home/components/SectionState';
 import { fetchPatientDuplicatePairs } from '../../services/api';
 import { runAction } from '../../services/actions';
-import { DEMO_PAIRS } from './demoData';
 import { defaultKeep, pairMeta, pairSide, reasonText, refusalText } from './patientsCopy';
 import MergeDialog from './MergeDialog';
 
@@ -30,7 +29,7 @@ function Side({ p, orgSlug, meta }) {
 
 // Duplicates tab (board "Possible duplicates"): manager and owner only. Each pair shows the reason from the database, both records, and the actions for its kind:
 // same person -> Review and merge / Not the same person; family -> Link as family / Merge / Not related. Every action is an audited act_* call.
-export default function DuplicatesList({ today, onChanged, demo = false }) {
+export default function DuplicatesList({ today, onChanged }) {
   const { orgSlug } = useParams();
   const toast = useToast();
   const [s, setS] = useState({ loading: true, error: null, pairs: [] });
@@ -38,12 +37,10 @@ export default function DuplicatesList({ today, onChanged, demo = false }) {
   const [merging, setMerging] = useState(null); // { pair, keepSide: 'a' | 'b' }
   const [busyKey, setBusyKey] = useState(null);
   useEffect(() => {
-    let live = true;
-    if (demo) { setS({ loading: false, error: null, pairs: DEMO_PAIRS }); return undefined; } // dev demo for roles the database refuses: display only, no actions
-    setS((x) => ({ ...x, loading: true, error: null }));
+    let live = true; setS((x) => ({ ...x, loading: true, error: null }));
     fetchPatientDuplicatePairs().then(({ data, error }) => { if (live) setS({ loading: false, error, pairs: data || [] }); });
     return () => { live = false; };
-  }, [tick, demo]);
+  }, [tick]);
   const late = useAfter(300, s.loading);
   const reload = useCallback(() => { setTick((t) => t + 1); onChanged?.(); }, [onChanged]);
 
@@ -77,14 +74,14 @@ export default function DuplicatesList({ today, onChanged, demo = false }) {
                 <HStack gap={2} wrap="wrap">
                   {p.kind === 'family' ? (
                     <>
-                      <Button label="Link as family" variant="primary" size="sm" icon={<FamilyIcon />} isDisabled={demo} isLoading={busy} onClick={() => act(p, 'duplicates.link_family', 'Linked as family')} />
-                      <Button label="Merge" variant="secondary" size="sm" isDisabled={busy || demo} onClick={() => setMerging({ pair: p, keepSide: keep })} />
-                      <Button label="Not related" variant="tertiary" size="sm" isDisabled={busy || demo} onClick={() => act(p, 'duplicates.dismiss', 'Marked as not related')} />
+                      <Button label="Link as family" variant="primary" size="sm" icon={<FamilyIcon />} isLoading={busy} onClick={() => act(p, 'duplicates.link_family', 'Linked as family')} />
+                      <Button label="Merge" variant="secondary" size="sm" isDisabled={busy} onClick={() => setMerging({ pair: p, keepSide: keep })} />
+                      <Button label="Not related" variant="tertiary" size="sm" isDisabled={busy} onClick={() => act(p, 'duplicates.dismiss', 'Marked as not related')} />
                     </>
                   ) : (
                     <>
-                      <Button label="Review and merge" variant="primary" size="sm" icon={<MergeIcon />} isDisabled={busy || demo} onClick={() => setMerging({ pair: p, keepSide: keep })} />
-                      <Button label="Not the same person" variant="tertiary" size="sm" isDisabled={demo} isLoading={busy} onClick={() => act(p, 'duplicates.dismiss', 'Marked as not the same person')} />
+                      <Button label="Review and merge" variant="primary" size="sm" icon={<MergeIcon />} isDisabled={busy} onClick={() => setMerging({ pair: p, keepSide: keep })} />
+                      <Button label="Not the same person" variant="tertiary" size="sm" isLoading={busy} onClick={() => act(p, 'duplicates.dismiss', 'Marked as not the same person')} />
                     </>
                   )}
                 </HStack>
