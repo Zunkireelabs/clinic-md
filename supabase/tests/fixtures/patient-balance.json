@@ -1,0 +1,25 @@
+{
+  "note": "CMD-101: ONE fixture for the balance a patient owes. src/utils/patientBalanceFixture.test.js checks expected_due against summarizeMoney().due (the browser); supabase/tests/tenant-isolation.sql loads the same file and checks patient_list().balance (the database). day_offset is days from today (Kathmandu). Amounts are rupees.",
+  "patients": [
+    { "key": "partial",       "expected_due": 600,   "bookings": [ { "status": "Completed",   "day_offset": -3, "final_amount": 1000, "payments": [400] } ] },
+    { "key": "unpaid",        "expected_due": 1000,  "bookings": [ { "status": "Completed",   "day_offset": -3, "final_amount": 1000 } ] },
+    { "key": "refund_gt_pay", "expected_due": 1000,  "bookings": [ { "status": "Completed",   "day_offset": -3, "final_amount": 1000, "payments": [300], "payment_refunds": [500] } ] },
+    { "key": "partial_refund","expected_due": 250,   "bookings": [ { "status": "Completed",   "day_offset": -3, "final_amount": 1000, "payments": [1000], "payment_refunds": [250] } ] },
+    { "key": "overpay",       "expected_due": 0,     "bookings": [ { "status": "Completed",   "day_offset": -3, "final_amount": 1000, "payments": [1500] } ] },
+    { "key": "void_paid",     "expected_due": 0,     "bookings": [ { "status": "Cancelled",   "day_offset": -3, "final_amount": 1000, "payments": [1000] } ] },
+    { "key": "noshow_refund", "expected_due": 0,     "bookings": [ { "status": "No Show",     "day_offset": -3, "final_amount": 500,  "payments": [500], "payment_refunds": [500] } ] },
+    { "key": "in_progress",   "expected_due": 600,   "bookings": [ { "status": "In-Progress", "day_offset": 0,  "final_amount": 800,  "payments": [200] } ] },
+    { "key": "deposit",       "expected_due": 0,     "bookings": [ { "status": "Confirmed",   "day_offset": 5,  "final_amount": 1200, "payments": [300] } ] },
+    { "key": "unclosed",      "expected_due": 0,     "bookings": [ { "status": "Pending",     "day_offset": -4, "final_amount": 1000 } ] },
+    { "key": "several",       "expected_due": 600,   "bookings": [
+        { "status": "Completed", "day_offset": -9, "final_amount": 500, "payments": [500] },
+        { "status": "Completed", "day_offset": -8, "final_amount": 700, "payments": [100] },
+        { "status": "Pending",   "day_offset": 6,  "final_amount": 900 } ] },
+    { "key": "split_pay",     "expected_due": 11.11, "bookings": [ { "status": "Completed",   "day_offset": -3, "final_amount": 33.33, "payments": [11.11, 11.11] } ] },
+    { "key": "float_trap",    "expected_due": 0,     "bookings": [ { "status": "Completed",   "day_offset": -3, "final_amount": 0.3,  "payments": [0.1, 0.2] } ] },
+    { "key": "two_owed",      "expected_due": 1050.5,"bookings": [
+        { "status": "Completed",   "day_offset": -12, "final_amount": 450.25, "payments": [100] },
+        { "status": "In-Progress", "day_offset": -2,  "final_amount": 700.25, "payments": [0.01], "payment_refunds": [0.01] } ] },
+    { "key": "no_bookings",   "expected_due": 0,     "bookings": [] }
+  ]
+}
