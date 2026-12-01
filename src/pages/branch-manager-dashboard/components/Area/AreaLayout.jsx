@@ -58,7 +58,7 @@ const AreaLayout = ({ title, menuStorageKey, menuTop = null, categories, activeV
 // A page inside an area: slim header (back link on mobile, title, optional ☆, description) over a `.content-scroll` body.
 export const AreaPage = ({ title, description, titleExtra = null, backLabel, onBack, reopen, tabs = null, children }) => (
   <>
-    <div className="px-4 sm:px-6 lg:px-8 pt-3 pb-3 border-b border-border shrink-0">
+    {(backLabel || title || tabs) && <div className="px-4 sm:px-6 lg:px-8 pt-3 pb-3 border-b border-border shrink-0">
       {backLabel && (
         <button type="button" onClick={onBack} className="lg:hidden mb-2 inline-flex items-center gap-1 text-[13px] text-text-secondary hover:text-text-primary">
           <Icon name="ChevronLeft" size={14} /> {backLabel}
@@ -75,7 +75,7 @@ export const AreaPage = ({ title, description, titleExtra = null, backLabel, onB
         </>
       )}
       {tabs}
-    </div>
+    </div>}
     <div className="content-scroll flex-1 min-h-0 overflow-y-auto px-3 sm:px-4 md:px-6 lg:px-8 py-3 sm:py-4">
       {children}
     </div>

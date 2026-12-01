@@ -32,7 +32,9 @@ const AreaTabs = ({ area, view, children }) => {
 
   // New shell: the calendar shows only its tab row, no page title (Sadin, 2026-11-28).
   const hideTitle = NEW_SHELL_ENABLED && area.id === 'calendar';
-  const tabRow = tabs.length > 1 ? (
+  const hideTabRow = hideTitle;
+  // CMD-226: the calendar boards have no tab row; All bookings / New booking / Check booking / Collect payment stay reachable by ?view= and the palette.
+  const tabRow = tabs.length > 1 && !hideTabRow ? (
     <div ref={listRef} role="tablist" aria-label={areaTitle} onKeyDown={onKeyDown} className={`${hideTitle ? '' : 'mt-2 '}mb-[-13px] flex gap-6 overflow-x-auto whitespace-nowrap`}>
       {tabs.map((t) => {
         const active = t.view === view;
