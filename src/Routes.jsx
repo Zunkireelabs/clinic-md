@@ -15,7 +15,10 @@ import AttendanceCalendarPage from "pages/attendance-calendar";
 import ConsultationPage from "pages/consultation";
 import PatientChart from "pages/patient-chart";
 const AgentActivityPage = React.lazy(() => import("pages/agents/ActivityPage"));
+const TeamSchedulePage = React.lazy(() => import("pages/team/schedule/SchedulePage"));
+const TeamMyWorkPage = React.lazy(() => import("pages/team/MyWorkPage"));
 const TeamShell = React.lazy(() => import("pages/team/TeamShell"));
+const TeamEntry = React.lazy(() => import("pages/team/TeamEntry"));
 import PhoneEntry from "pages/consultation/PhoneEntry";
 import PhoneGate from "pages/consultation/PhoneGate";
 import PhonePair from "pages/consultation/PhonePair";
@@ -156,6 +159,17 @@ const AppRoutes = () => {
               <React.Suspense fallback={null}><TeamShell><AgentActivityPage /></TeamShell></React.Suspense>
             </ProtectedRoute>
           </TenantWrapper>
+        } />
+
+        {/* Team (CMD-185): Schedule for managers, the owner and read-only viewers; My work for everyone. /team forwards to the right one. Leave arrives with CMD-191. */}
+        <Route path="/:orgSlug/team" element={
+          <TenantWrapper><ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer', 'practitioner']}><React.Suspense fallback={null}><TeamEntry /></React.Suspense></ProtectedRoute></TenantWrapper>
+        } />
+        <Route path="/:orgSlug/team/schedule" element={
+          <TenantWrapper><ProtectedRoute allowedRoles={['manager', 'admin', 'admin_viewer']}><React.Suspense fallback={null}><TeamShell><TeamSchedulePage /></TeamShell></React.Suspense></ProtectedRoute></TenantWrapper>
+        } />
+        <Route path="/:orgSlug/team/me" element={
+          <TenantWrapper><ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer', 'practitioner']}><React.Suspense fallback={null}><TeamShell><TeamMyWorkPage /></TeamShell></React.Suspense></ProtectedRoute></TenantWrapper>
         } />
 
         {/* Doctor consultation for a booking (flag-gated). admin_viewer is read-only, so excluded. */}

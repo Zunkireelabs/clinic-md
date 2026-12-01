@@ -12,10 +12,13 @@ export const NEW_ITEMS = [
   { id: 'calendar', label: 'Calendar', icon: 'CalendarDays', areaId: 'calendar' },
   { id: 'patients', label: 'Patients', icon: 'Users', navId: 'customers' },
   { id: 'money', label: 'Money', icon: 'Banknote', areaId: 'money' },
-  { id: 'team', label: 'Team', icon: 'Stethoscope', areaId: 'team' },
+  { id: 'team', label: 'Team', icon: 'Stethoscope', areaId: 'team', path: 'team' },
   { id: 'reports', label: 'Reports', icon: 'BarChart3', navId: 'reports' },
 ];
 export const NEW_FOOTER = [{ id: 'settings', label: 'Settings', icon: 'Settings', navId: 'settings' }];
+
+// Where an item opens: its own page (`path`, e.g. /:org/team) or the dashboard's `?view=`.
+export const itemHref = (item, orgPath, basePath) => (item.path && orgPath ? `/${orgPath}/${item.path}` : `${basePath}?view=${item.view}`);
 
 // Visible items for a role / branch, each with the `?view=` it opens (its first visible page) and `isActive(view)`.
 export const getNewNav = (ctx) => {
@@ -27,7 +30,8 @@ export const getNewNav = (ctx) => {
       return n && { ...def, view: n.view, tabs: [], isActive: (v) => isNavItemActive(n, v) };
     }
     const tabs = getVisibleTabs(NEW_AREAS.find((a) => a.id === def.areaId), ctx);
-    return tabs.length > 0 && { ...def, view: tabs[0].view, tabs, isActive: (v) => tabs.some((t) => t.view === v) };
+    // An item with its own page (`path`) shows for every role: /team forwards each role to what it may see (CMD-185).
+    return (tabs.length > 0 || !!def.path) && { ...def, view: tabs[0]?.view, tabs, isActive: (v) => tabs.some((t) => t.view === v) };
   };
   return { items: NEW_ITEMS.map(resolve).filter(Boolean), footer: NEW_FOOTER.map(resolve).filter(Boolean) };
 };

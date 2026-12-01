@@ -35,6 +35,7 @@ describe('runAction', () => {
       'message.retry',
       'patient.archive', 'patient.create', 'patient.erase', 'patient.restore', 'patient.undo', 'patient.update',
       'playbook.set_enabled', 'playbook.set_level',
+      'team.clear_day', 'team.copy_week', 'team.set_day', 'team.set_pattern',
       'undo',
     ]);
   });
@@ -62,6 +63,20 @@ describe('runAction', () => {
     expect(rpc.mock.calls).toEqual([
       ['act_attendance_mark_leave', { p_user_id: 'u1', p_dentist_id: null, p_date: null, p_kind: 'other', p_part: 'full', p_note: null }],
       ['act_attendance_mark_leave', { p_user_id: null, p_dentist_id: 'd1', p_date: '2026-11-29', p_kind: 'sick', p_part: 'morning', p_note: 'flu' }],
+    ]);
+  });
+
+  it('sends the team.* schedule actions to their RPCs with nulls for what is missing and every_n_weeks 1 by default', async () => {
+    rpc.mockResolvedValue(ok({}));
+    await runAction('team.set_pattern', { dentistId: 'd1', branchId: 'b1', days: [{ weekday: 0, start: '09:00', end: '17:00' }], appliesFrom: '2026-12-06' });
+    await runAction('team.set_day', { userId: 'u1', branchId: 'b1', date: '2026-12-07', kind: 'hours', start: '10:00', end: '14:00', reason: 'family' });
+    await runAction('team.clear_day', { userId: 'u1', branchId: 'b1', date: '2026-12-07' });
+    await runAction('team.copy_week', { branchId: 'b1', week: '2026-12-13' });
+    expect(rpc.mock.calls).toEqual([
+      ['act_team_set_pattern', { p_user_id: null, p_dentist_id: 'd1', p_branch_id: 'b1', p_days: [{ weekday: 0, start: '09:00', end: '17:00' }], p_applies_from: '2026-12-06', p_every_n_weeks: 1 }],
+      ['act_team_set_day', { p_user_id: 'u1', p_dentist_id: null, p_branch_id: 'b1', p_date: '2026-12-07', p_kind: 'hours', p_start: '10:00', p_end: '14:00', p_reason: 'family' }],
+      ['act_team_clear_day', { p_user_id: 'u1', p_dentist_id: null, p_branch_id: 'b1', p_date: '2026-12-07' }],
+      ['act_team_copy_week', { p_branch_id: 'b1', p_week: '2026-12-13' }],
     ]);
   });
 
