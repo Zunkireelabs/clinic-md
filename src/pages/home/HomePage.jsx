@@ -17,6 +17,7 @@ import SectionState, { useAfter } from './components/SectionState';
 import { NeedsSkeleton, TodaySkeleton, DoneSkeleton, HeaderLineSkeleton, HeaderNumberSkeleton } from './components/skeletons';
 import ActivityRow from './components/ActivityRow';
 import ApprovalCard from './components/ApprovalCard';
+import AutonomyCard from './components/AutonomyCard';
 import { NeedsCard, WhoActed, SmallButton, MainButton, useRun, timeOf } from './components/cards';
 import './home.css';
 import { homeRole, notConfirmedSub, pausedAtLabel, tomorrowLine, greetingWord, greetingName, countLine, numberLabel, activitySentence, sinceLabel, shortClock, agentLabel, dayWord, reasonLabel, channelLabel } from './homeCopy';
@@ -63,7 +64,7 @@ function GenericCard({ item }) {
   return <NeedsCard chips={<Badge variant="neutral" label={item.kind} />} title={p.title || item.kind} />;
 }
 
-const KINDS = { handoff: HandoffCard, approval: ApprovalCard, not_confirmed: NotConfirmedCard };
+const KINDS = { handoff: HandoffCard, approval: ApprovalCard, not_confirmed: NotConfirmedCard, autonomy_suggestion: AutonomyCard };
 
 const SectionHead = ({ title, badge, right }) => (
   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>

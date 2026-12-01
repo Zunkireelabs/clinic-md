@@ -4587,6 +4587,168 @@ BEGIN
                   AND (has_function_privilege('anon', p.oid, 'EXECUTE') OR EXISTS (SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE'))), NULL);
 END $hm$;
 
+-- ───────────────────────────── 3q. HOME AUTONOMY SUGGESTION (migration 031, CMD-164) ─────────────────────────────
+-- home_needs_you computes the manager's "Move to level 2" suggestion at read time (no table, no generator); "Not now" is act_autonomy_dismiss (14-day cool-down read through a DEFINER helper).
+-- Own org with branches q1 and q2, a manager in each, front desk, practitioner, an owner; drafts seeded on the clinic-wide day_before_reminder playbook. Rolled back with the rest.
+DO $aq$
+DECLARE
+  nn uuid := gen_random_uuid(); sfx text := substr(replace(gen_random_uuid()::text, '-', ''), 1, 8);
+  q1 uuid := gen_random_uuid(); q2 uuid := gen_random_uuid();
+  u_m1 uuid := gen_random_uuid(); u_m2 uuid := gen_random_uuid(); u_s uuid := gen_random_uuid(); u_a uuid := gen_random_uuid(); u_p uuid := gen_random_uuid();
+  pb uuid; pb2 uuid; pb3 uuid; r jsonb; j jsonb; k int;
+BEGIN
+  IF to_regprocedure('public.act_autonomy_dismiss(uuid,jsonb)') IS NULL THEN
+    INSERT INTO t_res VALUES ('HOME', '-', 'migration-031 checks', 'INFO', 'skipped: 031 not applied'); RETURN;
+  END IF;
+  EXECUTE 'RESET ROLE';
+  INSERT INTO organizations (id, name, code, slug) VALUES (nn, 'Autonomy ' || sfx, 'A' || sfx, 'autonomy-' || sfx);
+  INSERT INTO branches (id, name, org_id) VALUES (q1, 'Q1 ' || sfx, nn), (q2, 'Q2 ' || sfx, nn);
+  INSERT INTO auth.users (id, instance_id, aud, role, email, created_at, updated_at)
+    SELECT x.id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'aq-' || x.n || '-' || sfx || '@test.invalid', now(), now()
+      FROM (VALUES (u_m1, 'm1'), (u_m2, 'm2'), (u_s, 's'), (u_a, 'a'), (u_p, 'p')) x(id, n);
+  INSERT INTO public.users (id, email, full_name, role, branch_id, org_id, is_active) VALUES
+    (u_m1, 'aq-m1-' || sfx || '@test.invalid', 'AQ Manager 1', 'manager', q1, nn, true), (u_m2, 'aq-m2-' || sfx || '@test.invalid', 'AQ Manager 2', 'manager', q2, nn, true),
+    (u_s, 'aq-s-' || sfx || '@test.invalid', 'AQ Staff', 'staff', q1, nn, true), (u_a, 'aq-a-' || sfx || '@test.invalid', 'AQ Owner', 'admin', q1, nn, true),
+    (u_p, 'aq-p-' || sfx || '@test.invalid', 'AQ Practitioner', 'practitioner', q1, nn, true);
+  INSERT INTO t_actor VALUES ('aq_m1', u_m1, nn, 'authenticated'), ('aq_m2', u_m2, nn, 'authenticated'), ('aq_staff', u_s, nn, 'authenticated'), ('aq_admin', u_a, nn, 'authenticated'), ('aq_prac', u_p, nn, 'authenticated');
+  SELECT id INTO pb FROM playbooks WHERE org_id = nn AND branch_id IS NULL AND key = 'day_before_reminder';
+  SELECT id INTO pb2 FROM playbooks WHERE org_id = nn AND branch_id IS NULL AND key = 'aftercare_check_in';
+  PERFORM pg_temp.h_chk('autonomy: the new clinic was seeded with its clinic-wide playbooks at level 1', pb IS NOT NULL AND pb2 IS NOT NULL AND (SELECT count(*) FROM playbooks WHERE org_id = nn AND level = 1) = 5, NULL);
+  -- the agent is on with ceiling 2, the playbook is on at level 1
+  UPDATE agent_settings SET enabled = true, max_level = 2 WHERE org_id = nn AND branch_id IS NULL AND agent = 'follow_up';
+  UPDATE playbooks SET enabled = true WHERE id IN (pb, pb2);
+
+  -- 1. below the threshold: 29 approved drafts
+  INSERT INTO agent_work_items (org_id, branch_id, agent, playbook_id, kind, status, title, summary, proposed_action, decided_at)
+    SELECT nn, q1, 'follow_up', pb, 'approval', 'approved', 'Reminder', 'Draft', 'act_message_send', now() - interval '3 days' FROM generate_series(1, 29);
+  r := pg_temp.act_run('aq_m1', 'SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public.home_needs_you() t', 0);
+  PERFORM pg_temp.h_chk('autonomy: 29 decided drafts: no suggestion', NOT (r::text LIKE '%autonomy_suggestion%'), left(r::text, 200));
+  -- 2. exactly 30 approved
+  INSERT INTO agent_work_items (org_id, branch_id, agent, playbook_id, kind, status, title, summary, proposed_action, decided_at) VALUES (nn, q1, 'follow_up', pb, 'approval', 'approved', 'Reminder', 'Draft', 'act_message_send', now() - interval '1 day');
+  r := pg_temp.act_run('aq_m1', 'SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public.home_needs_you() t', 0);
+  SELECT e INTO j FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'autonomy_suggestion';
+  PERFORM pg_temp.h_chk('autonomy: 30 of 30 approved: the manager gets the suggestion with the numbers (30 of 30, 1 -> 2, 28 days, day_before_reminder, follow_up)',
+    j IS NOT NULL AND j #>> '{payload,approved}' = '30' AND j #>> '{payload,total}' = '30' AND j #>> '{payload,from}' = '1' AND j #>> '{payload,to}' = '2' AND j #>> '{payload,window_days}' = '28'
+    AND j #>> '{payload,key}' = 'day_before_reminder' AND j #>> '{payload,agent}' = 'follow_up' AND j #>> '{payload,playbook_id}' = pb::text AND j ->> 'urgent' = 'false', COALESCE(j::text, r::text));
+  PERFORM pg_temp.h_chk('autonomy: only the one playbook qualifies (aftercare has no drafts)', (SELECT count(*) FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'autonomy_suggestion') = 1, NULL);
+  -- 3. who sees it
+  FOR k IN 1..4 LOOP
+    r := pg_temp.act_run((ARRAY['aq_staff', 'aq_prac', 'aq_admin', 'aq_m2'])[k], 'SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public.home_needs_you() t', 0);
+    PERFORM pg_temp.h_chk('autonomy: ' || (ARRAY['front desk', 'practitioner', 'the owner', 'a manager of ANOTHER branch (the drafts are all in q1)'])[k] || ' does not get the suggestion',
+      jsonb_typeof(r) = 'array' AND NOT (r::text LIKE '%autonomy_suggestion%'), left(r::text, 200));
+  END LOOP;
+  -- 4. the share: 90 % exactly counts, below does not; edited and rejected both count against
+  DELETE FROM agent_work_items WHERE playbook_id = pb;
+  INSERT INTO agent_work_items (org_id, branch_id, agent, playbook_id, kind, status, title, summary, proposed_action, decided_at)
+    SELECT nn, q1, 'follow_up', pb, 'approval', 'approved', 'R', 'D', 'act_message_send', now() - interval '2 days' FROM generate_series(1, 27);
+  INSERT INTO agent_work_items (org_id, branch_id, agent, playbook_id, kind, status, title, summary, proposed_action, proposed_inputs, decided_at, final_inputs)
+    SELECT nn, q1, 'follow_up', pb, 'approval', 'edited', 'R', 'D', 'act_message_send', '{}', now() - interval '2 days', '{"x":1}' FROM generate_series(1, 2);
+  INSERT INTO agent_work_items (org_id, branch_id, agent, playbook_id, kind, status, title, summary, proposed_action, decided_at) VALUES (nn, q1, 'follow_up', pb, 'approval', 'rejected', 'R', 'D', 'act_message_send', now() - interval '2 days');
+  r := pg_temp.act_run('aq_m1', 'SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public.home_needs_you() t', 0);
+  SELECT e INTO j FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'autonomy_suggestion';
+  PERFORM pg_temp.h_chk('autonomy: 27 approved + 2 edited + 1 rejected = 90 % of 30: suggested, numbers 27 of 30', j #>> '{payload,approved}' = '27' AND j #>> '{payload,total}' = '30', COALESCE(j::text, 'none'));
+  UPDATE agent_work_items SET status = 'edited', final_inputs = '{"x":1}' WHERE id = (SELECT id FROM agent_work_items WHERE playbook_id = pb AND status = 'approved' LIMIT 1);
+  r := pg_temp.act_run('aq_m1', 'SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public.home_needs_you() t', 0);
+  PERFORM pg_temp.h_chk('autonomy: 26 of 30 (86.7 %) is below 90 %: no suggestion', NOT (r::text LIKE '%autonomy_suggestion%'), left(r::text, 200));
+  -- 5. old and open drafts do not count; another branch's drafts are not in the manager's scope
+  DELETE FROM agent_work_items WHERE playbook_id = pb;
+  INSERT INTO agent_work_items (org_id, branch_id, agent, playbook_id, kind, status, title, summary, proposed_action, decided_at)
+    SELECT nn, q1, 'follow_up', pb, 'approval', 'approved', 'R', 'D', 'act_message_send', now() - interval '29 days' FROM generate_series(1, 40);
+  INSERT INTO agent_work_items (org_id, branch_id, agent, playbook_id, kind, status, title, summary, proposed_action) SELECT nn, q1, 'follow_up', pb, 'approval', 'open', 'R', 'D', 'act_message_send' FROM generate_series(1, 40);
+  r := pg_temp.act_run('aq_m1', 'SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public.home_needs_you() t', 0);
+  PERFORM pg_temp.h_chk('autonomy: drafts decided 29 days ago and drafts still open do not count', NOT (r::text LIKE '%autonomy_suggestion%'), left(r::text, 200));
+  DELETE FROM agent_work_items WHERE playbook_id = pb;
+  INSERT INTO agent_work_items (org_id, branch_id, agent, playbook_id, kind, status, title, summary, proposed_action, decided_at)
+    SELECT nn, CASE WHEN g <= 20 THEN q1 ELSE q2 END, 'follow_up', pb, 'approval', 'approved', 'R', 'D', 'act_message_send', now() - interval '2 days' FROM generate_series(1, 40) g;
+  r := pg_temp.act_run('aq_m1', 'SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public.home_needs_you() t', 0);
+  PERFORM pg_temp.h_chk('autonomy: 20 drafts in q1 and 20 in q2: manager 1 (q1 only) sees 20 decided: no suggestion', NOT (r::text LIKE '%autonomy_suggestion%'), left(r::text, 200));
+  UPDATE agent_work_items SET branch_id = q1 WHERE playbook_id = pb;
+  -- 6. switches: level 2, playbook off, agent off, ceiling 1
+  UPDATE playbooks SET level = 2 WHERE id = pb;
+  r := pg_temp.act_run('aq_m1', 'SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public.home_needs_you() t', 0);
+  PERFORM pg_temp.h_chk('autonomy: already at level 2: no suggestion', NOT (r::text LIKE '%autonomy_suggestion%'), left(r::text, 200));
+  UPDATE playbooks SET level = 1, enabled = false WHERE id = pb;
+  r := pg_temp.act_run('aq_m1', 'SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public.home_needs_you() t', 0);
+  PERFORM pg_temp.h_chk('autonomy: playbook off: no suggestion', NOT (r::text LIKE '%autonomy_suggestion%'), left(r::text, 200));
+  UPDATE playbooks SET enabled = true WHERE id = pb;
+  UPDATE agent_settings SET enabled = false WHERE org_id = nn AND branch_id IS NULL AND agent = 'follow_up';
+  r := pg_temp.act_run('aq_m1', 'SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public.home_needs_you() t', 0);
+  PERFORM pg_temp.h_chk('autonomy: agent off: no suggestion', NOT (r::text LIKE '%autonomy_suggestion%'), left(r::text, 200));
+  UPDATE agent_settings SET enabled = true, max_level = 1 WHERE org_id = nn AND branch_id IS NULL AND agent = 'follow_up';
+  r := pg_temp.act_run('aq_m1', 'SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public.home_needs_you() t', 0);
+  PERFORM pg_temp.h_chk('autonomy: ceiling 1 (the owner allows no more): no suggestion', NOT (r::text LIKE '%autonomy_suggestion%'), left(r::text, 200));
+  UPDATE agent_settings SET max_level = 2 WHERE org_id = nn AND branch_id IS NULL AND agent = 'follow_up';
+  r := pg_temp.act_run('aq_m1', 'SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public.home_needs_you() t', 0);
+  PERFORM pg_temp.h_chk('autonomy: everything restored: the suggestion is back', r::text LIKE '%autonomy_suggestion%', left(r::text, 200));
+
+  -- 7. Move to level 2 is the existing action: it works, is audited, and the card goes
+  r := pg_temp.act_run('aq_m1', format('SELECT public.act_playbook_set_level(%L, 2)', pb), 1);
+  PERFORM pg_temp.h_chk('autonomy: Move to level 2 (act_playbook_set_level) succeeds for the manager', pg_temp.act_code(r) = 'ok', r::text);
+  r := pg_temp.act_run('aq_m1', 'SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public.home_needs_you() t', 0);
+  PERFORM pg_temp.h_chk('autonomy: after the move the card is gone', NOT (r::text LIKE '%autonomy_suggestion%'), left(r::text, 200));
+  r := pg_temp.act_run('aq_m1', format('SELECT public.act_undo(%L)', (SELECT id FROM action_log WHERE org_id = nn AND action = 'playbook.set_level' ORDER BY created_at DESC LIMIT 1)), 1);
+  PERFORM pg_temp.h_chk('autonomy: Undo puts the playbook back at level 1', (SELECT level FROM playbooks WHERE id = pb) = 1, r::text);
+
+  -- 8. Not now
+  r := pg_temp.act_run('aq_staff', format('SELECT public.act_autonomy_dismiss(%L)', pb), 1);
+  PERFORM pg_temp.h_chk('autonomy: front desk cannot dismiss (FORBIDDEN, audit row written)', pg_temp.act_code(r) = 'FORBIDDEN', r::text);
+  r := pg_temp.act_run('aq_prac', format('SELECT public.act_autonomy_dismiss(%L)', pb), 1);
+  PERFORM pg_temp.h_chk('autonomy: a practitioner cannot dismiss (FORBIDDEN)', pg_temp.act_code(r) = 'FORBIDDEN', r::text);
+  r := pg_temp.act_run('anon', format('SELECT public.act_autonomy_dismiss(%L)', pb), 0);
+  PERFORM pg_temp.h_chk('autonomy: anon cannot dismiss (denied)', pg_temp.act_code(r) = 'raised:42501', r::text);
+  r := pg_temp.act_run('aq_m1', format('SELECT public.act_autonomy_dismiss(%L)', gen_random_uuid()), 1);
+  PERFORM pg_temp.h_chk('autonomy: an unknown playbook is PLAYBOOK_NOT_FOUND', pg_temp.act_code(r) = 'PLAYBOOK_NOT_FOUND', r::text);
+  r := pg_temp.act_run('admin_of_OTHER_org', format('SELECT public.act_autonomy_dismiss(%L)', pb), 1);
+  PERFORM pg_temp.h_chk('autonomy: another clinic''s admin cannot dismiss this clinic''s playbook (PLAYBOOK_NOT_FOUND)', pg_temp.act_code(r) = 'PLAYBOOK_NOT_FOUND', r::text);
+  r := pg_temp.act_run('aq_m1', 'SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public.home_needs_you() t', 0);
+  PERFORM pg_temp.h_chk('autonomy: after those refusals the suggestion is still there', r::text LIKE '%autonomy_suggestion%', left(r::text, 200));
+  r := pg_temp.act_run('aq_m1', format('SELECT public.act_autonomy_dismiss(%L)', pb), 1);
+  PERFORM pg_temp.h_chk('autonomy: Not now by the manager succeeds', pg_temp.act_code(r) = 'ok', r::text);
+  PERFORM pg_temp.h_chk('autonomy: Not now changed nothing but the audit row (level still 1, playbook still on)', (SELECT level FROM playbooks WHERE id = pb) = 1 AND (SELECT enabled FROM playbooks WHERE id = pb), NULL);
+  r := pg_temp.act_run('aq_m1', 'SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public.home_needs_you() t', 0);
+  PERFORM pg_temp.h_chk('autonomy: after Not now the card is gone for the manager who dismissed it', NOT (r::text LIKE '%autonomy_suggestion%'), left(r::text, 200));
+  -- another manager of the SAME scope would also lose it: give manager 2 branch q1's drafts' scope by making a second manager of q1
+  UPDATE public.users SET branch_id = q1 WHERE id = u_m2;
+  r := pg_temp.act_run('aq_m2', 'SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public.home_needs_you() t', 0);
+  PERFORM pg_temp.h_chk('autonomy: a second manager of the same branch does not see it either (the dismissal is clinic-wide, read through the helper although action_log row has no branch for them)', NOT (r::text LIKE '%autonomy_suggestion%'), left(r::text, 200));
+  -- 14 days: an audit row 13 days old still snoozes, one 15 days old does not (rows inserted as the table owner; action_log has no UPDATE of created_at)
+  INSERT INTO action_log (org_id, action, actor_kind, actor_user_id, inputs, ok, target_table, target_id, created_at) VALUES (nn, 'autonomy.dismiss', 'person', u_m1, '{}', true, 'playbooks', pb2, now() - interval '13 days');
+  SELECT id INTO pb3 FROM playbooks WHERE org_id = nn AND branch_id IS NULL AND key = 'booking_confirmation';
+  INSERT INTO action_log (org_id, action, actor_kind, actor_user_id, inputs, ok, target_table, target_id, created_at) VALUES (nn, 'autonomy.dismiss', 'person', u_m1, '{}', true, 'playbooks', pb3, now() - interval '15 days');
+  r := pg_temp.act_run('aq_m1', format('SELECT to_jsonb(public._home_autonomy_snoozed(%L))', pb2), 0);
+  PERFORM pg_temp.h_chk('autonomy: a dismissal 13 days ago still snoozes', r = 'true'::jsonb, r::text);
+  r := pg_temp.act_run('aq_m1', format('SELECT to_jsonb(public._home_autonomy_snoozed(%L))', pb3), 0);
+  PERFORM pg_temp.h_chk('autonomy: a dismissal 15 days ago no longer snoozes', r = 'false'::jsonb, r::text);
+  r := pg_temp.act_run('aq_m1', format('SELECT to_jsonb(public._home_autonomy_snoozed(%L))', gen_random_uuid()), 0);
+  PERFORM pg_temp.h_chk('autonomy: a playbook never dismissed is not snoozed', r = 'false'::jsonb, r::text);
+  r := pg_temp.act_run('aq_staff', format('SELECT to_jsonb(public._home_autonomy_snoozed(%L))', pb2), 0);
+  PERFORM pg_temp.h_chk('autonomy helper: front desk always gets false (it answers managers and the owner only)', r = 'false'::jsonb, r::text);
+  r := pg_temp.act_run('admin_of_OTHER_org', format('SELECT to_jsonb(public._home_autonomy_snoozed(%L))', pb2), 0);
+  PERFORM pg_temp.h_chk('autonomy helper: another clinic''s admin gets false for this clinic''s playbook', r = 'false'::jsonb, r::text);
+  r := pg_temp.act_run('anon', format('SELECT to_jsonb(public._home_autonomy_snoozed(%L))', pb2), 0);
+  PERFORM pg_temp.h_chk('autonomy helper: anon is denied', pg_temp.act_code(r) = 'raised:42501', r::text);
+  PERFORM pg_temp.h_chk('autonomy: neither new function is executable by anon or PUBLIC',
+    NOT has_function_privilege('anon', 'public.act_autonomy_dismiss(uuid,jsonb)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public._home_autonomy_snoozed(uuid)', 'EXECUTE')
+    AND NOT EXISTS (SELECT 1 FROM pg_proc p, aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a WHERE p.proname IN ('act_autonomy_dismiss', '_home_autonomy_snoozed', '_home_autonomy_stats') AND a.grantee = 0 AND a.privilege_type = 'EXECUTE'), NULL);
+  -- the Not now audit row carries the playbook as its target and is the only thing the action wrote
+  PERFORM pg_temp.h_chk('autonomy: the dismissals are audited as autonomy.dismiss on the playbook', EXISTS (SELECT 1 FROM action_log WHERE org_id = nn AND action = 'autonomy.dismiss' AND ok AND target_id = pb AND actor_user_id = u_m1), NULL);
+  -- the stats helper answers a manager only, for the manager's own branches, counts only
+  UPDATE public.users SET branch_id = q1 WHERE id = u_m1;
+  DELETE FROM agent_work_items WHERE playbook_id = pb;
+  INSERT INTO agent_work_items (org_id, branch_id, agent, playbook_id, kind, status, title, summary, proposed_action, decided_at)
+    SELECT nn, q1, 'follow_up', pb, 'approval', 'approved', 'R', 'D', 'act_message_send', now() - interval '2 days' FROM generate_series(1, 31);
+  r := pg_temp.act_run('aq_m1', format('SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public._home_autonomy_stats(ARRAY[%L]::uuid[]) t', q1), 0);
+  PERFORM pg_temp.h_chk('autonomy stats helper: a manager gets the counts of a qualifying playbook (31 of 31)', jsonb_array_length(r) = 1 AND r #>> '{0,approved}' = '31' AND r #>> '{0,total}' = '31', r::text);
+  r := pg_temp.act_run('aq_m1', format('SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public._home_autonomy_stats(ARRAY[%L]::uuid[]) t', q2), 0);
+  PERFORM pg_temp.h_chk('autonomy stats helper: asking for a branch outside the manager''s own gives nothing', r = '[]'::jsonb, r::text);
+  FOR k IN 1..3 LOOP
+    r := pg_temp.act_run((ARRAY['aq_staff', 'aq_admin', 'admin_of_OTHER_org'])[k], format('SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public._home_autonomy_stats(ARRAY[%L]::uuid[]) t', q1), 0);
+    PERFORM pg_temp.h_chk('autonomy stats helper: ' || (ARRAY['front desk', 'the owner', 'another clinic''s admin'])[k] || ' gets nothing', r = '[]'::jsonb, r::text);
+  END LOOP;
+  r := pg_temp.act_run('anon', format('SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public._home_autonomy_stats(ARRAY[%L]::uuid[]) t', q1), 0);
+  PERFORM pg_temp.h_chk('autonomy stats helper: anon is denied', pg_temp.act_code(r) = 'raised:42501', r::text);
+END $aq$;
+
 -- ───────────────────────────── 4. REPORT ─────────────────────────────
 SELECT status || '|' || kind || '|' || caller || '|' || subject || '|' || detail
 FROM t_res WHERE kind <> 'OWN' AND NOT (kind = 'COVERAGE') AND NOT (status = 'PASS' AND :'verbose' = 'off') ORDER BY status, kind, caller, subject;
