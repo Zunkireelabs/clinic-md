@@ -20,13 +20,13 @@ export default function TodayCard() {
       <VStack gap={2}>
         <HStack justify="between" align="center"><span style={{ fontWeight: 600 }}>My patients today</span><Text color="secondary">{left} left</Text></HStack>
         {rows.map((r) => { const t = todayRow(r); return (
-          <HStack key={r.booking_id} gap={4} align="start" style={{ padding: '12px 0', borderTop: '1px solid var(--color-border)' }}>
+          <HStack key={r.booking_id} gap={3} align="start" wrap="wrap" style={{ padding: '12px 0', borderTop: '1px solid var(--color-border)' }}>
             <span style={{ flex: '0 0 72px', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{t.time}</span>
-            <VStack gap={1} style={{ flex: '1 1 auto', minWidth: 0 }}>
+            <VStack gap={1} style={{ flex: '1 1 220px', minWidth: 0 }}>
               <span><Link to={`/${orgSlug}/patients/${r.customer_id}`} style={{ fontWeight: 600, color: 'inherit', textDecoration: 'none' }}>{r.patient_name}</Link><Text color="secondary" style={{ display: 'inline' }}> · {t.what}</Text></span>
               {t.note ? <Text color="secondary">{t.note}</Text> : null}
             </VStack>
-            <HStack gap={1} wrap="wrap" justify="end">
+            <HStack gap={1} wrap="wrap" style={{ flex: '0 1 auto', marginLeft: 'auto', paddingLeft: 84 }}>
               {t.inChair ? <Badge variant="green" label="In chair" /> : null}
               {t.alerts.map((a, i) => <Badge key={i} variant={ALERT_TONE[a.severity] || 'blue'} label={a.text} />)}
               <Badge variant={t.form.tone} label={t.form.text} />

@@ -48,7 +48,7 @@ export function Row({ r, orgSlug, money, selected, onSelect }) {
         </HStack>
       </td>
       <td style={td} className="hidden sm:table-cell"><Text color="secondary">{r.phone || '—'}</Text></td>
-      <td style={td}>{nv ? <HStack gap={2} align="center">{nv.today ? <Badge variant="green" label="Today" /> : null}<span>{nv.text}</span></HStack> : <Text color="secondary">—</Text>}</td>
+      <td style={{ ...td, whiteSpace: 'nowrap' }}>{nv ? <HStack gap={2} align="center">{nv.today ? <Badge variant="green" label="Today" /> : null}<span>{nv.text}</span></HStack> : <Text color="secondary">—</Text>}</td>
       <td style={td} className="hidden sm:table-cell"><Text color="secondary">{shortDate(r.last_visit)}</Text></td>
       <td style={td} className="hidden md:table-cell"><Text color="secondary">{r.practitioner_name || '—'}</Text></td>
       {money ? <td style={td} className="hidden md:table-cell">{due ? <Badge variant="yellow" label={due} /> : <Text color="secondary">—</Text>}</td> : null}
