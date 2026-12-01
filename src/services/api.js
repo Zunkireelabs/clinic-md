@@ -4364,6 +4364,16 @@ export function getBookingDayCounts(branchId, startDate, endDate) {
   return promise;
 }
 
+// patient_alerts rows -> { [customer_id]: [{ text, severity, type }] }, blank text dropped.
+export function groupPatientAlerts(rows) {
+  const out = {};
+  for (const r of rows || []) {
+    const text = (r.text || '').trim();
+    if (text && r.customer_id) (out[r.customer_id] ||= []).push({ text, severity: r.severity || 'note', type: r.type });
+  }
+  return out;
+}
+
 export async function getCalendarBookings(branchId, startDate, endDate) {
   try {
     const resolvedBranchId = resolveBranchId(branchId);
@@ -4468,6 +4478,33 @@ export async function getCalendarBookings(branchId, startDate, endDate) {
         return undefined;
       }
     })().catch(() => undefined), 4000, undefined);
+    // Card alert chip: the patient's live chart alerts (patient_alerts, migration 019). One batched read, fail-open like notes:
+    // a missing table, an RLS refusal or a timeout leaves it undefined and the calendar falls back to the notes icon.
+    const patientAlertsPromise = failOpenAfter((async () => {
+      if (bookingCustomerIds.length === 0) return {};
+      try {
+        const rows = await inChunks(bookingCustomerIds, (ids) => supabase.from('patient_alerts').select('customer_id, text, severity, type').in('customer_id', ids).is('removed_at', null));
+        return groupPatientAlerts(rows);
+      } catch (e) {
+        console.warn('[API] getCalendarBookings: patient alerts lookup failed:', e.message);
+        return undefined;
+      }
+    })().catch(() => undefined), 4000, undefined);
+    // Check in (migration 041): arrived_at is read on its own so a database without 041 still loads the calendar (the column in the main
+    // select would fail the whole query). undefined = not available -> cards show no Arrived line.
+    const arrivedPromise = failOpenAfter((async () => {
+      const ids = (bookings || []).map(b => b.id);
+      if (ids.length === 0) return {};
+      try {
+        const rows = await inChunks(ids, (chunk) => supabase.from('bookings').select('id, arrived_at').in('id', chunk));
+        const out = {};
+        for (const r of rows) if (r.arrived_at) out[r.id] = r.arrived_at;
+        return out;
+      } catch (e) {
+        console.warn('[API] getCalendarBookings: arrived_at lookup failed:', e.message);
+        return undefined;
+      }
+    })().catch(() => undefined), 4000, undefined);
     // Same definition as getCustomerOutstandingBalance (what the payment modal bundles as "Previous due"): the same phone's
     // other DUE bookings (rendered visits owing money, via bookingMoney; future appointments are never due) in this branch,
     // excluding the booking itself and — as BookingActionModal does — its same-name/same-date unpaid "related treatments".
@@ -4538,13 +4575,15 @@ export async function getCalendarBookings(branchId, startDate, endDate) {
         }
       }
     }
-    const [patientNotesByCustomer, previousDueByBooking] = await Promise.all([patientNotesPromise, previousDuePromise]);
+    const [patientNotesByCustomer, previousDueByBooking, alertsByCustomer, arrivedByBooking] = await Promise.all([patientNotesPromise, previousDuePromise, patientAlertsPromise, arrivedPromise]);
     const bookingsWithNewFlag = (bookings || []).map(b => ({
       ...b,
       isNewCustomer: !historyFailed && !!b.customer_id && firstBookingIdByCustomer[b.customer_id] === b.id,
       // undefined (not null/0) when the lookup failed, so the UI shows nothing rather than a false "no alerts / no due".
       patientNotes: patientNotesByCustomer ? (patientNotesByCustomer[b.customer_id] || null) : undefined,
       previousDue: previousDueByBooking ? (previousDueByBooking[b.id] || null) : undefined,
+      patientAlerts: alertsByCustomer ? (alertsByCustomer[b.customer_id] || []) : undefined,
+      arrived_at: arrivedByBooking ? (arrivedByBooking[b.id] || null) : undefined,
     }));
 
     // A dentist who's since been deactivated or moved to a different branch can still be
