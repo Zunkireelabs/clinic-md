@@ -190,4 +190,6 @@ done
 
 mv "$TMP" "$USERS_FILE"
 trap - EXIT
+# CMD-180: demo Team data (phones, schedules, one person on leave, one not checked in) when migration 028 is applied; the file checks that itself and is LOCAL-only
+if [ -f "$REPO_ROOT/scripts/local-seed-team.sql" ]; then "${PSQL[@]}" -f "$REPO_ROOT/scripts/local-seed-team.sql" || echo "==> local-seed-team.sql failed (continuing)" >&2; fi
 echo "==> Local test users ready on $DB_HOST (passwords in ${USERS_FILE#$REPO_ROOT/}, not shown)"
