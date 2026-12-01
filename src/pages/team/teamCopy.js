@@ -1,5 +1,7 @@
 // Words and small helpers for the Team schedule screens (CMD-185). Dates are Gregorian 'YYYY-MM-DD' strings (Nepali dates are a follow-up for the whole app).
 // Weekday numbers follow the database: 0 = Sunday ... 6 = Saturday.
+import { to12hShort } from '../../services/bookingTransformers';
+
 export const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -18,9 +20,8 @@ export function weekLabel(start) {
   return m1 === m2 ? `${d1} – ${d2} ${MONTHS[m2 - 1]} ${y2}` : `${d1} ${MONTHS[m1 - 1]} – ${d2} ${MONTHS[m2 - 1]} ${y2}`;
 }
 
-/** '09:00:00' -> '9', '18:30:00' -> '6:30' (the board's "9–5" and "10–6:30": no am/pm in the grid). */
-export const hourText = (t) => { const [h, m] = t.split(':').map(Number); return `${h % 12 === 0 ? 12 : h % 12}${m ? `:${String(m).padStart(2, '0')}` : ''}`; };
-export const shortRange = (st, en) => (st && en ? `${hourText(st)}–${hourText(en)}` : '');
+/** '09:00:00' -> '9 am', '18:30:00' -> '6:30 pm'; a cell reads '10 am–6 pm' (am/pm always: '10–6' was ambiguous). */
+export const shortRange = (st, en) => (st && en ? `${to12hShort(st)}–${to12hShort(en)}` : '');
 /** '09:00:00' -> '9:00 am' (dialogs and sentences). */
 export const clock12 = (t) => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`; };
 export const hhmm = (t) => (t ? t.slice(0, 5) : '');

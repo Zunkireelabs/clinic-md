@@ -21,7 +21,10 @@ const TeamAttendancePage = React.lazy(() => import("pages/team/attendance/Attend
 const TeamAttendanceMonthPage = React.lazy(() => import("pages/team/attendance/MonthPage"));
 const TeamShell = React.lazy(() => import("pages/team/TeamShell"));
 const TeamEntry = React.lazy(() => import("pages/team/TeamEntry"));
+import { AGENTS_ROLES, TEAM_MANAGE_ROLES, TEAM_ME_ROLES } from "navigation/teamRoutes";
 const TeamLeavePage = React.lazy(() => import("pages/team/leave/LeavePage"));
+const TeamPeoplePage = React.lazy(() => import("pages/team/people/PeoplePage"));
+const TeamPersonPage = React.lazy(() => import("pages/team/people/PersonPage"));
 import PhoneEntry from "pages/consultation/PhoneEntry";
 import PhoneGate from "pages/consultation/PhoneGate";
 import PhonePair from "pages/consultation/PhonePair";
@@ -158,7 +161,7 @@ const AppRoutes = () => {
         {/* Agents -> Activity (CMD-172), reached from Home's "See all agent activity". Practitioners are refused here and in the database (42501). */}
         <Route path="/:orgSlug/agents/activity" element={
           <TenantWrapper>
-            <ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer']}>
+            <ProtectedRoute allowedRoles={AGENTS_ROLES}>
               <React.Suspense fallback={null}><TeamShell><AgentActivityPage /></TeamShell></React.Suspense>
             </ProtectedRoute>
           </TenantWrapper>
@@ -166,13 +169,20 @@ const AppRoutes = () => {
 
         {/* Team (CMD-185): Schedule for managers, the owner and read-only viewers; My work for everyone. /team forwards to the right one. Leave (CMD-191) is for managers, the owner and viewers; everyone else reaches it through My leave on My work. */}
         <Route path="/:orgSlug/team" element={
-          <TenantWrapper><ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer', 'practitioner']}><React.Suspense fallback={null}><TeamEntry /></React.Suspense></ProtectedRoute></TenantWrapper>
+          <TenantWrapper><ProtectedRoute allowedRoles={TEAM_ME_ROLES}><React.Suspense fallback={null}><TeamEntry /></React.Suspense></ProtectedRoute></TenantWrapper>
+        } />
+        {/* People (CMD-195): managers, the owner and viewers see the list; staff and practitioners get a short "Team is for managers" page with a link to My work. */}
+        <Route path="/:orgSlug/team/people" element={
+          <TenantWrapper><ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer', 'practitioner']}><React.Suspense fallback={null}><TeamShell><TeamPeoplePage /></TeamShell></React.Suspense></ProtectedRoute></TenantWrapper>
+        } />
+        <Route path="/:orgSlug/team/people/:key" element={
+          <TenantWrapper><ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer', 'practitioner']}><React.Suspense fallback={null}><TeamShell><TeamPersonPage /></TeamShell></React.Suspense></ProtectedRoute></TenantWrapper>
         } />
         <Route path="/:orgSlug/team/schedule" element={
-          <TenantWrapper><ProtectedRoute allowedRoles={['manager', 'admin', 'admin_viewer']}><React.Suspense fallback={null}><TeamShell><TeamSchedulePage /></TeamShell></React.Suspense></ProtectedRoute></TenantWrapper>
+          <TenantWrapper><ProtectedRoute allowedRoles={TEAM_MANAGE_ROLES}><React.Suspense fallback={null}><TeamShell><TeamSchedulePage /></TeamShell></React.Suspense></ProtectedRoute></TenantWrapper>
         } />
         <Route path="/:orgSlug/team/leave" element={
-          <TenantWrapper><ProtectedRoute allowedRoles={['manager', 'admin', 'admin_viewer']}><React.Suspense fallback={null}><TeamShell><TeamLeavePage /></TeamShell></React.Suspense></ProtectedRoute></TenantWrapper>
+          <TenantWrapper><ProtectedRoute allowedRoles={TEAM_MANAGE_ROLES}><React.Suspense fallback={null}><TeamShell><TeamLeavePage /></TeamShell></React.Suspense></ProtectedRoute></TenantWrapper>
         } />
         <Route path="/:orgSlug/team/attendance" element={
           <TenantWrapper><ProtectedRoute allowedRoles={['manager', 'admin', 'admin_viewer']}><React.Suspense fallback={null}><TeamShell><TeamAttendancePage /></TeamShell></React.Suspense></ProtectedRoute></TenantWrapper>
@@ -181,7 +191,7 @@ const AppRoutes = () => {
           <TenantWrapper><ProtectedRoute allowedRoles={['manager', 'admin', 'admin_viewer']}><React.Suspense fallback={null}><TeamShell><TeamAttendanceMonthPage /></TeamShell></React.Suspense></ProtectedRoute></TenantWrapper>
         } />
         <Route path="/:orgSlug/team/me" element={
-          <TenantWrapper><ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer', 'practitioner']}><React.Suspense fallback={null}><TeamShell><TeamMyWorkPage /></TeamShell></React.Suspense></ProtectedRoute></TenantWrapper>
+          <TenantWrapper><ProtectedRoute allowedRoles={TEAM_ME_ROLES}><React.Suspense fallback={null}><TeamShell><TeamMyWorkPage /></TeamShell></React.Suspense></ProtectedRoute></TenantWrapper>
         } />
 
         {/* Doctor consultation for a booking (flag-gated). admin_viewer is read-only, so excluded. */}

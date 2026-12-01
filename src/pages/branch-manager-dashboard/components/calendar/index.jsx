@@ -155,7 +155,8 @@ const OperationalCalendar = ({ branchId }) => {
   }, [deepLinkBookingId, branchId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useGoTodaySignal(goToday);
-  useCalendarShortcuts({ goToday, goPrev, goNext, setViewMode, handleNewBooking, setTipOpen });
+  const canCreate = profile?.role !== 'admin_viewer'; // read-only viewers never create bookings
+  useCalendarShortcuts({ goToday, goPrev, goNext, setViewMode, handleNewBooking: canCreate ? handleNewBooking : () => {}, setTipOpen });
 
   // ── Dentist/chair column reorder ────────────────────────────
   // Gates both onDentistReorder and onChairReorder below. Branch-scoped:
@@ -235,7 +236,7 @@ const OperationalCalendar = ({ branchId }) => {
             selectedPositions={selectedPositions}
             setSelectedPositions={setSelectedPositions}
             calendarPositionOptions={calendarPositionOptions}
-            onNewBooking={handleNewBooking}
+            onNewBooking={canCreate ? handleNewBooking : undefined}
             branchId={branchId}
           />
 
@@ -254,7 +255,7 @@ const OperationalCalendar = ({ branchId }) => {
                   onBookingClick={handleBookingClick}
                   onBookingResize={handleBookingResize}
                   onMultiDrag={(getter) => { getSelectedBookingsRef.current = getter; }}
-                  onEmptySlotClick={handleEmptySlotClick}
+                  onEmptySlotClick={canCreate ? handleEmptySlotClick : undefined}
                   currentDate={currentDate}
                   viewMode={viewMode}
                   columnMode={columnMode}
@@ -266,7 +267,7 @@ const OperationalCalendar = ({ branchId }) => {
                   onChairReorder={canReorderDentists ? handleChairReorder : undefined}
                   blockOccurrences={calendarData.blockOccurrences}
                   overlapOccurrences={overlapOccurrences}
-                  onDragCreate={handleDragCreate}
+                  onDragCreate={canCreate ? handleDragCreate : undefined}
                   onDeleteManualBlock={setBlockDeleteRequest}
                   onResizeManualBlock={handleResizeManualBlock}
                   draftGhost={(quickCreateSlot || blockPanelOpen) && !draftGhost?.hidden ? draftGhost : null}

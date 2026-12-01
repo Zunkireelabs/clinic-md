@@ -87,7 +87,7 @@ const TreatmentSelection = ({ selectedTreatment, onTreatmentSelect, selectedBran
             </h1>
           </div>
           <p className="font-body font-body-normal text-text-secondary">
-            Step 2 of 5 - Complete your spa booking journey
+            Step 2 of 5 - Complete your booking journey
           </p>
         </div>
       )}
@@ -127,7 +127,7 @@ const TreatmentSelection = ({ selectedTreatment, onTreatmentSelect, selectedBran
                 </h1>
               </div>
               <p className="font-body font-body-normal text-text-secondary">
-                Step 2 of 5 - Complete your spa booking journey
+                Step 2 of 5 - Complete your booking journey
               </p>
             </div>
             <div className="relative mb-3">

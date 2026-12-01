@@ -58,6 +58,14 @@ export const getSafeRedirect = (from, orgSlug) => {
   return `${pathname}${rest}`;
 };
 
+// A deactivated login (users.is_active = false, migration 037) can no longer read its own users row, so the profile fetch finds NO row. That is told apart from a network
+// or server error (which keeps the session and retries): "no row" signs the person out with a short message the login page shows once (CMD-195).
+const NO_PROFILE = { noProfile: true };
+const ACCESS_OFF_KEY = 'clinicmd.accessOff';
+export const accessOffMessage = (clinic) => `Your access to ${clinic || 'this clinic'} was turned off. Ask the owner.`;
+const markAccessOff = (clinic) => { try { sessionStorage.setItem(ACCESS_OFF_KEY, accessOffMessage(clinic)); } catch { /* private mode: the sign-out still happens */ } };
+export const takeAccessOff = () => { try { const m = sessionStorage.getItem(ACCESS_OFF_KEY); sessionStorage.removeItem(ACCESS_OFF_KEY); return m; } catch { return null; } };
+
 /**
  * Fetch a user's staff profile from public.users with branch name.
  *
@@ -80,6 +88,7 @@ async function fetchProfile(userId, accessToken) {
           'Accept': 'application/vnd.pgrst.object+json',
         },
       });
+      if (res.status === 406) return NO_PROFILE; // PostgREST: an object request that matched no row
       if (!res.ok) {
         const body = await res.text();
         console.error('[Auth] Profile fetch failed:', res.status, body);
@@ -95,6 +104,7 @@ async function fetchProfile(userId, accessToken) {
       .eq('id', userId)
       .single();
 
+    if (error?.code === 'PGRST116') return NO_PROFILE; // no row
     if (error) {
       console.error('[Auth] Profile fetch error:', error.message);
       return null;
@@ -137,6 +147,12 @@ export const AuthProvider = ({ children }) => {
         data.session.access_token
       );
 
+      if (userProfile === NO_PROFILE) {
+        markAccessOff(null);
+        await supabase.auth.signOut();
+        setUser(null); setProfile(null); setLoading(false);
+        return { user: null, profile: null };
+      }
       setUser(data.user);
       setProfile(userProfile);
       setLoading(false);
@@ -222,7 +238,10 @@ export const AuthProvider = ({ children }) => {
 
     // No explicit token — supabase client uses localStorage session
     fetchProfile(user.id)
-      .then((p) => { if (!cancelled) setProfile(p); })
+      .then((p) => {
+        if (cancelled) return;
+        if (p === NO_PROFILE) { markAccessOff(profile?.organizations?.name); setProfile(null); signOut(); } else setProfile(p);
+      })
       .finally(() => { if (!cancelled) setLoading(false); });
 
     return () => { cancelled = true; };

@@ -110,7 +110,7 @@ describe('setupSteps (Setup checklist, CMD-162)', () => {
     const r = setupSteps({ done: 4, total: 5, steps: [
       step('hours', true, { branches: [{ name: 'Lalitpur', open: '09:00', close: '18:00' }] }), step('services', true, { count: 42 }), step('team', true, { people: 5, dentists: 3, linked: 3 }),
       step('channels', true, { channels: ['sms', 'whatsapp'] }), step('reminders', false, { agent_on: false, playbooks: [] })] });
-    expect(r[0].text).toBe('Lalitpur · 9:00 to 6:00');
+    expect(r[0].text).toBe('Lalitpur · 9 am to 6 pm');
     expect(r[1].text).toBe('42 services');
     expect(r[2].text).toBe('5 people · 3 dentists linked to their logins');
     expect(r[3].text).toBe('SMS, WhatsApp');

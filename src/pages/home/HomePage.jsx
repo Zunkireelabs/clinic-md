@@ -24,6 +24,7 @@ import AutonomyCard from './components/AutonomyCard';
 import { NeedsCard, WhoActed, SmallButton, MainButton, useRun, timeOf } from './components/cards';
 import './home.css';
 import { PAUSE, homeRole, notConfirmedSub, pausedAtLabel, tomorrowLine, greetingWord, greetingName, countLine, numberLabel, activitySentence, sinceLabel, shortClock, agentLabel, dayWord, reasonLabel, channelLabel, attendanceBadge, dueText, notCheckedIn, teamRowFor } from './homeCopy';
+import { to12hShort } from '../../services/bookingTransformers';
 
 
 // No Open/View conversation button yet: there is no Inbox route. It comes back with the Inbox (CMD-165).
@@ -121,7 +122,7 @@ function TodayManager({ d, team }) {
       <VStack gap={3}>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
           <Tile label="Bookings" value={t.bookings} sub={`${t.confirmed} confirmed`} />
-          {t.chairs_in_use_pct != null ? <Tile label="Chairs in use" value={`${t.chairs_in_use_pct}%`} sub={t.open_time ? `${t.chairs} chairs, ${shortClock(t.open_time)} to ${shortClock(t.close_time)}` : `${t.chairs} chairs`} /> : null}
+          {t.chairs_in_use_pct != null ? <Tile label="Chairs in use" value={`${t.chairs_in_use_pct}%`} sub={t.open_time ? `${t.chairs} chairs, ${to12hShort(t.open_time)} to ${to12hShort(t.close_time)}` : `${t.chairs} chairs`} /> : null}
           {t.collected != null ? <Tile label="Collected so far" value={npr(t.collected)} sub={`of ${npr(t.expected)} expected`} /> : null}
           <Tile label="Not confirmed" value={t.not_confirmed} sub={notConfirmedSub(t.not_confirmed)} />
         </div>
@@ -153,7 +154,8 @@ function TodayOwner({ d }) {
 
 // Owner, new clinic (board HomeOwnerEmpty): while setup is open and no branch has a booking today, the branch rows give way to the board's first-use card.
 const noBookingsYet = (d, setupOpen) => !!(setupOpen && d?.view === 'owner' && (d.branches || []).every((b) => !b.bookings) && !(d.my_patients?.rows || []).length);
-function Today({ section, role, branchName, setupOpen, team }) {
+export function Today({ section, role, branchName, setupOpen, team }) {
+  const { profile } = useAuth();
   const d = section.data; const rows = d?.rows || [];
   const firstUse = noBookingsYet(d, setupOpen);
   const empty = firstUse || (d && (role === 'front_desk' || role === 'practitioner') && rows.length === 0);
@@ -161,7 +163,7 @@ function Today({ section, role, branchName, setupOpen, team }) {
   return (
     <VStack gap={3}>
       <SectionHead title={title} right={<a className="home-link" href="?view=calendar"><Text weight="semibold">{role === 'practitioner' ? 'Open my column' : 'Open calendar'}</Text></a>} />
-      <SectionState skeleton={<TodaySkeleton />} section={section} isEmpty={empty} errorTitle="Today's schedule did not load" errorText="Your bookings are safe. This is a connection problem on our side." errorExtra={<Button size="sm" variant="ghost" label="Open calendar" href="?view=calendar" />} emptyTitle={firstUse ? 'No bookings yet' : 'No more patients today'} emptyIcon={firstUse ? 'Calendar' : 'Moon'} emptyTone="gray" emptyActions={firstUse ? <MainButton label="New booking" href="?view=calendar" /> : undefined} emptyText={firstUse ? 'Bookings made by your team, online or by agents will appear here.' : d && role === 'practitioner' && tomorrowLine(d.tomorrow_total, d.tomorrow_first) ? tomorrowLine(d.tomorrow_total, d.tomorrow_first) : d ? `${d.seen_today} seen, ${d.no_shows_today} no-show. Tomorrow has ${d.tomorrow_total} bookings, ${d.tomorrow_confirmed} of them confirmed.` : undefined}>
+      <SectionState skeleton={<TodaySkeleton />} section={section} isEmpty={empty} errorTitle="Today's schedule did not load" errorText="Your bookings are safe. This is a connection problem on our side." errorExtra={<Button size="sm" variant="ghost" label="Open calendar" href="?view=calendar" />} emptyTitle={firstUse ? 'No bookings yet' : 'No more patients today'} emptyIcon={firstUse ? 'Calendar' : 'Moon'} emptyTone="gray" emptyActions={firstUse && profile?.role !== 'admin_viewer' ? <MainButton label="New booking" href="?view=calendar" /> : undefined} emptyText={firstUse ? 'Bookings made by your team, online or by agents will appear here.' : d && role === 'practitioner' && tomorrowLine(d.tomorrow_total, d.tomorrow_first) ? tomorrowLine(d.tomorrow_total, d.tomorrow_first) : d ? `${d.seen_today} seen, ${d.no_shows_today} no-show. Tomorrow has ${d.tomorrow_total} booking${d.tomorrow_total === 1 ? '' : 's'}, ${d.tomorrow_confirmed} of them confirmed.` : undefined}>
         {d?.view === 'manager' ? <TodayManager d={d} team={team} /> : d?.view === 'owner' ? <TodayOwner d={d} /> : <Card padding={4}><TodayRows rows={rows} /></Card>}
       </SectionState>
       {d?.view === 'owner' && d.my_patients ? (
@@ -205,7 +207,7 @@ export default function HomePage() {
   const role = homeRole(profile?.role);
   const home = useHomeData(branchId, role === 'owner', role === 'manager');
   const now = useMemo(() => new Date(), []);
-  const attention = role === 'manager' ? notCheckedIn(home.team.data) : []; // a failed team_day only drops these cards and the badges, never another section
+  const attention = role === 'manager' ? notCheckedIn(home.team.data).filter((t) => t.user_id !== profile?.id) : []; // own row never nags; a failed team_day only drops these cards and the badges, never another section
   const needsCount = home.needsYou.data ? home.needsYou.data.length + attention.length : null;
   const line = countLine({ role, now, counts: home.counts.data, needsCount, branchName });
   const num = home.number.data ? numberLabel(role, home.number.data, isOverall) : null;

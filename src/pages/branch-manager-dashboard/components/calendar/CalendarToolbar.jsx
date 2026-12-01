@@ -281,7 +281,7 @@ const CalendarToolbar = ({
                   ['K / →', viewMode === '4day' ? 'Next 4 days' : 'Next day'],
                   ['D', 'Day view'],
                   ['F', '4-Day view'],
-                  ['N', 'New booking'],
+                  ...(onNewBooking ? [['N', 'New booking']] : []),
                   ['Esc', 'Close popover, menu or panel'],
                   ['?', 'Show / hide this list'],
                 ].map(([key, label]) => (
@@ -375,6 +375,7 @@ const CalendarToolbar = ({
             </button>
           ))}
         </div>
+        {onNewBooking ? (
         <button
           type="button"
           onClick={onNewBooking}
@@ -385,6 +386,7 @@ const CalendarToolbar = ({
           <Icon name="Plus" size={14} />
           New booking
         </button>
+        ) : null}
       </div>
     </div>
   );

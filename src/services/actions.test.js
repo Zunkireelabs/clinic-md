@@ -36,7 +36,7 @@ describe('runAction', () => {
       'message.retry',
       'patient.archive', 'patient.create', 'patient.erase', 'patient.restore', 'patient.undo', 'patient.update',
       'playbook.set_enabled', 'playbook.set_level',
-      'team.clear_day', 'team.copy_week', 'team.set_day', 'team.set_pattern',
+      'team.add_person', 'team.clear_day', 'team.copy_week', 'team.deactivate', 'team.reactivate', 'team.set_day', 'team.set_pattern', 'team.update_profile',
       'undo',
     ]);
   });

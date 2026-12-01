@@ -5,19 +5,20 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useBranch } from '../../contexts/BranchContext';
 import { NEW_AREAS, getVisibleTabs } from '../branch-manager-dashboard/components/Area/areaTabsRegistry';
 
-// shortcut: these two open the old dashboard pages until their replacements ship: Practitioners -> CMD-195, Payroll -> CMD-197. Delete each entry with its ticket.
-// Attendance is the new screen (CMD-196): the old dashboard view=attendance entry becomes the /team/attendance tab, in the same place in the strip.
-const OLD_LABELS = { dentists: 'Practitioners', payroll: 'Payroll' };
+// shortcut: Payroll opens the old dashboard page until its replacement ships (CMD-197). Delete the entry with its ticket.
+// Attendance is the new screen (CMD-196): the old dashboard view=attendance entry becomes the /team/attendance tab. The old Practitioners page is dropped (People, CMD-195, replaces it).
+const OLD_LABELS = { payroll: 'Payroll' };
 
 /**
  * The Team tab strip (boards: People | Schedule | Leave | Attendance). A tab whose screen does not exist yet is hidden, not a dead link:
- * People and Attendance have no screen, Leave appears once pages/team/leave/LeavePage.jsx exists (CMD-191).
+ * People (CMD-195) replaces the old Practitioners page, so that old entry is dropped; Attendance has no screen yet, Leave appears once pages/team/leave/LeavePage.jsx exists (CMD-191).
  */
 // oldViews: the dashboard `?view=` pages this role can open today (same role/branch gates as the old Team area).
 export const teamTabs = ({ canManage, oldViews = [] }) => [
+  { key: 'people', label: 'People', path: 'people', visible: canManage },
   { key: 'schedule', label: 'Schedule', path: 'schedule', visible: canManage },
   { key: 'leave', label: 'Leave', path: 'leave', visible: canManage && !!LeavePage },
-  ...oldViews.map((v) => (v === 'attendance'
+  ...oldViews.filter((v) => v !== 'dentists').map((v) => (v === 'attendance'
     ? { key: v, label: 'Attendance', path: 'attendance', visible: canManage }
     : { key: v, label: OLD_LABELS[v] || v, path: `../dashboard?view=${v}`, visible: canManage })),
 ];

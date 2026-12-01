@@ -11,21 +11,21 @@ const CustomerCommunicationPanel = ({ booking, onSendMessage, isLoading }) => {
 
   const messageTemplates = {
     confirmation: {
-      sms: `Hi ${booking.customerName}, your spa appointment is confirmed for ${booking.date} at ${booking.time}. Treatment: ${booking.treatment}. See you soon! - ClinicMD`,
+      sms: `Hi ${booking.customerName}, your dental appointment is confirmed for ${booking.date} at ${booking.time}. Treatment: ${booking.treatment}. See you soon! - ClinicMD`,
       email: {
         subject: 'Booking Confirmation - ClinicMD',
-        body: `Dear ${booking.customerName},\n\nYour spa appointment has been confirmed:\n\nTreatment: ${booking.treatment}\nDate: ${booking.date}\nTime: ${booking.time}\nDuration: ${booking.duration}\nBranch: ${booking.branch}\n\nWe look forward to serving you!\n\nBest regards,\nClinicMD Team`
+        body: `Dear ${booking.customerName},\n\nYour dental appointment has been confirmed:\n\nTreatment: ${booking.treatment}\nDate: ${booking.date}\nTime: ${booking.time}\nDuration: ${booking.duration}\nBranch: ${booking.branch}\n\nWe look forward to serving you!\n\nBest regards,\nClinicMD Team`
       }
     },
     reminder: {
-      sms: `Reminder: Your spa appointment is tomorrow at ${booking.time}. Treatment: ${booking.treatment} at ${booking.branch}. Call us if you need to reschedule. - ClinicMD`,
+      sms: `Reminder: Your dental appointment is tomorrow at ${booking.time}. Treatment: ${booking.treatment} at ${booking.branch}. Call us if you need to reschedule. - ClinicMD`,
       email: {
         subject: 'Appointment Reminder - ClinicMD',
         body: `Dear ${booking.customerName},\n\nThis is a friendly reminder about your upcoming appointment:\n\nTreatment: ${booking.treatment}\nDate: ${booking.date}\nTime: ${booking.time}\nBranch: ${booking.branch}\n\nPlease arrive 15 minutes early. If you need to reschedule, please contact us.\n\nBest regards,\nClinicMD Team`
       }
     },
     cancellation: {
-      sms: `Your spa appointment for ${booking.date} at ${booking.time} has been cancelled. We apologize for any inconvenience. Please call us to reschedule. - ClinicMD`,
+      sms: `Your dental appointment for ${booking.date} at ${booking.time} has been cancelled. We apologize for any inconvenience. Please call us to reschedule. - ClinicMD`,
       email: {
         subject: 'Appointment Cancellation - ClinicMD',
         body: `Dear ${booking.customerName},\n\nWe regret to inform you that your appointment has been cancelled:\n\nTreatment: ${booking.treatment}\nDate: ${booking.date}\nTime: ${booking.time}\n\nWe apologize for any inconvenience. Please contact us to reschedule at your convenience.\n\nBest regards,\nClinicMD Team`
