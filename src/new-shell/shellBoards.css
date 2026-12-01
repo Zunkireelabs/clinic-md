@@ -7,4 +7,4 @@
 .astryx-side-nav > div:nth-child(3) { padding: 0 12px 16px !important; }
 .astryx-side-nav-item { height: 36px !important; padding-inline: 10px !important; gap: 10px !important; border-radius: 10px !important; font-weight: 500 !important; color: var(--color-text-secondary) !important; }
 .astryx-side-nav-item[data-selected] { color: var(--color-text-primary) !important; }
-.astryx-side-nav button, .astryx-side-nav button span, .astryx-side-nav a { line-height: 1.45 !important; } /* Astryx's reset sets buttons to 'normal'; the board inherits 1.45 */
+.astryx-side-nav button, .astryx-side-nav button span, .astryx-side-nav a, .astryx-side-nav a * { line-height: 1.45 !important; } /* Astryx's reset sets buttons to 'normal'; the board inherits 1.45 */
