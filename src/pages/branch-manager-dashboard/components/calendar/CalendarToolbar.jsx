@@ -69,16 +69,16 @@ const CalendarToolbar = ({
           onClick={goToday}
           title="Today (T)"
           aria-keyshortcuts="t"
-          className={`${ctl} px-3 text-text-primary hover:bg-black/10`}
+          className={`${ctl} px-3 shrink-0 text-text-primary hover:bg-black/10`}
           style={{ background: 'rgba(0,0,0,0.06)' }}
         >
           Today
         </button>
-        <button onClick={goPrev} className={`${ctl} w-9 flex items-center justify-center text-[#474747] hover:bg-black/5`} aria-label="Previous"
+        <button onClick={goPrev} className={`${ctl} w-9 shrink-0 flex items-center justify-center text-[#474747] hover:bg-black/5`} aria-label="Previous"
           title={viewMode === '4day' ? 'Previous 4 days (J or ←)' : 'Previous day (J or ←)'} aria-keyshortcuts="j ArrowLeft">
           <Icon name="ChevronLeft" size={18} />
         </button>
-        <button onClick={goNext} className={`${ctl} w-9 flex items-center justify-center text-[#474747] hover:bg-black/5`} aria-label="Next"
+        <button onClick={goNext} className={`${ctl} w-9 shrink-0 flex items-center justify-center text-[#474747] hover:bg-black/5`} aria-label="Next"
           title={viewMode === '4day' ? 'Next 4 days (K or →)' : 'Next day (K or →)'} aria-keyshortcuts="k ArrowRight">
           <Icon name="ChevronRight" size={18} />
         </button>
@@ -104,7 +104,7 @@ const CalendarToolbar = ({
       <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 ml-auto sm:min-w-0">
         {/* By practitioner / By chair */}
         {enableChairs && (
-          <div className="relative" ref={groupRef}>
+          <div className="relative shrink-0" ref={groupRef}>
             <button type="button" onClick={() => setGroupOpen(prev => !prev)} aria-haspopup="listbox" aria-expanded={groupOpen}
               className={`${ctl} inline-flex items-center gap-1.5 px-3 bg-surface text-text-primary whitespace-nowrap`} style={{ border: `1px solid ${LINE}` }}>
               {columnMode === 'chair' ? `By ${locationLabel.toLowerCase()}` : 'By practitioner'}
@@ -166,7 +166,7 @@ const CalendarToolbar = ({
         )}
 
         {/* View segment */}
-        <div role="group" aria-label="View" className="flex items-center p-0.5 gap-0.5 rounded-[10px]" style={{ background: 'rgba(0,0,0,0.06)' }}>
+        <div role="group" aria-label="View" className="shrink-0 flex items-center p-0.5 gap-0.5 rounded-[10px]" style={{ background: 'rgba(0,0,0,0.06)' }}>
           {views.map(v => {
             const live = v.key === 'day' || v.key === '4day';
             const on = live && viewMode === v.key;
@@ -187,8 +187,8 @@ const CalendarToolbar = ({
         </div>
 
         {/* ⋯ : who is away + shortcuts */}
-        <div className="relative" ref={tipRef}>
-          <button type="button" onClick={() => setTipOpen(prev => !prev)} className={`${ctl} w-9 flex items-center justify-center text-[#474747] hover:bg-black/5`}
+        <div className="relative shrink-0" ref={tipRef}>
+          <button type="button" onClick={() => setTipOpen(prev => !prev)} className={`${ctl} w-9 shrink-0 flex items-center justify-center text-[#474747] hover:bg-black/5`}
             aria-label="Calendar options: shortcuts and drag-and-drop tips" title="Shortcuts (?)" aria-keyshortcuts="?" aria-expanded={tipOpen}>
             <Icon name="MoreHorizontal" size={18} />
           </button>
@@ -235,7 +235,7 @@ const CalendarToolbar = ({
 
         {onNewBooking ? (
           <button type="button" onClick={onNewBooking} title="New booking (N)" aria-keyshortcuts="n"
-            className={`${ctl} inline-flex items-center gap-1.5 px-3 text-white whitespace-nowrap hover:opacity-90`} style={{ background: '#1b1b1b' }}>
+            className={`${ctl} inline-flex shrink-0 items-center gap-1.5 px-3 text-white whitespace-nowrap hover:opacity-90`} style={{ background: '#1b1b1b' }}>
             <Icon name="Plus" size={16} />
             New booking
           </button>

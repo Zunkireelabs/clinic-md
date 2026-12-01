@@ -239,8 +239,10 @@ export function BookingHoverLayer() {
       ref={tooltipRef}
       onPointerEnter={() => { clearTimeout(closeTimer); }}
       onPointerLeave={scheduleClose}
-      className="fixed z-dropdown"
+      className="fixed z-dropdown cal-board"
       style={{
+        // portalled to <body>, so it must opt back into the board's font and leading (Inter / line-height normal otherwise)
+        fontFamily: 'var(--font-family-body)',
         top: pos?.top ?? 0, left: pos?.left ?? 0, width: 320,
         visibility: hiddenUntilPlaced ? 'hidden' : 'visible',
         opacity: shown || reduce ? 1 : 0,
