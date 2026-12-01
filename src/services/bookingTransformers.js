@@ -7,6 +7,9 @@ export function to12h(timeStr) {
   return `${h12}:${String(m).padStart(2, '0')} ${period}`;
 }
 
+/** '10:00:00' -> '10 am', '18:30:00' -> '6:30 pm' (no :00; shift cells, branch hours). */
+export const to12hShort = (timeStr) => to12h(timeStr).replace(':00 ', ' ');
+
 function formatNPR(amount) {
   return `NPR ${Number(amount).toLocaleString('en-IN')}`;
 }
