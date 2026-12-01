@@ -8,6 +8,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { useToast } from '@astryxdesign/core/Toast';
 import { runAction } from '../../../services/actions';
+import { actionError } from './peopleCopy';
 
 // Edit profile (board TeamPerson*, "Edit profile"). A profile: name, title, gender, specialties, takes bookings. A login with no profile: name and phone only.
 // A phone is saved on the person's login, so a profile with no login has none to edit (dentists is readable by anon).
@@ -41,7 +42,7 @@ export default function EditProfileDrawer({ person, isOpen, onClose, onDone }) {
       ? { ...base, ...fields, title: title.trim(), gender, specialties: split(spec), takesBookings: takes }
       : { ...base, ...fields });
     setBusy(false);
-    if (!r.ok) { setError(r.error?.message || 'Could not save. Nothing was changed.'); return; }
+    if (!r.ok) { setError(actionError(r.error, 'Could not save. Nothing was changed.')); return; }
     toast({ body: 'Profile saved' });
     onDone?.(r); onClose?.();
   };

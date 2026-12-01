@@ -4,6 +4,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { Text } from '@astryxdesign/core/Text';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { resetPin } from '../../../services/teamApi';
+import { actionError } from './peopleCopy';
 
 // Reset PIN (board TeamPin). OWNER only (the database refuses anyone else). Two steps so a stray click never changes a PIN: confirm, then the new temporary PIN is shown ONCE.
 // The PIN lives only in this component's state while the dialog is open; it is never stored, logged or put in the URL. After 5 wrong tries a PIN locks for 15 minutes (022).
@@ -19,7 +20,7 @@ export default function ResetPinDialog({ person, isOpen, onClose }) {
     setBusy(true); setError(null);
     const r = await resetPin(person.user_id);
     setBusy(false);
-    if (r.error || !r.pin) { setError(r.error?.message || 'Could not reset the PIN. Nothing was changed.'); return; }
+    if (r.error || !r.pin) { setError(actionError(r.error, 'Could not reset the PIN. Nothing was changed.')); return; }
     setPin(r.pin); setStep('shown');
   };
   const close = () => { setPin(null); onClose?.(); };

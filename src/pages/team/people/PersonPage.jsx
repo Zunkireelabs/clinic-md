@@ -21,7 +21,7 @@ import { FrontDeskLink } from './PeoplePage';
 import EditProfileDrawer from './EditProfileDrawer';
 import DeactivateDialog from './DeactivateDialog';
 import ResetPinDialog from './ResetPinDialog';
-import { accessLabel, initials, loginChip, parsePersonKey, subLine, todayChip } from './peopleCopy';
+import { accessLabel, actionError, initials, loginChip, parsePersonKey, subLine, todayChip } from './peopleCopy';
 import '../../home/home.css';
 
 // Team > Person (CMD-195; boards TeamPersonOwner, TeamPersonManager, TeamPersonReadOnly, TeamDeactivate, TeamPin). Cut on purpose (lead): Attendance and Pay (CMD-196 / 197), Performance,
@@ -92,7 +92,7 @@ function Person({ ids }) {
 
   const toggleActive = async () => {
     const r = await runAction('team.reactivate', { dentistId: person.dentist_id, userId: person.dentist_id ? null : person.user_id });
-    if (r.ok) { toast({ body: `${person.name} is active again` }); reload(); } else toast({ body: r.error?.message || 'Could not reactivate. Nothing was changed.', type: 'error' });
+    if (r.ok) { toast({ body: `${person.name} is active again` }); reload(); } else toast({ body: actionError(r.error, 'Could not reactivate. Nothing was changed.'), type: 'error' });
   };
 
   return (
@@ -158,7 +158,7 @@ function Person({ ids }) {
                     <Heading level={3}>Login and access</Heading>
                     <Row k="Access">{person.access ? accessLabel(person) : 'No login'}</Row>
                     <Row k="Branch">{person.branch_name || 'All branches'}</Row>
-                    <Row k="Login"><Chip chip={loginChip(person)} /></Row>
+                    {person.has_login ? <Row k="Login"><Chip chip={loginChip(person)} /></Row> : null}
                     {owner && person.has_login && person.is_active && !mine ? <Row k="PIN"><Button label="Reset PIN" variant="secondary" size="sm" onClick={() => setPin(true)} /></Row> : null}
                     {owner && !mine ? (
                       <div style={{ paddingTop: 12, borderTop: '1px solid var(--color-border)' }}>

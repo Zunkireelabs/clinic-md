@@ -6,6 +6,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { useToast } from '@astryxdesign/core/Toast';
 import { runAction } from '../../../services/actions';
+import { actionError } from './peopleCopy';
 import { getPersonBookings } from '../../../services/teamApi';
 import { dateRange } from '../leave/leaveCopy';
 import { to12h } from '../../../services/bookingTransformers';
@@ -33,7 +34,7 @@ export default function DeactivateDialog({ person, orgSlug, isOpen, onClose, onD
     setBusy(true); setError(null);
     const r = await runAction('team.deactivate', ids);
     setBusy(false);
-    if (!r.ok) { setError(r.error?.message || 'Could not deactivate. Nothing was changed.'); return; }
+    if (!r.ok) { setError(actionError(r.error, 'Could not deactivate. Nothing was changed.')); return; }
     toast({ body: `${person.name} deactivated` });
     onDone?.(r); onClose?.();
   };

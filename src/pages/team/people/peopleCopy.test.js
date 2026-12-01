@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { accessLabel, filterPeople, loginChip, parsePersonKey, personKey, subLine, tiles, todayChip, toCsv } from './peopleCopy';
+import { accessLabel, actionError, filterPeople, loginChip, parsePersonKey, personKey, subLine, tiles, todayChip, toCsv } from './peopleCopy';
 
 const P = (o) => ({ person_kind: 'profile', user_id: null, dentist_id: 'd1', name: 'Dr. Ritu Joshi', access: 'practitioner', title: 'dentist', takes_bookings: true, has_login: true, branch_name: 'Lalitpur',
   email: 'ritu@x.np', phone: '98510 66120', is_active: true, state: 'on_time', shift_start: '09:00:00', shift_end: '17:00:00', leave_kind: null, late_minutes: null, ...o });
@@ -76,4 +76,12 @@ describe('people copy', () => {
     expect(t.free).toEqual({ n: 1, names: 'B' });
   });
 
+});
+
+describe('actionError', () => {
+  it('keeps the message of a known refusal code', () => expect(actionError({ code: 'HAS_BOOKINGS', message: 'Has bookings.' })).toBe('Has bookings.'));
+  it('hides raw database text behind the fallback', () => {
+    expect(actionError({ code: '57014', message: 'canceling statement due to statement timeout' })).toBe("Couldn't save. Try again.");
+    expect(actionError({ code: 'ACTION_FAILED', message: 'The action failed.' }, 'Could not add.')).toBe('Could not add.');
+  });
 });

@@ -9,6 +9,7 @@ import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { useToast } from '@astryxdesign/core/Toast';
 import { useBranch } from '../../../contexts/BranchContext';
 import { runAction } from '../../../services/actions';
+import { actionError } from './peopleCopy';
 import { isOverallBranch } from '../../../services/api';
 
 // Add person (board TeamAdd), cut down by the lead: a person WITHOUT a login (no email, no access level, no invite, no phone: dentists is readable by anon), plus the Gender
@@ -34,7 +35,7 @@ export default function AddPersonDrawer({ isOpen, onClose, onDone }) {
     setBusy(true); setError(null);
     const r = await runAction('team.add_person', { name: name.trim(), branchId: branch, title: title.trim() || null, gender, takesBookings: takes });
     setBusy(false);
-    if (!r.ok) { setError(r.error?.message || 'Could not add. Nothing was changed.'); return; }
+    if (!r.ok) { setError(actionError(r.error, 'Could not add. Nothing was changed.')); return; }
     toast({ body: `${name.trim()} added` });
     onDone?.(r); onClose?.();
   };

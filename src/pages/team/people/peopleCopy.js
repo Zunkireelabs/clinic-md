@@ -39,6 +39,10 @@ export function todayChip(r) {
 }
 
 /** The "Login" cell. Invites are a later ticket: a person either has a login or has none. */
+const KNOWN = ['BRANCH_NOT_FOUND', 'FORBIDDEN', 'HAS_BOOKINGS', 'INVALID_INPUT', 'NO_CHANGE', 'PERSON_NOT_FOUND', 'SELF'];
+/** Known refusal codes carry a plain message from the server; anything else (timeouts, raw Postgres text) gets the fallback line. */
+export const actionError = (e, fallback = 'Couldn\'t save. Try again.') => (KNOWN.includes(e?.code) && e.message ? e.message : fallback);
+
 export const loginChip = (r) => (!r.is_active ? { text: 'Deactivated', tone: 'neutral' } : r.has_login ? { text: 'Active', tone: null } : { text: 'No login', tone: 'neutral' });
 
 const WORKING = ['on_time', 'late', 'checked_in'];
