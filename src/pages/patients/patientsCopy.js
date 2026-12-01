@@ -6,12 +6,14 @@ export const PAGE_SIZE = 50;
 const STAFF_VIEWS = [
   { key: 'all', label: 'All' }, { key: 'today', label: 'Today' }, { key: 'upcoming', label: 'Upcoming' }, { key: 'attention', label: 'Needs attention' },
   { key: 'owes', label: 'Owes money' }, { key: 'lapsed', label: 'Lapsed 6+ months' }, { key: 'new', label: 'New this month' },
+  { key: 'duplicates', label: 'Duplicates' },
 ];
 const PRACTITIONER_VIEWS = [{ key: 'mine', label: 'My patients' }, { key: 'all', label: 'All patients' }, { key: 'alerts_to_confirm', label: 'Alerts to confirm' }];
 
 /** The tabs a role sees, in board order. The money tab is hidden when the count is null (no money access): the database refuses it anyway. */
 export const viewsFor = (role, counts) => (role === 'practitioner' ? PRACTITIONER_VIEWS : STAFF_VIEWS)
   .filter((v) => !(v.key === 'owes' && counts && counts.owes == null) && !(v.key === 'owes' && role === 'practitioner'))
+  .filter((v) => !(v.key === 'duplicates' && (!counts || counts.duplicates == null)))
   .map((v) => ({ ...v, count: counts ? counts[v.key] : null }));
 
 export const defaultView = (role) => (role === 'practitioner' ? 'mine' : 'all');
@@ -140,3 +142,41 @@ export function todayRow(r) {
   const note = r.last_note_excerpt ? `Last note ${shortDate(r.last_note_on)}: ${r.last_note_excerpt}` : '';
   return { time: clock(r.start_time), what: r.treatment_name || 'Visit', inChair: !!r.in_chair, alerts: r.alerts || [], form: FORM[r.form_state] || FORM.due, note };
 }
+
+// ---- Duplicates and merge (board "Possible duplicates", "Merge")
+/** One side of a pair from patient_duplicate_pairs (suffix a or b): name, P-number, "phone · age · sex", visits line. */
+export function pairSide(p, x, today) {
+  const dob = p[`dob_${x}`];
+  const meta = [p[`phone_${x}`], p[`email_${x}`], dob ? [ageOn(dob, today), GENDER[(p[`gender_${x}`] || '').toLowerCase()]].filter((v) => v != null && v !== '').join(' · ') : null].filter(Boolean).join(' · ');
+  const n = Number(p[`visit_count_${x}`] || 0);
+  const last = p[`last_visit_${x}`];
+  return { id: p[`customer_id_${x}`], name: p[`name_${x}`], patientNo: p[`patient_no_${x}`], pno: pno(p[`patient_no_${x}`]), meta, visits: n ? `${n} ${n === 1 ? 'visit' : 'visits'} · last ${shortDate(last)}` : 'No completed visits' };
+}
+/** The record to keep by default: the one with more completed visits, then the lower patient number. */
+export const defaultKeep = (p) => {
+  const a = Number(p.visit_count_a || 0); const b = Number(p.visit_count_b || 0);
+  return a !== b ? (a > b ? 'a' : 'b') : (p.patient_no_a <= p.patient_no_b ? 'a' : 'b');
+};
+const FIELD_LABEL = { full_name: 'Name', full_name_ne: 'Nepali name', date_of_birth: 'Date of birth', email: 'Email', old_file_no: 'Old file number', gender: 'Gender', address: 'Address' };
+const blank = (v) => v == null || String(v).trim() === '';
+/** The rows to choose from: only fields that differ. The default pick is the kept record's value, or the other's when the kept record has none. */
+export const mergeRows = (preview) => (preview?.fields || []).filter((f) => f.differs).map((f) => ({
+  field: f.field, label: FIELD_LABEL[f.field] || f.field, keep: blank(f.keep) ? '—' : f.keep, drop: blank(f.drop) ? '—' : f.drop,
+  pick: blank(f.keep) && !blank(f.drop) ? 'drop' : 'keep',
+}));
+/** { field: 'keep' | 'drop' } for every row shown; the database accepts only its whitelist and writes field names (not values) to the audit row. */
+export const picksOf = (rows, choice = {}) => Object.fromEntries(rows.map((r) => [r.field, choice[r.field] || r.pick]));
+/** "1 booking (next Thu 26 Nov) · 1 message thread · consent from 19 Nov" from the preview's counts. */
+export function movesText(m = {}, today) {
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const parts = [];
+  if (m.bookings) parts.push(`${plural(m.bookings, 'booking', 'bookings')}${m.next_booking ? ` (next ${attentionNext(m.next_booking, today) === 'Today' ? 'today' : nextVisit({ next_visit: m.next_booking, next_visit_today: false }).text})` : ''}`);
+  if (m.message_threads) parts.push(plural(m.message_threads, 'message thread', 'message threads'));
+  if (m.alerts) parts.push(plural(m.alerts, 'alert', 'alerts'));
+  if (m.forms) parts.push(plural(m.forms, 'form', 'forms'));
+  if (m.notes) parts.push(plural(m.notes, 'note', 'notes'));
+  if (m.consent_date) parts.push(`consent from ${shortDate(m.consent_date)}`);
+  return parts.length ? parts.join(' · ') : 'Nothing to move';
+}
+/** The sentence to show when an action is refused or fails (the action's own message when it has one). */
+export const refusalText = (error, fallback) => (error && error.message ? error.message : fallback);

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { viewsFor, defaultView, pno, subLine, ageOn, nextVisit, dueChip, alertChips, sortOptionsFor, rangeText, headerSub, emptyKind, toApiQuery, shortDate, PAGE_SIZE, attentionItem, sortAttention, attentionNext, formStates, previewNext, previewVisit, todayRow } from './patientsCopy';
+import { viewsFor, defaultView, pno, subLine, ageOn, nextVisit, dueChip, alertChips, sortOptionsFor, rangeText, headerSub, emptyKind, toApiQuery, shortDate, PAGE_SIZE, attentionItem, sortAttention, attentionNext, formStates, previewNext, previewVisit, todayRow, pairSide, defaultKeep, mergeRows, picksOf, movesText, refusalText } from './patientsCopy';
 
 const counts = { all: 1016, today: 18, upcoming: 64, attention: 7, owes: 23, lapsed: 212, new: 31, mine: 342, alerts_to_confirm: 3 };
 
@@ -93,5 +93,35 @@ describe('patients list copy', () => {
     expect(todayRow(r)).toEqual({ time: '12:15 pm', what: 'Extraction', inChair: false, alerts: [{ text: 'Allergy', severity: 'danger' }], form: { text: 'Consent not signed', tone: 'yellow' }, note: 'Last note 3 Nov: partly erupted 18' });
     expect(todayRow({ start_time: '09:00:00', form_state: 'done', last_note_excerpt: null }).note).toBe('');
     expect(todayRow({ start_time: '09:00:00', form_state: 'weird' }).form.text).toBe('Forms due');
+  });
+  it('duplicates tab only when the database sent a count (manager / owner)', () => {
+    expect(viewsFor('manager', { ...counts, duplicates: 4 }).map((v) => v.key)).toContain('duplicates');
+    expect(viewsFor('manager', { ...counts, duplicates: 0 }).find((v) => v.key === 'duplicates').count).toBe(0);
+    expect(viewsFor('staff', { ...counts, duplicates: null }).map((v) => v.key)).not.toContain('duplicates');
+    expect(viewsFor('staff', null).map((v) => v.key)).not.toContain('duplicates');
+    expect(viewsFor('practitioner', { ...counts, duplicates: 4 }).map((v) => v.key)).not.toContain('duplicates');
+  });
+  it('pair sides, default keep and the merge rows', () => {
+    const p = { customer_id_a: 'a', customer_id_b: 'b', patient_no_a: 512, patient_no_b: 1299, name_a: 'Ram Bahadur Thapa', name_b: 'Ram B. Thapa', phone_a: '98412 33091', phone_b: '98412 33091',
+      email_a: null, email_b: 'r@x.np', dob_a: '1971-01-01', dob_b: null, gender_a: 'male', gender_b: null, visit_count_a: 9, visit_count_b: 0, last_visit_a: '2026-10-14', last_visit_b: null };
+    const a = pairSide(p, 'a', new Date('2026-12-01T00:00:00')); const b = pairSide(p, 'b');
+    expect(a).toMatchObject({ id: 'a', pno: 'P-00512', meta: '98412 33091 · 55 · M', visits: '9 visits · last 14 Oct' });
+    expect(b).toMatchObject({ pno: 'P-01299', meta: '98412 33091 · r@x.np', visits: 'No completed visits' });
+    expect(defaultKeep(p)).toBe('a');
+    expect(defaultKeep({ ...p, visit_count_a: 0 })).toBe('a'); // tie: lower patient number
+    expect(defaultKeep({ ...p, visit_count_a: 1, visit_count_b: 3 })).toBe('b');
+    const preview = { fields: [{ field: 'full_name', keep: 'Ram Bahadur Thapa', drop: 'Ram B. Thapa', differs: true }, { field: 'email', keep: null, drop: 'r@x.np', differs: true }, { field: 'gender', keep: 'male', drop: 'male', differs: false }] };
+    const rows = mergeRows(preview);
+    expect(rows.map((r) => [r.label, r.keep, r.drop, r.pick])).toEqual([['Name', 'Ram Bahadur Thapa', 'Ram B. Thapa', 'keep'], ['Email', '—', 'r@x.np', 'drop']]);
+    expect(picksOf(rows)).toEqual({ full_name: 'keep', email: 'drop' });
+    expect(picksOf(rows, { full_name: 'drop' })).toEqual({ full_name: 'drop', email: 'drop' });
+    expect(mergeRows(null)).toEqual([]);
+  });
+  it('moves text and refusal text', () => {
+    expect(movesText({ bookings: 1, next_booking: '2026-11-26', message_threads: 1, consent_date: '2026-11-19' }, '2026-12-01')).toBe('1 booking (next Thu 26 Nov) · 1 message thread · consent from 19 Nov');
+    expect(movesText({ bookings: 2, next_booking: '2026-12-01' }, '2026-12-01')).toBe('2 bookings (next today)');
+    expect(movesText({}, '2026-12-01')).toBe('Nothing to move');
+    expect(refusalText({ message: 'That pair is outside your clinics.' }, 'x')).toBe('That pair is outside your clinics.');
+    expect(refusalText(null, 'Could not merge. Nothing was changed.')).toBe('Could not merge. Nothing was changed.');
   });
 });

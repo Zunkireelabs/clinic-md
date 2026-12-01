@@ -10,12 +10,14 @@ import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { Theme } from '@astryxdesign/core/theme';
+import { ToastViewport } from '@astryxdesign/core/Toast';
 import { clinicTheme } from 'theme/clinic';
 import { useAuth } from '../../contexts/AuthContext';
 import { useBranch } from '../../contexts/BranchContext';
 import { EmptyCard, useAfter } from '../home/components/SectionState';
 import { usePatientsData, useDebounced } from './usePatientsData';
 import AttentionList from './AttentionList';
+import DuplicatesList from './DuplicatesList';
 import PreviewPanel from './PreviewPanel';
 import TodayCard from './TodayCard';
 import { LAST_VISIT_OPTIONS, PAGE_SIZE, alertChips, defaultView, dueChip, emptyKind, fmtCount, headerSub, initials, nextVisit, rangeText, shortDate, showBalance, sortOptionsFor, subLine, viewsFor } from './patientsCopy';
@@ -131,10 +133,12 @@ export default function PatientsPage() {
     return d.rows[n]?.id ?? cur;
   }), [d.rows]);
   const attention = view === 'attention' && role !== 'practitioner';
+  const duplicates = view === 'duplicates' && d.counts?.duplicates != null;
   const clear = () => { setText(''); setLastVisit('any'); };
 
   return (
     <Theme theme={clinicTheme} mode="light">
+      <ToastViewport>
       <div className="home-bleed">
         <VStack gap={6}>
           <VStack gap={0}>
@@ -152,7 +156,7 @@ export default function PatientsPage() {
                 <div style={{ width: 190 }}><Selector label="Sort" isLabelHidden options={sortOptionsFor(role)} value={sort} onChange={(v) => v && setSort(v)} /></div>
               </HStack>
               <Tabs views={views} view={view} onChange={setView} />
-              {attention ? <AttentionList branchId={branchId} today={today} /> : d.loading && !d.rows.length ? (late ? <SkeletonRows /> : null) : d.error ? (
+              {duplicates ? <DuplicatesList today={today} onChanged={d.retry} /> : attention ? <AttentionList branchId={branchId} today={today} /> : d.loading && !d.rows.length ? (late ? <SkeletonRows /> : null) : d.error ? (
                 <EmptyCard icon="CircleAlert" tone="error" title="The patient list did not load"
                   text="Nothing has changed. You can still open a patient from the calendar or the inbox. Try again in a moment." actions={<Button label="Try again" variant="secondary" onClick={d.retry} />} />
               ) : kind === 'no-match' ? (
@@ -187,6 +191,7 @@ export default function PatientsPage() {
         </VStack>
       </div>
       <PreviewPanel row={selectedIdx >= 0 ? d.rows[selectedIdx] : null} today={today} onClose={() => setSelectedId(null)} onStep={step} />
+      </ToastViewport>
     </Theme>
   );
 }
