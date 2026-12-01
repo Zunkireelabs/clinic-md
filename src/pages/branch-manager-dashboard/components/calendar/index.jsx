@@ -69,7 +69,7 @@ const OperationalCalendar = ({ branchId }) => {
 
   const {
     calendarData: loadedData, setCalendarData, error, attendanceMap, blocksAvailable, transfersAvailable,
-    fetchData, refreshCalendar, handleDentistReorder, handleChairReorder,
+    refreshCalendar, handleDentistReorder, handleChairReorder,
   } = useCalendarData({ branchId, currentDate, viewMode });
 
   // Demo decoration for board items with no real data yet (VITE_CALENDAR_DEMO_DATA=true only; the same object comes back when off).
@@ -302,7 +302,7 @@ const OperationalCalendar = ({ branchId }) => {
               ) : viewState === 'error' ? (
                 <CalendarError
                   dayLabel={todayVisible ? 'today' : 'this day'}
-                  onRetry={() => fetchData(currentDate, currentDate)}
+                  onRetry={refreshCalendar}
                   onOpenList={isPractitioner ? undefined : () => setSearchParams({ view: 'bookings' })}
                 />
               ) : calendarData ? (
