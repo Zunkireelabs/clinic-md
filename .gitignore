@@ -21,3 +21,9 @@ skills-lock.json
 !.claude/skills/
 .claude/skills/*
 !.claude/skills/project-pm/
+
+# Impeccable (CMD-227): commit the pinned project-scope skill + agents so every checkout gets them
+!.claude/skills/impeccable/
+!.claude/agents/
+.claude/agents/*
+!.claude/agents/impeccable-*.md
