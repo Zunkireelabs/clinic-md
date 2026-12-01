@@ -35,7 +35,7 @@ const AreaTabs = ({ area, view, children }) => {
   const hideTabRow = hideTitle;
   // CMD-226: the calendar boards have no tab row; All bookings / New booking / Check booking / Collect payment stay reachable by ?view= and the palette.
   const tabRow = tabs.length > 1 && !hideTabRow ? (
-    <div ref={listRef} role="tablist" aria-label={areaTitle} onKeyDown={onKeyDown} className={`${hideTitle ? '' : 'mt-2 '}mb-[-13px] flex gap-6 overflow-x-auto whitespace-nowrap`}>
+    <div ref={listRef} role="tablist" aria-label={areaTitle} onKeyDown={onKeyDown} className={`${hideTitle ? '' : 'mt-2 '}${NEW_SHELL_ENABLED ? 'mb-[-12px] border-b border-border' : 'mb-[-13px]'} flex gap-6 overflow-x-auto whitespace-nowrap`}>
       {tabs.map((t) => {
         const active = t.view === view;
         return (
@@ -45,8 +45,10 @@ const AreaTabs = ({ area, view, children }) => {
             aria-selected={active}
             tabIndex={active ? 0 : -1}
             to={{ search: `?view=${t.view}` }}
-            className={`py-2.5 px-1 border-b-2 spa-transition-fast font-body font-body-medium text-sm focus:outline-hidden focus-visible:text-text-primary ${
-              active ? 'border-primary text-primary' : 'border-transparent text-text-secondary hover:text-text-primary'
+            className={`py-2.5 px-1 border-b-2 spa-transition-fast font-body text-sm focus:outline-hidden focus-visible:text-text-primary ${NEW_SHELL_ENABLED ? '-mb-px' : 'font-body-medium'} ${
+              NEW_SHELL_ENABLED
+                ? (active ? 'border-[#1b1b1b] text-[#1b1b1b] font-semibold' : 'border-transparent text-text-secondary font-medium hover:text-text-primary') // CMD-226: board mtabs (money.py)
+                : (active ? 'border-primary text-primary' : 'border-transparent text-text-secondary hover:text-text-primary')
             }`}
           >
             {t.label}
