@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useDraggable } from '@dnd-kit/core';
 import Icon from '../../../../components/AppIcon';
 import { canDragBooking } from './CalendarBookingCard';
+import { useOptionalAuth } from '../../../../contexts/AuthContext';
 import { useBookingHover } from './BookingHoverCard';
 import { to12h } from './calendarDates';
 
@@ -12,7 +13,7 @@ import { to12h } from './calendarDates';
 // fade out (not unmount — unmounting mid-drag would tear down dnd-kit's
 // active drag) while it's in flight, then close once the drag ends.
 const OverflowPopoverRow = ({ booking, onClick, onDragChange }) => {
-  const isDraggable = canDragBooking(booking);
+  const isDraggable = canDragBooking(booking, useOptionalAuth()?.profile?.role);
   const dragId = booking._colDentistId
     ? `${booking.bookingId || booking.id}__${booking._colDentistId}`
     : (booking.bookingId || booking.id);

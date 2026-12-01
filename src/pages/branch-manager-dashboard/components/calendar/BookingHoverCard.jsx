@@ -67,7 +67,8 @@ export function useBookingHover(booking, { draggable = false, suppress = false }
   const ref = useRef(null);
   const key = booking.bookingId || booking.id;
   const open = useSyncExternalStore(subscribe, () => (getState().booking && (getState().booking.bookingId || getState().booking.id) === key && getState().anchor === ref.current));
-  useEffect(() => () => { if (getState().anchor === ref.current) hide(); }, []);
+  // capture the element now: React clears ref.current before this cleanup runs, which left the popover stuck after a view switch
+  useEffect(() => { const el = ref.current; return () => { if (getState().anchor === el) hide(); }; }, []);
   const handlers = {
     onPointerEnter: (e) => {
       if (e.pointerType !== 'mouse' || suppress || !canHoverDevice()) return;

@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 vi.mock('lib/supabase', () => ({ supabase: {}, supabaseCustomer: {}, supabasePlatform: {} }));
 vi.mock('@dnd-kit/core', () => ({ useDraggable: () => ({ attributes: {}, listeners: {}, setNodeRef() {}, transform: null, isDragging: false }) }));
 vi.mock('./BookingHoverCard', () => ({ HOVER_CARD_ID: 'h', useBookingHover: () => ({ ref: { current: null }, handlers: {}, open: false, hideNow() {} }) }));
-const { default: Card } = await import('./CalendarBookingCard');
+const { default: Card, canDragBooking } = await import('./CalendarBookingCard');
 
 const b = (o) => ({ id: 'b1', bookingId: 'b1', dentistId: 'd1', customerName: 'Suman Khadka', status: 'Confirmed', paymentStatus: 'unpaid', date: '2099-01-01', startTime: '12:15:00', endTime: '13:00:00', treatmentName: 'Extraction', ...o });
 const html = (booking, h = 90) => renderToStaticMarkup(<Card booking={booking} style={{ top: 0, height: h }} onClick={() => {}} />);
@@ -41,5 +41,17 @@ describe('CalendarBookingCard', () => {
     const out = html(b({ dentistId: null }));
     expect(out).toContain('dashed'); expect(out).toContain('Booked online · assign'); expect(out).toContain('12:15–1:00 pm');
     expect(html(b({ dentistId: null, createdByName: 'Anita' }))).toContain('No practitioner · assign');
+  });
+});
+
+describe('canDragBooking', () => {
+  it('admin_viewer can never drag; staff roles can drag a future pending/confirmed booking', () => {
+    expect(canDragBooking(b(), 'admin_viewer')).toBe(false);
+    expect(canDragBooking(b({ status: 'Pending' }), 'admin_viewer')).toBe(false);
+    for (const role of ['staff', 'manager', 'admin', undefined]) expect(canDragBooking(b(), role)).toBe(true);
+  });
+  it('terminal and paid bookings stay locked for everyone', () => {
+    expect(canDragBooking(b({ status: 'Completed' }), 'admin')).toBe(false);
+    expect(canDragBooking(b({ paymentStatus: 'paid' }), 'admin')).toBe(false);
   });
 });

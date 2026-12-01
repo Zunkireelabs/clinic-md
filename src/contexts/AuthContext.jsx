@@ -6,6 +6,9 @@ import { loadOrgAiEnabled } from '../utils/aiConsultation';
 
 const AuthContext = createContext(null);
 
+// For components that must also render outside an AuthProvider (unit tests): returns null instead of throwing.
+export const useOptionalAuth = () => useContext(AuthContext);
+
 export const useAuth = () => {
   const context = useContext(AuthContext);
   if (!context) {

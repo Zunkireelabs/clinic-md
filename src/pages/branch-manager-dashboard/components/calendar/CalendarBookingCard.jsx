@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useDraggable } from '@dnd-kit/core';
+import { useOptionalAuth } from '../../../../contexts/AuthContext';
 import { CSS } from '@dnd-kit/utilities';
 import Icon from '../../../../components/AppIcon';
 
@@ -43,7 +44,10 @@ function isTimeLocked(booking) {
 }
 
 // Check if booking can be dragged
-export function canDragBooking(booking) {
+// TODO(CMD-224): practitioners may only move their own bookings; unify with panelPermissions once 224 merges (this base has no linked-dentist id).
+export function canDragBooking(booking, role) {
+  // Read-only viewers never move bookings
+  if (role === 'admin_viewer') return false;
   // Cannot drag terminal statuses
   if (NON_DRAGGABLE_STATUSES.includes(booking.status)) return false;
   // Cannot drag paid bookings
@@ -60,7 +64,7 @@ export function canDragBooking(booking) {
 const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'dentist', onResize, isSelected = false, onSelect, isPanelSelected = false, isLinkedActive = false, onSharedActivate, onSharedDeactivate }) => {
   const colors = getBookingStatusColors(booking.status);
   const isPaid = booking.paymentStatus === 'paid';
-  const isDraggable = canDragBooking(booking);
+  const isDraggable = canDragBooking(booking, useOptionalAuth()?.profile?.role);
   // status check catches a treatment started before its scheduled slot, which
   // isTimeLocked (wall-clock vs. scheduled start) would otherwise miss.
   const isLocked = booking.isLocked || booking.status === 'In-Progress' || isTimeLocked(booking);

@@ -301,7 +301,6 @@ const OperationalCalendar = ({ branchId }) => {
                 />
               ) : viewState === 'error' ? (
                 <CalendarError
-                  dayLabel={todayVisible ? 'today' : 'this day'}
                   onRetry={refreshCalendar}
                   onOpenList={isPractitioner ? undefined : () => setSearchParams({ view: 'bookings' })}
                 />

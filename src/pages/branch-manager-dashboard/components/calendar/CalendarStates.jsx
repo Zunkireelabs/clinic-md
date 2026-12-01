@@ -22,10 +22,10 @@ export const CalendarSkeleton = () => (
 );
 
 // Error (board CalFrontDeskError): a centred card under the toolbar. `onOpenList` is omitted for roles that have no bookings list.
-export const CalendarError = ({ onRetry, onOpenList, dayLabel = 'today' }) => (
+export const CalendarError = ({ onRetry, onOpenList }) => (
   <div role="alert" className="rounded-xl bg-surface px-5 py-10 text-center" style={{ border: `1px solid ${LINE}` }}>
     <span className="mx-auto mb-3 w-10 h-10 rounded-full flex items-center justify-center" style={{ background: '#ffc4be', color: '#76000c' }}><Icon name="AlertCircle" size={18} /></span>
-    <h3 className="text-[15px] font-semibold text-text-primary mb-1.5">{dayLabel === 'today' ? 'Today’s bookings' : 'The bookings'} did not load</h3>
+    <h3 className="text-[15px] font-semibold text-text-primary mb-1.5">Bookings did not load</h3>
     <p className="text-sm text-text-secondary mb-4 max-w-md mx-auto leading-snug">Nothing has changed. Bookings made online and by agents are still being saved. Try again{onOpenList ? ', or open the bookings list' : ''}.</p>
     <div className="flex items-center justify-center gap-2">
       <button type="button" onClick={onRetry} className="h-9 px-3 rounded-[10px] text-sm font-medium text-text-primary" style={{ background: 'rgba(0,0,0,0.06)' }}>Try again</button>
