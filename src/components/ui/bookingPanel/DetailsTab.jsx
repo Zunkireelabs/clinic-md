@@ -94,7 +94,7 @@ const DetailsTab = ({ ctx }) => {
                     extras={previewBooking && (previewBooking.bookingId || previewBooking.id) === booking.bookingId ? previewBooking : null}
                     creator={creator}
                     arrival={arrival}
-                    onUndoCheckIn={handleCheckIn ? () => handleCheckIn(true) : null}
+                    onUndoCheckIn={handleCheckIn && ctx.canCheckIn ? () => handleCheckIn(true) : null}
                     undoDisabled={isLoading}
                     canChangePractitioner={!isAssignmentBlocked}
                     onChangePractitioner={() => setActiveTab('assign')}

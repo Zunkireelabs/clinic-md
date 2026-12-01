@@ -5,7 +5,7 @@ import { describeHistoryEvent, historyActor, historyWhen, undoRowId } from './hi
 // History tab (board CalFrontDeskHistory): who did what and when, newest first, with Undo where the database says it can still be undone.
 // `ctx` is the modal's scope.
 const HistoryTab = ({ ctx }) => {
-  const { booking, onRefreshBooking, setHistoryMissing, userRole } = ctx;
+  const { booking, canStatus, onRefreshBooking, setHistoryMissing, userRole } = ctx;
   const bookingId = booking?.bookingId;
   const [rows, setRows] = useState(null);   // null = loading
   const [error, setError] = useState(null);
@@ -30,7 +30,7 @@ const HistoryTab = ({ ctx }) => {
     await Promise.all([load(), onRefreshBooking?.(bookingId)]);
   };
 
-  const undoId = noUndo ? null : undoRowId(rows, userRole);
+  const undoId = noUndo || !canStatus ? null : undoRowId(rows, userRole);
   if (rows === null) return <p className="text-[13px] text-text-secondary">Loading…</p>;
   return (
     <div>

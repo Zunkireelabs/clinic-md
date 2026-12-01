@@ -25,6 +25,8 @@ import PaymentTab from './bookingPanel/PaymentTab';
 import HistoryTab from './bookingPanel/HistoryTab';
 import ExtendAndNewBookingPanels from './bookingPanel/ExtendAndNewBookingPanels';
 import { BOOKING_PANEL_WIDTH, getPanelSubline } from './bookingPanel/panelFormat';
+import { panelPermissions } from './bookingPanel/panelPermissions';
+import { useAuth } from '../../contexts/AuthContext';
 import { isPastSlot, hasBookingStarted, getCheckInState, getArrival, getDiscountView, getBookingFlags, getDiscountLimits, resolveDiscountRows, getDiscountSummary } from './bookingPanel/panelLogic';
 
 const BookingActionModal = ({
@@ -54,6 +56,7 @@ const BookingActionModal = ({
 }) => {
   const aiConsultationOn = useAiConsultationEnabled(); // build flag AND this clinic's AI switch
   const { branchId } = useBranch();
+  const { profile } = useAuth();
   const navigate = useNavigate();
   const { orgSlug } = useParams();
   const [activeTab, setActiveTab] = useState('details');
@@ -688,10 +691,16 @@ const BookingActionModal = ({
     );
   }
 
-  const {
-    isTerminal, isLocked, isSettled, isTreatmentStarted, isMutationBlocked, isAssignmentBlocked,
-    rebookLabel, nextStatuses, canPay, canDiscount, primaryStatusTarget,
-  } = getBookingFlags(booking);
+  const flags = getBookingFlags(booking);
+  const perm = panelPermissions(userRole, booking, profile?.dentist_id);
+  const { isTerminal, isLocked, isSettled, isTreatmentStarted, rebookLabel, primaryStatusTarget } = flags;
+  // Role limits (CMD-224) fold into the same flags every button already reads, so no button needs its own role check.
+  const isMutationBlocked = flags.isMutationBlocked || !perm.canEdit;
+  const isAssignmentBlocked = flags.isAssignmentBlocked || !perm.canEdit;
+  const nextStatuses = perm.canStatus ? flags.nextStatuses : [];
+  const canPay = flags.canPay && perm.canCollect;
+  const canDiscount = flags.canDiscount && perm.canDiscount;
+  const discountReadOnly = !perm.canDiscount;
 
   // Self-service chairs (Jacuzzi/Sauna/Steam) don't need a dentist to start — driven by
   // chairs.requires_dentist, not a hardcoded chair/branch list.
@@ -826,11 +835,12 @@ const BookingActionModal = ({
   // Primary next action for the booking's status; everything else lives in the "⋯" overflow.
   const primaryAction = (() => {
     if (isLocked) return null;
-    if (booking.status === 'pending') return { key: 'confirm', label: 'Confirm', run: () => handleStatusUpdate('confirmed') };
+    if (!perm.canStatus && !canPay) return null;
+    if (booking.status === 'pending' && perm.canStatus) return { key: 'confirm', label: 'Confirm', run: () => handleStatusUpdate('confirmed') };
     // Pending shows Confirm; Check in appears once it is Confirmed, today, and the patient has not arrived yet (migration 041).
-    if (checkInState === 'check-in' && onCheckIn) return { key: 'checkin', label: 'Check in', run: () => handleCheckIn(false) };
-    if (booking.status === 'confirmed') return { key: 'start', label: 'Start', run: () => handleStatusUpdate('in-progress') };
-    if (booking.status === 'in-progress') return { key: 'complete', label: 'Complete', run: () => handleStatusUpdate('completed') };
+    if (checkInState === 'check-in' && onCheckIn && perm.canCheckIn) return { key: 'checkin', label: 'Check in', run: () => handleCheckIn(false) };
+    if (booking.status === 'confirmed' && perm.canStatus) return { key: 'start', label: 'Start', run: () => handleStatusUpdate('in-progress') };
+    if (booking.status === 'in-progress' && perm.canStatus) return { key: 'complete', label: 'Complete', run: () => handleStatusUpdate('completed') };
     if (canPay) return { key: 'pay', label: 'Collect payment', run: () => { setActiveTab('payment'); setShowPaymentModal(true); } };
     return null;
   })();
@@ -838,8 +848,8 @@ const BookingActionModal = ({
   const openChart = booking.customerId && orgSlug ? () => navigate(`/${orgSlug}/patients/${booking.customerId}`) : null;
   // Reschedule MOVES this booking, Book again CREATES a new one. On the calendar both start pick-a-time mode (onRebookStart with the mode);
   // where there is no grid (Bookings list, lookup) Book again opens the form, and Reschedule is not offered.
-  const bookAgain = onCreateBooking && !isEditing ? { key: 'rebook', label: 'Book again', icon: 'CalendarClock', run: () => (onRebookStart ? onRebookStart(booking, 'again') : (setActiveTab('details'), openNewBookingForm('rebook'))) } : null;
-  const reschedule = onRescheduleBooking && !isEditing && !isTerminal && !isLocked ? { key: 'reschedule', label: 'Reschedule', icon: 'CalendarClock', run: () => (onRebookStart ? onRebookStart(booking, 'reschedule') : (setActiveTab('details'), openNewBookingForm('reschedule'))) } : null;
+  const bookAgain = onCreateBooking && perm.canEdit && !isEditing ? { key: 'rebook', label: 'Book again', icon: 'CalendarClock', run: () => (onRebookStart ? onRebookStart(booking, 'again') : (setActiveTab('details'), openNewBookingForm('rebook'))) } : null;
+  const reschedule = onRescheduleBooking && perm.canEdit && !isEditing && !isTerminal && !isLocked ? { key: 'reschedule', label: 'Reschedule', icon: 'CalendarClock', run: () => (onRebookStart ? onRebookStart(booking, 'reschedule') : (setActiveTab('details'), openNewBookingForm('reschedule'))) } : null;
   const secondaryVisible = [
     aiConsultationOn && booking.status === 'in-progress' && canOpenConsultation(userRole) && orgSlug && !isEditing && { key: 'consult', label: 'Consultation', icon: 'Mic', run: () => navigate(`/${orgSlug}/bookings/${booking.bookingId}/consultation`) },
     reschedule,
@@ -858,17 +868,17 @@ const BookingActionModal = ({
   const overflowItems = [
     ...secondaryVisible.filter((it) => !shownKeys.includes(it.key)),
     bookAgain,
-    onCreateBooking && !isEditing && { key: 'add', label: 'Add a treatment', icon: 'PlusCircle', run: () => { setActiveTab('details'); openNewBookingForm('add-treatment'); } },
-    !isTerminal && !isLocked && extendOptions.length > 0 && { key: 'extend', label: 'Extend', icon: 'Timer', run: () => { setActiveTab('details'); setShowExtendPanel(true); } },
+    onCreateBooking && perm.canEdit && !isEditing && { key: 'add', label: 'Add a treatment', icon: 'PlusCircle', run: () => { setActiveTab('details'); openNewBookingForm('add-treatment'); } },
+    perm.canEdit && !isTerminal && !isLocked && extendOptions.length > 0 && { key: 'extend', label: 'Extend', icon: 'Timer', run: () => { setActiveTab('details'); setShowExtendPanel(true); } },
     onEditBooking && !isMutationBlocked && !isEditing && { key: 'edit', label: 'Edit details', icon: 'Pencil', run: () => { setActiveTab('details'); startEditing(); } },
-    onEditBooking && isMutationBlocked && !isEditing && !isTerminal && { key: 'edit', label: 'Edit details', icon: 'Pencil', disabled: true, reason: isLocked ? 'Booking is locked (day closed)' : isSettled ? 'Paid bookings can\'t be edited' : 'Locked once treatment has started', run: () => {} },
+    onEditBooking && perm.canEdit && isMutationBlocked && !isEditing && !isTerminal && { key: 'edit', label: 'Edit details', icon: 'Pencil', disabled: true, reason: isLocked ? 'Booking is locked (day closed)' : isSettled ? 'Paid bookings can\'t be edited' : 'Locked once treatment has started', run: () => {} },
     canPay && primaryAction?.key !== 'pay' && { key: 'pay', label: 'Collect payment', icon: 'CreditCard', run: () => { setActiveTab('payment'); setShowPaymentModal(true); } },
     // Other status transitions that aren't the primary action (e.g. Pending → Start isn't valid, so only no-show/cancel remain).
     ...nextStatuses
       .filter((st) => st !== 'cancelled' && st !== 'no show' && st !== primaryStatusTarget)
       .map((st) => ({ key: `st-${st}`, label: st === 'in-progress' ? 'Start' : st.charAt(0).toUpperCase() + st.slice(1), icon: 'ArrowRight', run: () => handleStatusUpdate(st) })),
-    !isTerminal && !isLocked && nextStatuses.includes('no show') && { key: 'noshow', label: 'Mark no-show', icon: 'UserX', disabled: noShowGated, reason: "Available after the booking's scheduled time", run: () => setPendingStatus('no show') },
-    !isTerminal && !isLocked && nextStatuses.includes('cancelled') && { key: 'cancel', label: 'Cancel booking', icon: 'XCircle', danger: true, run: () => setPendingStatus('cancelled') },
+    perm.canStatus && !isTerminal && !isLocked && nextStatuses.includes('no show') && { key: 'noshow', label: 'Mark no-show', icon: 'UserX', disabled: noShowGated, reason: "Available after the booking's scheduled time", run: () => setPendingStatus('no show') },
+    perm.canStatus && !isTerminal && !isLocked && nextStatuses.includes('cancelled') && { key: 'cancel', label: 'Cancel booking', icon: 'XCircle', danger: true, run: () => setPendingStatus('cancelled') },
   ].filter(Boolean);
 
   const primaryBtn = 'h-9 px-4 shrink-0 text-[13px] font-body font-body-medium bg-[#1b1b1b] text-white rounded-spa hover:opacity-90 disabled:opacity-50 spa-transition-fast whitespace-nowrap';
@@ -904,7 +914,7 @@ const BookingActionModal = ({
         const { view } = getDiscountView(booking, relatedBookings);
         const plainBtn = 'h-9 px-3 shrink-0 text-[13px] font-body font-body-medium text-text-primary rounded-spa hover:bg-background spa-transition-fast whitespace-nowrap';
         const neutralBtn = 'h-9 px-3 shrink-0 text-[13px] font-body font-body-medium text-text-primary border border-border rounded-spa hover:bg-background spa-transition-fast whitespace-nowrap';
-        if (view === 'closed') return <button type="button" onClick={requestPanelClose} className={neutralBtn}>Close</button>;
+        if (view === 'closed' || discountReadOnly) return <button type="button" onClick={requestPanelClose} className={neutralBtn}>Close</button>;
         const applyDisabled = isLoading || checkedRowIds.length === 0 || checkedRowIds.some((id) => !(resolveRowDiscount(id).value > 0)) || !discountReason.trim()
           || discountExceedsCap || (discountExceedsLimit && !selectedApprover);
         return (
@@ -984,8 +994,7 @@ const BookingActionModal = ({
   // Details · Payment · Discount · History. Dentists is no longer a tab: Practitioner › "change" opens it, and it shows here only while open.
   const panelTabs = [
     { id: 'details', label: 'Details' },
-    { id: 'payment', label: 'Payment' },
-    { id: 'discount', label: 'Discount' },
+    ...(perm.canSeeMoney ? [{ id: 'payment', label: 'Payment' }, { id: 'discount', label: 'Discount' }] : []),
     ...(historyMissing ? [] : [{ id: 'history', label: 'History' }]),
     ...(activeTab === 'assign' ? [{ id: 'assign', label: 'Practitioner' }] : []),
   ];
@@ -1050,6 +1059,9 @@ const BookingActionModal = ({
     approvers,
     booking,
     canDiscount,
+    discountReadOnly,
+    canCheckIn: perm.canCheckIn,
+    canStatus: perm.canStatus,
     canPay,
     chairs,
     checkedRowIds,
@@ -1295,7 +1307,7 @@ const BookingActionModal = ({
           {/* Footer - Responsive with safe area padding for iOS */}
           <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 p-4 pb-6 sm:p-6 border-t border-border shrink-0">
             {/* Left side — Add another treatment / Rebook */}
-            {!isEditing && !newBookingMode && !showExtendPanel && onCreateBooking ? (
+            {!isEditing && !newBookingMode && !showExtendPanel && onCreateBooking && perm.canEdit ? (
               <div className="flex items-stretch gap-2">
                 <button
                   onClick={() => openNewBookingForm('add-treatment')}
@@ -1309,7 +1321,7 @@ const BookingActionModal = ({
                 >
                   {rebookLabel}
                 </button>
-                {!isTerminal && !isLocked && extendOptions.length > 0 && (
+                {perm.canEdit && !isTerminal && !isLocked && extendOptions.length > 0 && (
                   <button
                     onClick={() => setShowExtendPanel(true)}
                     className="flex items-center justify-center text-center px-3 py-1.5 text-xs font-body font-body-medium text-primary border border-primary/30 rounded-spa hover:bg-primary/5 spa-transition-fast min-h-[36px]"

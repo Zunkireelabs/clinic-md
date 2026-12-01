@@ -46,7 +46,7 @@ export default function PanelDiscount({ ctx }) {
   const {
     DISCOUNT_HARD_CAP, approvers, booking, checkedRowIds, clearRowOverride, discountError, discountExceedsCap, discountExceedsLimit, discountLimitLabel, discountMaxPercent,
     discountReason, discountType, discountValue, isLoading, onApplyDiscount, relatedBookings, reloadRelated, resolveRowDiscount, rowDiscountOverrides,
-    selectedApprover, selectedDiscountIds, setDiscountError, setDiscountReason, setDiscountSuccess, setDiscountType, setDiscountValue, setIsLoading, setRowOverride,
+    discountReadOnly, selectedApprover, selectedDiscountIds, setDiscountError, setDiscountReason, setDiscountSuccess, setDiscountType, setDiscountValue, setIsLoading, setRowOverride,
     setSelectedApprover, setSelectedDiscountIds, discountEffPercent,
   } = ctx;
   const [ownOpen, setOwnOpen] = useState(() => new Set());
@@ -114,13 +114,20 @@ export default function PanelDiscount({ ctx }) {
                 <div className="text-[12px] text-text-secondary">{[`${rate(r)}%`, r.reason].filter(Boolean).join(' · ')}</div>
               </div>
               <span className="text-[13px] tabular-nums">− {npr(r.discount)}</span>
-              <button type="button" disabled={isLoading} onClick={() => remove(r)} className="h-7 px-2.5 text-[13px] font-medium rounded-lg hover:bg-background disabled:opacity-50">Remove</button>
+              {!discountReadOnly && <button type="button" disabled={isLoading} onClick={() => remove(r)} className="h-7 px-2.5 text-[13px] font-medium rounded-lg hover:bg-background disabled:opacity-50">Remove</button>}
             </div>
           ))}
         </div>
-        <Small>Applying a new discount below replaces it. Removing one puts the full price back.</Small>
+        {!discountReadOnly && <Small>Applying a new discount below replaces it. Removing one puts the full price back.</Small>}
       </div>
     );
+  }
+
+  // Read-only roles (CMD-224) see what was applied or is waiting, never the form.
+  if (discountReadOnly) {
+    return waitingSection || appliedSection
+      ? <div className="space-y-4">{waitingSection}{appliedSection}</div>
+      : <Note tone="gray" title="No discount on this booking" />;
   }
 
   // ---- Form (within the limit) and Approval (above it) ---------------------------------------------------------------------------------------------------------
