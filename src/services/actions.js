@@ -53,6 +53,16 @@ const ACTIONS = {
     rpc: 'act_attendance_mark_leave',
     args: ({ userId, dentistId, date, kind, part, note }) => ({ p_user_id: userId ?? null, p_dentist_id: dentistId ?? null, p_date: date ?? null, p_kind: kind ?? 'other', p_part: part ?? 'full', p_note: note ?? null }),
   },
+  // ── Team leave (migration-035, CMD-191). Who may do what is decided in the database (a manager never decides their own or another manager's leave; the owner does). ──
+  'leave.request': { rpc: 'act_leave_request', args: ({ kind, from, to, part, note }) => ({ p_kind: kind, p_from: from, p_to: to, p_part: part ?? 'full', p_note: note ?? null }) },
+  // Give exactly one of userId (a login) and dentistId (a practitioner). Approved at once, source manager.
+  'leave.add': {
+    rpc: 'act_leave_add',
+    args: ({ userId, dentistId, kind, from, to, part, note }) => ({ p_user_id: userId ?? null, p_dentist_id: dentistId ?? null, p_kind: kind ?? 'other', p_from: from, p_to: to, p_part: part ?? 'full', p_note: note ?? null }),
+  },
+  'leave.approve': { rpc: 'act_leave_approve', args: ({ leaveId }) => ({ p_leave: leaveId }) },
+  'leave.decline': { rpc: 'act_leave_decline', args: ({ leaveId, reason }) => ({ p_leave: leaveId, p_reason: reason }) },
+  'leave.cancel': { rpc: 'act_leave_cancel', args: ({ leaveId }) => ({ p_leave: leaveId }) },
   // ── Team schedule (migration-034, CMD-185): a manager or the owner edits hours. Give exactly one of userId (a login) and dentistId (a practitioner). Nothing in the past. ──
   // days = [{ weekday 0-6 (0 = Sunday), start 'HH:MM', end, break_start?, break_end? }]; a weekday not listed is a day off.
   'team.set_pattern': {

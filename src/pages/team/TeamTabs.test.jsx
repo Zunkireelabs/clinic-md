@@ -8,15 +8,17 @@ vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ profile: { role
 vi.mock('../../contexts/BranchContext', () => ({ useBranch: () => ({ isOverall: false }) }));
 
 describe('TeamTabs', () => {
-  it('hides tabs without a screen: People and Attendance never show; Leave only once its page exists (none in this branch)', () => {
-    expect(teamTabs({ canManage: true }).filter((t) => t.visible).map((t) => t.key)).toEqual(['schedule']);
+  it('hides tabs without a screen: People and Attendance never show; Leave shows with its page (CMD-191)', () => {
+    expect(teamTabs({ canManage: true }).filter((t) => t.visible).map((t) => t.key)).toEqual(['schedule', 'leave']);
     expect(teamTabs({ canManage: false }).filter((t) => t.visible)).toEqual([]);
   });
-  it('adds the old Practitioners / Attendance / Payroll pages after Schedule for people who can manage', () => {
-    expect(teamTabs({ canManage: true, oldViews: ['dentists', 'payroll'] }).filter((t) => t.visible).map((t) => t.label)).toEqual(['Schedule', 'Practitioners', 'Payroll']);
+  it('adds the old Practitioners / Attendance / Payroll pages after Schedule and Leave for people who can manage', () => {
+    expect(teamTabs({ canManage: true, oldViews: ['dentists', 'payroll'] }).filter((t) => t.visible).map((t) => t.label)).toEqual(['Schedule', 'Leave', 'Practitioners', 'Payroll']);
     expect(teamTabs({ canManage: false, oldViews: ['dentists'] }).filter((t) => t.visible)).toEqual([]);
   });
-  it('renders no strip at all while there is only one tab', () => {
+  it('renders the strip with Schedule and Leave for a manager, and none for someone with no tab', () => {
+    const out = renderToStaticMarkup(<MemoryRouter><TeamTabs canManage /></MemoryRouter>);
+    expect(out).toContain('Schedule'); expect(out).toContain('Leave');
     expect(renderToStaticMarkup(<MemoryRouter><TeamTabs canManage={false} /></MemoryRouter>)).toBe('');
   });
 });
