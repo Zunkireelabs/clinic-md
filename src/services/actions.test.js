@@ -33,6 +33,7 @@ describe('runAction', () => {
       'family.link', 'family.set_contact', 'family.unlink',
       'form.record_typed', 'form.send_link', 'form.start_on_device',
       'leave.add', 'leave.approve', 'leave.cancel', 'leave.decline', 'leave.request',
+      'message.retry',
       'patient.archive', 'patient.create', 'patient.erase', 'patient.restore', 'patient.undo', 'patient.update',
       'playbook.set_enabled', 'playbook.set_level',
       'team.clear_day', 'team.copy_week', 'team.set_day', 'team.set_pattern',

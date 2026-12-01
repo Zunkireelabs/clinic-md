@@ -23,14 +23,8 @@ import SetupChecklist from './components/SetupChecklist';
 import AutonomyCard from './components/AutonomyCard';
 import { NeedsCard, WhoActed, SmallButton, MainButton, useRun, timeOf } from './components/cards';
 import './home.css';
-import { homeRole, notConfirmedSub, pausedAtLabel, tomorrowLine, greetingWord, greetingName, countLine, numberLabel, activitySentence, sinceLabel, shortClock, agentLabel, dayWord, reasonLabel, channelLabel, attendanceBadge, dueText, notCheckedIn, teamRowFor } from './homeCopy';
+import { PAUSE, homeRole, notConfirmedSub, pausedAtLabel, tomorrowLine, greetingWord, greetingName, countLine, numberLabel, activitySentence, sinceLabel, shortClock, agentLabel, dayWord, reasonLabel, channelLabel, attendanceBadge, dueText, notCheckedIn, teamRowFor } from './homeCopy';
 
-// Banner copy (HomeFrontDeskPaused). AI_OFF is the clinic's own switch, per the lead; the outage reason has no data source yet.
-const PAUSE = {
-  AI_OFF: { lead: 'Agents are off.', reason: "The clinic's AI switch is off." },
-  NO_BUDGET: { lead: 'Agents are paused.', reason: 'No AI budget is set.' },
-  BUDGET_USED_UP: { lead: 'Agents are paused.', reason: "This month's AI budget is used up." },
-};
 
 // No Open/View conversation button yet: there is no Inbox route. It comes back with the Inbox (CMD-165).
 function HandoffCard({ item, onChanged }) {

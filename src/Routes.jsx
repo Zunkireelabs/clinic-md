@@ -157,7 +157,7 @@ const AppRoutes = () => {
         <Route path="/:orgSlug/agents/activity" element={
           <TenantWrapper>
             <ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer']}>
-              <React.Suspense fallback={null}><AgentActivityPage /></React.Suspense>
+              <React.Suspense fallback={null}><TeamShell><AgentActivityPage /></TeamShell></React.Suspense>
             </ProtectedRoute>
           </TenantWrapper>
         } />
