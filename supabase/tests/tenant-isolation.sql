@@ -6233,6 +6233,171 @@ BEGIN
   EXECUTE 'RESET ROLE';
 END $tu$;
 
+-- ───────────────────────────── 3y3. CHECK IN + BOOKING HISTORY (migration 041, CMD-216) ─────────────────────────────
+-- bookings.arrived_at, act_booking_check_in, act_booking_check_in_undo, booking_history. Callers: front desk, managers, the owner, admin_viewer, practitioners, a front desk of another
+-- branch, another clinic's owner, a customer, anon, an agent through the service role. Seeds its own rows (org A, branch A1); everything rolls back with the script.
+CREATE FUNCTION pg_temp.ci_chk(p_label text, p_ok boolean, p_detail text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO t_res VALUES ('CHECKIN', '-', p_label, CASE WHEN COALESCE(p_ok, false) THEN 'PASS' ELSE 'FAIL' END, p_detail);
+  IF NOT COALESCE(p_ok, false) THEN RAISE NOTICE 'FAILED CHECK: % -- %', p_label, left(p_detail, 300); END IF;
+END $$;
+
+DO $ci$
+DECLARE
+  oa uuid; ob uuid; a1 uuid; a2 uuid; tr uuid; cu uuid; dci uuid; dci2 uuid; u_staff uuid; u_adm uuid; u_mgr uuid;
+  u_p1 uuid := gen_random_uuid(); u_p2 uuid := gen_random_uuid(); u_s2 uuid := gen_random_uuid(); sfx text := substr(replace(gen_random_uuid()::text, '-', ''), 1, 8);
+  c1 uuid; c2 uuid; c3 uuid; c4 uuid; c5 uuid; c6 uuid; c7 uuid; bk record; x_id uuid; r jsonb; r2 jsonb; n int; at1 timestamptz;
+BEGIN
+  IF to_regprocedure('public.act_booking_check_in(uuid,jsonb)') IS NULL OR to_regprocedure('public.booking_history(uuid)') IS NULL THEN
+    INSERT INTO t_res VALUES ('CHECKIN', '-', 'migration-041 checks', 'INFO', 'skipped: 041 not applied'); RETURN;
+  END IF;
+  EXECUTE 'RESET ROLE';
+  SELECT org, uid INTO oa, u_staff FROM t_actor WHERE name = 'staff'; SELECT uid INTO u_adm FROM t_actor WHERE name = 'admin'; SELECT uid INTO u_mgr FROM t_actor WHERE name = 'manager_2_branches';
+  SELECT org INTO ob FROM t_actor WHERE name = 'admin_of_OTHER_org';
+  SELECT s.pk::uuid INTO a1 FROM t_seed s JOIN branches b ON b.id = s.pk::uuid WHERE s.tbl = 'branches' AND s.org = oa AND b.name = 'A1';
+  SELECT branch_id INTO a2 FROM public.user_branches WHERE user_id = u_mgr AND branch_id <> a1 LIMIT 1;
+  SELECT s.pk::uuid INTO tr FROM t_seed s WHERE s.tbl = 'treatments' AND s.org = oa LIMIT 1;
+  SELECT s.pk::uuid INTO cu FROM t_seed s JOIN customers c ON c.id = s.pk::uuid WHERE s.tbl = 'customers' AND s.org = oa AND c.branch_id = a1 LIMIT 1;
+
+  -- two practitioners (each linked to their own new dentist) and a front desk of branch A2
+  INSERT INTO dentists (branch_id, name, gender, org_id) VALUES (a1, 'Dr CI one', 'Male', oa) RETURNING id INTO dci;
+  INSERT INTO dentists (branch_id, name, gender, org_id) VALUES (a1, 'Dr CI two', 'Male', oa) RETURNING id INTO dci2;
+  INSERT INTO auth.users (id, instance_id, aud, role, email, created_at, updated_at) VALUES
+    (u_p1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'rls-ci1-' || sfx || '@test.invalid', now(), now()),
+    (u_p2, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'rls-ci2-' || sfx || '@test.invalid', now(), now()),
+    (u_s2, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'rls-ci3-' || sfx || '@test.invalid', now(), now());
+  INSERT INTO public.users (id, email, full_name, role, branch_id, org_id, is_active, dentist_id) VALUES
+    (u_p1, 'rls-ci1-' || sfx || '@test.invalid', 'CI practitioner one', 'practitioner', a1, oa, true, dci),
+    (u_p2, 'rls-ci2-' || sfx || '@test.invalid', 'CI practitioner two', 'practitioner', a1, oa, true, dci2),
+    (u_s2, 'rls-ci3-' || sfx || '@test.invalid', 'CI front desk A2', 'staff', a2, oa, true, NULL);
+  INSERT INTO t_actor VALUES ('ci_p1', u_p1, oa, 'authenticated'), ('ci_p2', u_p2, oa, 'authenticated'), ('ci_staff_a2', u_s2, oa, 'authenticated');
+
+  -- bookings, one per day: c1 Confirmed, c2 Pending, c3 Confirmed with Dr CI one, c4 Completed, c5 Confirmed on a closed day, c6 and c7 Confirmed (manager, owner)
+  FOR bk IN SELECT * FROM (VALUES ('c1', '2031-03-01', 'Confirmed', NULL::uuid, false), ('c2', '2031-03-02', 'Pending', NULL, false), ('c3', '2031-03-03', 'Confirmed', dci, false),
+      ('c4', '2031-03-04', 'Completed', NULL, false), ('c5', '2031-03-05', 'Confirmed', NULL, true), ('c6', '2031-03-06', 'Confirmed', NULL, false), ('c7', '2031-03-07', 'Confirmed', NULL, false)) v(k, dt, st, den, lk) LOOP
+    INSERT INTO bookings (branch_id, treatment_id, customer_id, customer_name, date, start_time, end_time, start_datetime, end_datetime, base_amount, final_amount, status, dentist_id, payment_status)
+      VALUES (a1, tr, cu, 'Cust CI', bk.dt::date, '10:00', '10:30', (bk.dt || ' 10:00+00')::timestamptz, (bk.dt || ' 10:30+00')::timestamptz, 1000, 1000, bk.st::booking_status, bk.den, 'unpaid')
+      RETURNING id INTO x_id;
+    IF bk.den IS NOT NULL THEN INSERT INTO booking_dentists (booking_id, dentist_id) VALUES (x_id, bk.den); END IF;
+    IF bk.lk THEN UPDATE bookings SET is_locked = true WHERE id = x_id; END IF;
+    CASE bk.k WHEN 'c1' THEN c1 := x_id; WHEN 'c2' THEN c2 := x_id; WHEN 'c3' THEN c3 := x_id; WHEN 'c4' THEN c4 := x_id; WHEN 'c5' THEN c5 := x_id; WHEN 'c6' THEN c6 := x_id; WHEN 'c7' THEN c7 := x_id; END CASE;
+  END LOOP;
+
+  PERFORM pg_temp.ci_chk('the column: bookings.arrived_at is a nullable timestamptz, null for every existing row',
+    EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'bookings' AND column_name = 'arrived_at' AND data_type = 'timestamp with time zone' AND is_nullable = 'YES')
+    AND NOT EXISTS (SELECT 1 FROM bookings WHERE arrived_at IS NOT NULL), NULL);
+
+  -- ===== check in =====
+  r := pg_temp.act_run('staff', format('SELECT public.act_booking_check_in(%L)', c1));
+  PERFORM pg_temp.ci_chk('check in: front desk checks in a Confirmed booking -> ok; arrived_at set, status and money unchanged',
+    pg_temp.act_code(r) = 'ok' AND (SELECT arrived_at IS NOT NULL AND status = 'Confirmed' AND final_amount = 1000 AND payment_status = 'unpaid' FROM bookings WHERE id = c1), r::text);
+  PERFORM pg_temp.ci_chk('check in: one action_log row booking.check_in, ok, by the front desk, in branch A1, targeting the booking',
+    EXISTS (SELECT 1 FROM action_log l WHERE l.id = (r ->> 'action_id')::uuid AND l.action = 'booking.check_in' AND l.ok AND l.actor_user_id = u_staff AND l.branch_id = a1 AND l.target_table = 'bookings' AND l.target_id = c1), NULL);
+  SELECT arrived_at INTO at1 FROM bookings WHERE id = c1;
+  r2 := pg_temp.act_run('staff', format('SELECT public.act_booking_check_in(%L)', c1));
+  PERFORM pg_temp.ci_chk('check in: again -> ok, already_checked_in, arrived_at unchanged', pg_temp.act_code(r2) = 'ok' AND (r2 #>> '{data,already_checked_in}')::boolean AND (SELECT arrived_at = at1 FROM bookings WHERE id = c1), r2::text);
+  r2 := pg_temp.act_run('staff', format('SELECT public.act_booking_check_in(%L)', c2));
+  PERFORM pg_temp.ci_chk('check in: a Pending booking -> NOT_CONFIRMED, arrived_at stays null', pg_temp.act_code(r2) = 'NOT_CONFIRMED' AND (SELECT arrived_at IS NULL FROM bookings WHERE id = c2), r2::text);
+  r2 := pg_temp.act_run('staff', format('SELECT public.act_booking_check_in(%L)', c4));
+  PERFORM pg_temp.ci_chk('check in: a Completed booking -> NOT_CONFIRMED', pg_temp.act_code(r2) = 'NOT_CONFIRMED' AND (SELECT arrived_at IS NULL FROM bookings WHERE id = c4), r2::text);
+  r2 := pg_temp.act_run('staff', format('SELECT public.act_booking_check_in(%L)', c5));
+  PERFORM pg_temp.ci_chk('check in: a booking on a closed day -> DAY_LOCKED', pg_temp.act_code(r2) = 'DAY_LOCKED' AND (SELECT arrived_at IS NULL FROM bookings WHERE id = c5), r2::text);
+  r2 := pg_temp.act_run('manager_2_branches', format('SELECT public.act_booking_check_in(%L)', c6));
+  PERFORM pg_temp.ci_chk('check in: a manager of the branch -> ok', pg_temp.act_code(r2) = 'ok' AND (SELECT arrived_at IS NOT NULL FROM bookings WHERE id = c6), r2::text);
+  r2 := pg_temp.act_run('admin', format('SELECT public.act_booking_check_in(%L)', c7));
+  PERFORM pg_temp.ci_chk('check in: the owner -> ok', pg_temp.act_code(r2) = 'ok' AND (SELECT arrived_at IS NOT NULL FROM bookings WHERE id = c7), r2::text);
+  r2 := pg_temp.act_run('admin_viewer', format('SELECT public.act_booking_check_in(%L)', c3));
+  PERFORM pg_temp.ci_chk('check in: admin_viewer -> FORBIDDEN, nothing written', pg_temp.act_code(r2) = 'FORBIDDEN' AND (SELECT arrived_at IS NULL FROM bookings WHERE id = c3), r2::text);
+  r2 := pg_temp.act_run('ci_p1', format('SELECT public.act_booking_check_in(%L)', c3));
+  PERFORM pg_temp.ci_chk('check in: a practitioner, even on their own booking -> FORBIDDEN', pg_temp.act_code(r2) = 'FORBIDDEN' AND (SELECT arrived_at IS NULL FROM bookings WHERE id = c3), r2::text);
+  r2 := pg_temp.act_run('customer_no_staff_row', format('SELECT public.act_booking_check_in(%L)', c3), 0);
+  PERFORM pg_temp.ci_chk('check in: a customer with no staff row -> FORBIDDEN', pg_temp.act_code(r2) = 'FORBIDDEN', r2::text);
+  r2 := pg_temp.act_run('anon', format('SELECT public.act_booking_check_in(%L)', c3), 0);
+  PERFORM pg_temp.ci_chk('check in: anon -> not executable (42501)', pg_temp.act_code(r2) = 'raised:42501', r2::text);
+  r2 := pg_temp.act_run('service', format('SELECT public.act_booking_check_in(%L, %L::jsonb)', c3, jsonb_build_object('org_id', oa, 'actor_kind', 'agent', 'agent', 'follow_up')));
+  PERFORM pg_temp.ci_chk('check in: an agent through the service role -> FORBIDDEN', pg_temp.act_code(r2) = 'FORBIDDEN' AND (SELECT arrived_at IS NULL FROM bookings WHERE id = c3), r2::text);
+  r2 := pg_temp.act_run('ci_staff_a2', format('SELECT public.act_booking_check_in(%L)', c3));
+  PERFORM pg_temp.ci_chk('check in: the front desk of ANOTHER branch -> BOOKING_NOT_FOUND', pg_temp.act_code(r2) = 'BOOKING_NOT_FOUND' AND (SELECT arrived_at IS NULL FROM bookings WHERE id = c3), r2::text);
+  r2 := pg_temp.act_run('admin_of_OTHER_org', format('SELECT public.act_booking_check_in(%L)', c3));
+  PERFORM pg_temp.ci_chk('check in: another clinic''s owner -> BOOKING_NOT_FOUND', pg_temp.act_code(r2) = 'BOOKING_NOT_FOUND' AND (SELECT arrived_at IS NULL FROM bookings WHERE id = c3), r2::text);
+  r2 := pg_temp.act_run('staff', format('SELECT public.act_booking_check_in(%L)', gen_random_uuid()));
+  PERFORM pg_temp.ci_chk('check in: an unknown booking -> BOOKING_NOT_FOUND', pg_temp.act_code(r2) = 'BOOKING_NOT_FOUND', r2::text);
+
+  -- ===== undo the check in =====
+  r2 := pg_temp.act_run('admin_viewer', format('SELECT public.act_booking_check_in_undo(%L)', c1));
+  PERFORM pg_temp.ci_chk('undo: admin_viewer -> FORBIDDEN, the arrival stays', pg_temp.act_code(r2) = 'FORBIDDEN' AND (SELECT arrived_at IS NOT NULL FROM bookings WHERE id = c1), r2::text);
+  r2 := pg_temp.act_run('anon', format('SELECT public.act_booking_check_in_undo(%L)', c1), 0);
+  PERFORM pg_temp.ci_chk('undo: anon -> not executable (42501)', pg_temp.act_code(r2) = 'raised:42501', r2::text);
+  r2 := pg_temp.act_run('ci_staff_a2', format('SELECT public.act_booking_check_in_undo(%L)', c1));
+  PERFORM pg_temp.ci_chk('undo: the front desk of ANOTHER branch -> BOOKING_NOT_FOUND', pg_temp.act_code(r2) = 'BOOKING_NOT_FOUND' AND (SELECT arrived_at IS NOT NULL FROM bookings WHERE id = c1), r2::text);
+  r2 := pg_temp.act_run('admin_of_OTHER_org', format('SELECT public.act_booking_check_in_undo(%L)', c1));
+  PERFORM pg_temp.ci_chk('undo: another clinic''s owner -> BOOKING_NOT_FOUND', pg_temp.act_code(r2) = 'BOOKING_NOT_FOUND', r2::text);
+  r2 := pg_temp.act_run('staff', format('SELECT public.act_booking_check_in_undo(%L)', c2));
+  PERFORM pg_temp.ci_chk('undo: a booking that is not checked in -> NOT_CHECKED_IN', pg_temp.act_code(r2) = 'NOT_CHECKED_IN', r2::text);
+  r2 := pg_temp.act_run('staff', format('SELECT public.act_booking_check_in_undo(%L)', c1));
+  PERFORM pg_temp.ci_chk('undo: front desk undoes the check in -> ok, arrived_at null again', pg_temp.act_code(r2) = 'ok' AND (SELECT arrived_at IS NULL AND status = 'Confirmed' FROM bookings WHERE id = c1), r2::text);
+  PERFORM pg_temp.ci_chk('undo: the original booking.check_in row is stamped undone by the undo action (append-only rule respected)',
+    EXISTS (SELECT 1 FROM action_log l WHERE l.id = (r ->> 'action_id')::uuid AND l.undone_by_action = (r2 ->> 'action_id')::uuid), NULL);
+  r2 := pg_temp.act_run('staff', format('SELECT public.act_booking_check_in_undo(%L)', c1));
+  PERFORM pg_temp.ci_chk('undo: a second undo -> NOT_CHECKED_IN', pg_temp.act_code(r2) = 'NOT_CHECKED_IN', r2::text);
+  r := pg_temp.act_run('staff', format('SELECT public.act_booking_check_in(%L)', c1));
+  PERFORM pg_temp.ci_chk('check in: again after an undo -> ok, a fresh arrival (not "already")', pg_temp.act_code(r) = 'ok' AND NOT (r #>> '{data,already_checked_in}')::boolean AND (SELECT arrived_at IS NOT NULL FROM bookings WHERE id = c1), r::text);
+  UPDATE bookings SET status = 'In-Progress', dentist_id = dci WHERE id = c1;
+  INSERT INTO booking_dentists (booking_id, dentist_id) VALUES (c1, dci) ON CONFLICT DO NOTHING;
+  r2 := pg_temp.act_run('staff', format('SELECT public.act_booking_check_in_undo(%L)', c1));
+  PERFORM pg_temp.ci_chk('undo: once the visit is In-Progress -> NOT_CONFIRMED, the arrival time stays', pg_temp.act_code(r2) = 'NOT_CONFIRMED' AND (SELECT arrived_at IS NOT NULL FROM bookings WHERE id = c1), r2::text);
+  r2 := pg_temp.act_run('staff', format('SELECT public.act_booking_check_in(%L)', c1));
+  PERFORM pg_temp.ci_chk('check in: an In-Progress booking -> NOT_CONFIRMED', pg_temp.act_code(r2) = 'NOT_CONFIRMED', r2::text);
+
+  -- ===== booking_history =====
+  r := pg_temp.act_run('admin', format('SELECT public.act_booking_check_in(%L)', c3));       -- an event on c3 (Dr CI one's booking)
+  r2 := pg_temp.act_run('manager_2_branches', format('SELECT jsonb_build_object(''n'', count(*), ''first'', (array_agg(action ORDER BY at DESC))[1], ''undoable'', bool_or(undoable)) FROM public.booking_history(%L)', c3), 0);
+  PERFORM pg_temp.ci_chk('history: a manager sees the check in on c3, newest first, with the Undo flag on', (r2 ->> 'n')::int = 1 AND r2 ->> 'first' = 'booking.check_in' AND (r2 ->> 'undoable')::boolean, r2::text);
+  r2 := pg_temp.act_run('admin', format('SELECT jsonb_build_object(''name'', actor_name, ''kind'', actor_kind, ''has_inputs'', to_jsonb(h) ? ''inputs'') FROM public.booking_history(%L) h LIMIT 1', c3), 0);
+  PERFORM pg_temp.ci_chk('history: the actor is named from users (the owner''s full name), kind person, and the row has no inputs column',
+    r2 ->> 'name' = (SELECT full_name FROM public.users WHERE id = u_adm) AND r2 ->> 'kind' = 'person' AND NOT (r2 ->> 'has_inputs')::boolean, r2::text);
+  r2 := pg_temp.act_run('staff', format('SELECT jsonb_build_object(''n'', count(*)) FROM public.booking_history(%L)', c3), 0);
+  PERFORM pg_temp.ci_chk('history: the front desk of the booking''s branch sees it', (r2 ->> 'n')::int = 1, r2::text);
+  r2 := pg_temp.act_run('admin_viewer', format('SELECT jsonb_build_object(''n'', count(*)) FROM public.booking_history(%L)', c3), 0);
+  PERFORM pg_temp.ci_chk('history: admin_viewer may read it (read-only role, org-wide)', (r2 ->> 'n')::int = 1, r2::text);
+  r2 := pg_temp.act_run('ci_staff_a2', format('SELECT jsonb_build_object(''n'', count(*)) FROM public.booking_history(%L)', c3), 0);
+  PERFORM pg_temp.ci_chk('history: the front desk of ANOTHER branch sees nothing', (r2 ->> 'n')::int = 0, r2::text);
+  r2 := pg_temp.act_run('admin_of_OTHER_org', format('SELECT jsonb_build_object(''n'', count(*)) FROM public.booking_history(%L)', c3), 0);
+  PERFORM pg_temp.ci_chk('history: another clinic''s owner sees nothing', (r2 ->> 'n')::int = 0, r2::text);
+  r2 := pg_temp.act_run('ci_p1', format('SELECT jsonb_build_object(''n'', count(*)) FROM public.booking_history(%L)', c3), 0);
+  PERFORM pg_temp.ci_chk('history: a practitioner sees the history of THEIR OWN booking', (r2 ->> 'n')::int = 1, r2::text);
+  r2 := pg_temp.act_run('ci_p2', format('SELECT jsonb_build_object(''n'', count(*)) FROM public.booking_history(%L)', c3), 0);
+  PERFORM pg_temp.ci_chk('history: another practitioner (not their booking) sees nothing', (r2 ->> 'n')::int = 0, r2::text);
+  r2 := pg_temp.act_run('ci_p1', format('SELECT jsonb_build_object(''n'', count(*)) FROM public.booking_history(%L)', c6), 0);
+  PERFORM pg_temp.ci_chk('history: a practitioner sees nothing of a booking with no link to them', (r2 ->> 'n')::int = 0, r2::text);
+  r2 := pg_temp.act_run('anon', format('SELECT jsonb_build_object(''n'', count(*)) FROM public.booking_history(%L)', c3), 0);
+  PERFORM pg_temp.ci_chk('history: anon -> not executable (42501)', pg_temp.act_code(r2) = 'raised:42501', r2::text);
+  r2 := pg_temp.act_run('customer_no_staff_row', format('SELECT jsonb_build_object(''n'', count(*)) FROM public.booking_history(%L)', c3), 0);
+  PERFORM pg_temp.ci_chk('history: a customer with no staff row sees nothing', COALESCE((r2 ->> 'n')::int, 0) = 0, r2::text);
+  r2 := pg_temp.act_run('staff', format('SELECT jsonb_build_object(''n'', count(*), ''failed_shown'', bool_or(NOT (data IS NOT NULL OR data IS NULL))) FROM public.booking_history(%L)', c2), 0);
+  PERFORM pg_temp.ci_chk('history: failed attempts (c2 was refused as NOT_CONFIRMED) are not listed', (r2 ->> 'n')::int = 0, r2::text);
+  r2 := pg_temp.act_run('staff', format('SELECT jsonb_build_object(''n'', count(*), ''undone'', count(*) FILTER (WHERE undone), ''acts'', string_agg(action, '','' ORDER BY at, id)) FROM public.booking_history(%L)', c6), 0);
+  PERFORM pg_temp.ci_chk('history: c6 shows its one check in', (r2 ->> 'n')::int = 1 AND r2 ->> 'acts' = 'booking.check_in', r2::text);
+  r2 := pg_temp.act_run('staff', format('SELECT public.act_booking_check_in_undo(%L)', c6));
+  r2 := pg_temp.act_run('staff', format('SELECT jsonb_build_object(''n'', count(*), ''undone'', count(*) FILTER (WHERE undone), ''undoable'', count(*) FILTER (WHERE undoable), ''acts'', string_agg(action, '','' ORDER BY at, id)) FROM public.booking_history(%L)', c6), 0);
+  PERFORM pg_temp.ci_chk('history: after the undo, the check in is marked undone and no longer undoable, and the undo is listed',
+    (r2 ->> 'n')::int = 2 AND (r2 ->> 'undone')::int = 1 AND (r2 ->> 'undoable')::int = 0 AND r2 ->> 'acts' LIKE '%booking.check_in_undo%', r2::text);
+  r2 := pg_temp.act_run('staff', format('SELECT jsonb_build_object(''n'', count(*), ''undoable'', count(*) FILTER (WHERE undoable)) FROM public.booking_history(%L)', c1), 0);
+  PERFORM pg_temp.ci_chk('history: c1 (now In-Progress) lists its check in(s) but none is undoable', (r2 ->> 'n')::int >= 1 AND (r2 ->> 'undoable')::int = 0, r2::text);
+  PERFORM pg_temp.ci_chk('history: it is SECURITY INVOKER (RLS on action_log decides), STABLE, one overload',
+    EXISTS (SELECT 1 FROM pg_proc WHERE oid = 'public.booking_history(uuid)'::regprocedure AND NOT prosecdef AND provolatile = 's')
+    AND (SELECT count(*) FROM pg_proc WHERE proname = 'booking_history' AND pronamespace = 'public'::regnamespace) = 1, NULL);
+
+  -- ===== grants =====
+  PERFORM pg_temp.ci_chk('grants: anon and PUBLIC cannot execute the three functions; authenticated and service_role can',
+    NOT EXISTS (SELECT 1 FROM unnest(ARRAY['public.act_booking_check_in(uuid,jsonb)', 'public.act_booking_check_in_undo(uuid,jsonb)', 'public.booking_history(uuid)']) fn WHERE has_function_privilege('anon', fn, 'EXECUTE'))
+    AND NOT EXISTS (SELECT 1 FROM unnest(ARRAY['public.act_booking_check_in(uuid,jsonb)', 'public.act_booking_check_in_undo(uuid,jsonb)', 'public.booking_history(uuid)']) fn WHERE NOT has_function_privilege('authenticated', fn, 'EXECUTE'))
+    AND NOT EXISTS (SELECT 1 FROM unnest(ARRAY['public.act_booking_check_in(uuid,jsonb)', 'public.act_booking_check_in_undo(uuid,jsonb)', 'public.booking_history(uuid)']) fn WHERE NOT has_function_privilege('service_role', fn, 'EXECUTE')), NULL);
+  PERFORM pg_temp.ci_chk('security: the two actions are SECURITY DEFINER with a pinned search_path',
+    (SELECT count(*) FROM pg_proc WHERE oid IN ('public.act_booking_check_in(uuid,jsonb)'::regprocedure, 'public.act_booking_check_in_undo(uuid,jsonb)'::regprocedure) AND prosecdef AND proconfig::text LIKE '%search_path=public%') = 2, NULL);
+  EXECUTE 'RESET ROLE';
+END $ci$;
+
 -- ───────────────────────────── 4. REPORT ─────────────────────────────
 SELECT status || '|' || kind || '|' || caller || '|' || subject || '|' || detail
 FROM t_res WHERE kind <> 'OWN' AND NOT (kind = 'COVERAGE') AND NOT (status = 'PASS' AND :'verbose' = 'off') ORDER BY status, kind, caller, subject;
