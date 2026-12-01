@@ -47,11 +47,23 @@ const ACTIONS = {
     args: ({ conversationId, userId, note }) => ({ p_conversation: conversationId, p_user: userId, p_note: note ?? null }),
   },
 
-  // ── Team (migration-028, CMD-180): a manager or the owner marks one person on leave for one day (default today), approved at once. No undo yet. ──
+  // ── Team (migration-028, CMD-180; window and undo: migration-038, CMD-196): a manager or the owner marks one person on leave for one day (default today), approved at once.
+  // Only today and the past 7 days (OUT_OF_WINDOW otherwise); undoable for 24 hours (undo cancels the leave). ──
   // Give exactly one of userId (a login) and dentistId (a practitioner). `kind` defaults to 'other', `part` to 'full' (full | morning | afternoon).
   'attendance.mark_leave': {
     rpc: 'act_attendance_mark_leave',
     args: ({ userId, dentistId, date, kind, part, note }) => ({ p_user_id: userId ?? null, p_dentist_id: dentistId ?? null, p_date: date ?? null, p_kind: kind ?? 'other', p_part: part ?? 'full', p_note: note ?? null }),
+  },
+  // ── Team attendance (migration-038, CMD-196). A manager (their branches) or the owner, today and the past 7 days, undoable for 24 hours. Exactly one of userId and dentistId. ──
+  // mark_present: `time` is 'HH:MM' on the Kathmandu clock; omit it for now (today only: an earlier day needs it). `branchId` = the branch where they worked (default their own).
+  'attendance.mark_present': {
+    rpc: 'act_attendance_mark_present',
+    args: ({ userId, dentistId, date, time, branchId }) => ({ p_user_id: userId ?? null, p_dentist_id: dentistId ?? null, p_date: date ?? null, p_time: time ?? null, p_branch: branchId ?? null }),
+  },
+  // add_note: sets the day's note (1 to 500 characters); a new note replaces the old one.
+  'attendance.add_note': {
+    rpc: 'act_attendance_add_note',
+    args: ({ userId, dentistId, date, note, branchId }) => ({ p_user_id: userId ?? null, p_dentist_id: dentistId ?? null, p_date: date ?? null, p_note: note ?? null, p_branch: branchId ?? null }),
   },
   // ── Team leave (migration-035, CMD-191). Who may do what is decided in the database (a manager never decides their own or another manager's leave; the owner does). ──
   'leave.request': { rpc: 'act_leave_request', args: ({ kind, from, to, part, note }) => ({ p_kind: kind, p_from: from, p_to: to, p_part: part ?? 'full', p_note: note ?? null }) },

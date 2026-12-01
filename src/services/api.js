@@ -7173,6 +7173,7 @@ export async function markAttendance({ dentistId, date, status, checkInTime, che
       check_out_time: combineDateTimeKathmandu(targetDate, checkOutTime),
       notes: notes || null,
       marked_by: user.id,
+      source: 'manager',
     };
 
     // 5. Try INSERT first
@@ -7196,6 +7197,7 @@ export async function markAttendance({ dentistId, date, status, checkInTime, che
           check_out_time: combineDateTimeKathmandu(targetDate, checkOutTime),
           notes: notes || null,
           marked_by: user.id,
+          source: 'manager',
         })
         .eq('dentist_id', dentistId)
         .eq('date', targetDate)

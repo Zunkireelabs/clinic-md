@@ -1,5 +1,6 @@
 import { to12hShort } from '../../services/bookingTransformers';
 // Home copy that is built from data (CMD-76). Wording comes from the boards; nothing here is a number or a name of its own.
+import { lateSpan } from '../team/attendance/attendanceCopy';
 export const homeRole = (role) => ({ staff: 'front_desk', manager: 'manager', practitioner: 'practitioner', admin: 'owner', admin_viewer: 'owner' }[role] || 'front_desk');
 
 const kathmanduHour = (now) => Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Kathmandu' }).format(now));
@@ -114,7 +115,7 @@ export function attendanceBadge(t) {
   const at = t.checked_in_at ? shortClock(hmKathmandu(t.checked_in_at)) : null;
   switch (t.state) {
     case 'on_time': return t.person_kind === 'dentist' || !at ? { variant: 'green', label: 'On time' } : { variant: 'neutral', label: `Checked in ${at}` };
-    case 'late': return { variant: 'yellow', label: `Running ${t.late_minutes} min late` };
+    case 'late': return { variant: 'yellow', label: `Running ${lateSpan(t.late_minutes)} late` };
     case 'not_checked_in': return { variant: 'red', label: 'Not checked in' };
     case 'checked_in': return { variant: 'neutral', label: at ? `Checked in ${at}` : 'Checked in' };
     case 'on_leave': return { variant: 'neutral', label: 'On leave' };

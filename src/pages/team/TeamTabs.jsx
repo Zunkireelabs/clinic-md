@@ -5,8 +5,9 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useBranch } from '../../contexts/BranchContext';
 import { NEW_AREAS, getVisibleTabs } from '../branch-manager-dashboard/components/Area/areaTabsRegistry';
 
-// shortcut: these two open the old dashboard pages until their replacements ship: Attendance -> CMD-196, Payroll -> CMD-197. Delete each entry with its ticket.
-const OLD_LABELS = { attendance: 'Attendance', payroll: 'Payroll' };
+// shortcut: Payroll opens the old dashboard page until its replacement ships (CMD-197). Delete the entry with its ticket.
+// Attendance is the new screen (CMD-196): the old dashboard view=attendance entry becomes the /team/attendance tab. The old Practitioners page is dropped (People, CMD-195, replaces it).
+const OLD_LABELS = { payroll: 'Payroll' };
 
 /**
  * The Team tab strip (boards: People | Schedule | Leave | Attendance). A tab whose screen does not exist yet is hidden, not a dead link:
@@ -17,7 +18,9 @@ export const teamTabs = ({ canManage, oldViews = [] }) => [
   { key: 'people', label: 'People', path: 'people', visible: canManage },
   { key: 'schedule', label: 'Schedule', path: 'schedule', visible: canManage },
   { key: 'leave', label: 'Leave', path: 'leave', visible: canManage && !!LeavePage },
-  ...oldViews.filter((v) => v !== 'dentists').map((v) => ({ key: v, label: OLD_LABELS[v] || v, path: `../dashboard?view=${v}`, visible: canManage })),
+  ...oldViews.filter((v) => v !== 'dentists').map((v) => (v === 'attendance'
+    ? { key: v, label: 'Attendance', path: 'attendance', visible: canManage }
+    : { key: v, label: OLD_LABELS[v] || v, path: `../dashboard?view=${v}`, visible: canManage })),
 ];
 
 export default function TeamTabs({ canManage }) {
@@ -31,7 +34,7 @@ export default function TeamTabs({ canManage }) {
   return (
     <nav aria-label="Team" style={{ display: 'flex', gap: 24, borderBottom: '1px solid var(--color-border)' }}>
       {tabs.map((t) => (
-        <NavLink key={t.key} to={`/${orgSlug}/${t.path.startsWith('..') ? t.path.slice(3) : `team/${t.path}`}`} end style={({ isActive }) => ({ height: 40, display: 'inline-flex', alignItems: 'center', textDecoration: 'none', color: 'inherit',
+        <NavLink key={t.key} to={`/${orgSlug}/${t.path.startsWith('..') ? t.path.slice(3) : `team/${t.path}`}`} end={t.key !== 'attendance'} style={({ isActive }) => ({ height: 40, display: 'inline-flex', alignItems: 'center', textDecoration: 'none', color: 'inherit',
           fontWeight: isActive ? 600 : 500, opacity: isActive ? 1 : 0.7, borderBottom: `2px solid ${isActive ? 'currentColor' : 'transparent'}` })}>{t.label}</NavLink>
       ))}
     </nav>

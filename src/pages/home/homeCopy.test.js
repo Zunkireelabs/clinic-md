@@ -68,6 +68,7 @@ describe('attendance (CMD-163)', () => {
     expect(attendanceBadge({ state: 'on_time', person_kind: 'dentist', checked_in_at: at })).toEqual({ variant: 'green', label: 'On time' });
     expect(attendanceBadge({ state: 'on_time', person_kind: 'user', checked_in_at: at })).toEqual({ variant: 'neutral', label: 'Checked in 8:25' });
     expect(attendanceBadge({ state: 'late', person_kind: 'dentist', late_minutes: 20 })).toEqual({ variant: 'yellow', label: 'Running 20 min late' });
+    expect(attendanceBadge({ state: 'late', person_kind: 'dentist', late_minutes: 296 }).label).toBe('Running 4 h 56 min late');
     expect(attendanceBadge({ state: 'not_checked_in', person_kind: 'user' })).toEqual({ variant: 'red', label: 'Not checked in' });
     expect(attendanceBadge({ state: 'on_leave' })).toEqual({ variant: 'neutral', label: 'On leave' });
     expect(attendanceBadge({ state: 'checked_in', checked_in_at: at })).toEqual({ variant: 'neutral', label: 'Checked in 8:25' });
