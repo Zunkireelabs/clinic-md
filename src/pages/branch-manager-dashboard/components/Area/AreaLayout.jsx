@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import Icon from '../../../../components/AppIcon';
+import { NEW_SHELL_ENABLED } from '../../../../lib/featureFlags';
 
 // Shared "area" shell used by Reports and Settings: a 232px internal menu (collapsible, persisted per area) beside a content
 // column. `children` is a render function receiving `{ reopen }` (the » button to place in the content header while the menu is
@@ -7,7 +8,7 @@ import Icon from '../../../../components/AppIcon';
 //
 // menuTop: extra rows above the category list (e.g. Reports' "All reports" / "Favourites"), rendered with the same row styles.
 export const menuRow = (active) => `w-full h-8 flex items-center gap-2.5 px-2.5 rounded-spa text-[13px] text-left spa-transition-fast ${
-  active ? 'bg-white shadow-[0_0_0_1px_#E9E9EC] text-text-primary font-medium' : 'text-text-secondary hover:bg-black/4'
+  active ? (NEW_SHELL_ENABLED ? 'bg-black/6 text-text-primary font-medium' : 'bg-white shadow-[0_0_0_1px_#E9E9EC] text-text-primary font-medium') : 'text-text-secondary hover:bg-black/4'
 }`;
 
 const AreaLayout = ({ title, menuStorageKey, menuTop = null, categories, activeView, onNavigate, children }) => {
@@ -21,7 +22,7 @@ const AreaLayout = ({ title, menuStorageKey, menuTop = null, categories, activeV
   );
 
   const menu = menuOpen && (
-    <aside className="hidden lg:flex w-[232px] shrink-0 flex-col border-r border-border bg-background">
+    <aside className={`hidden lg:flex w-[232px] shrink-0 flex-col ${NEW_SHELL_ENABLED ? '' : 'border-r border-border bg-background'}`}>
       <div className="h-11 px-3 flex items-center justify-between shrink-0">
         <span className="text-[13px] font-semibold text-text-primary px-0.5">{title}</span>
         <button type="button" onClick={toggleMenu} aria-label={`Hide ${title.toLowerCase()} menu`} title={`Hide ${title.toLowerCase()} menu`} className="p-1.5 rounded-spa hover:bg-black/5 text-text-tertiary hover:text-text-secondary">
