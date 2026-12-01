@@ -27,7 +27,9 @@ export const getNewNav = (ctx) => {
   const resolve = (def) => {
     if (def.navId) {
       const n = navById[def.navId];
-      return n && { ...def, view: n.view, tabs: [], isActive: (v) => isNavItemActive(n, v) };
+      if (n) return { ...def, view: n.view, tabs: [], isActive: (v) => isNavItemActive(n, v) };
+      // An item with its own page (`path`, Patients: CMD-101) shows for every role that can open it, even one with no old page behind navId (front desk).
+      return def.path ? { ...def, view: undefined, tabs: [], isActive: () => false } : false;
     }
     const tabs = getVisibleTabs(NEW_AREAS.find((a) => a.id === def.areaId), ctx);
     // An item with its own page (`path`) shows for every role: /team forwards each role to what it may see (CMD-185).
