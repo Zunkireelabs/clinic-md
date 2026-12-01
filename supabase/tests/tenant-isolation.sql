@@ -5775,6 +5775,274 @@ BEGIN
           AND NOT has_function_privilege('anon', (SELECT oid FROM pg_proc WHERE proname = 'agent_activity' AND pronamespace = 'public'::regnamespace), 'EXECUTE') THEN 'PASS' ELSE 'FAIL' END, '');
 END $ny$;
 
+-- ───────────────────────────── 3u. TEAM PEOPLE + is_active (migration 037, CMD-195) ─────────────────────────────
+-- (1) a deactivated login loses its role, org, branches and dentist link at once: staff, manager and owner each see 0 rows in EVERY public table (except the allow-list) and write
+-- nothing; (2) team_people / team_person_bookings by role and clinic; (3) act_team_add_person / update_profile / deactivate / reactivate (owner only, blocked by live bookings).
+-- Seeds branches u1 / u2 (org A) and u3 (org B), their own people, and removes nothing: the whole file rolls back.
+CREATE FUNCTION pg_temp.tu_chk(p_label text, p_ok boolean, p_detail text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO t_res VALUES ('TEAMPEOPLE', '-', p_label, CASE WHEN COALESCE(p_ok, false) THEN 'PASS' ELSE 'FAIL' END, p_detail);
+  IF NOT COALESCE(p_ok, false) THEN RAISE NOTICE 'FAILED CHECK: % -- %', p_label, left(p_detail, 400); END IF;
+END $$;
+CREATE FUNCTION pg_temp.tu_read(p_actor text, p_sql text) RETURNS jsonb LANGUAGE sql AS
+$$ SELECT pg_temp.act_run(p_actor, 'SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM ' || p_sql || ' t', 0) $$;
+-- names (starting with 'TU') in a team_people result
+CREATE FUNCTION pg_temp.tu_names(p_rows jsonb) RETURNS text LANGUAGE sql AS
+$$ SELECT coalesce(string_agg(e ->> 'name', ',' ORDER BY e ->> 'name'), '') FROM jsonb_array_elements(CASE WHEN jsonb_typeof(p_rows) = 'array' THEN p_rows ELSE '[]'::jsonb END) e WHERE e ->> 'name' LIKE 'TU %' $$;
+CREATE FUNCTION pg_temp.tu_row(p_rows jsonb, p_name text) RETURNS jsonb LANGUAGE sql AS
+$$ SELECT e FROM jsonb_array_elements(p_rows) e WHERE e ->> 'name' = p_name LIMIT 1 $$;
+-- the public tables in which an actor sees at least one row (a table the role may not read at all counts as empty)
+CREATE FUNCTION pg_temp.tu_sweep(p_actor text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE a record; t record; n bigint; out text := '';
+BEGIN
+  EXECUTE 'RESET ROLE';
+  SELECT * INTO a FROM t_actor WHERE name = p_actor;
+  EXECUTE format('SET LOCAL ROLE %I', a.db_role);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', a.uid, 'role', 'authenticated')::text, true);
+  FOR t IN SELECT c.relname FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'v', 'm', 'p') ORDER BY 1 LOOP
+    BEGIN
+      CONTINUE WHEN t.relname = 'treatment_categories';   -- readable by every signed-in session on purpose (patients book with it); the 1. static check lists it
+      EXECUTE format('SELECT count(*) FROM public.%I', t.relname) INTO n;
+      IF n > 0 THEN out := out || t.relname || '=' || n || ' '; END IF;
+    EXCEPTION WHEN insufficient_privilege THEN NULL;
+    END;
+  END LOOP;
+  EXECUTE 'RESET ROLE';
+  RETURN out;
+END $$;
+
+DO $tu$
+DECLARE
+  oa uuid; ob uuid; u1 uuid := gen_random_uuid(); u2 uuid := gen_random_uuid(); u3 uuid := gen_random_uuid(); sfx text := substr(replace(gen_random_uuid()::text, '-', ''), 1, 8);
+  x_own uuid := gen_random_uuid(); x_m1 uuid := gen_random_uuid(); x_m2 uuid := gen_random_uuid(); x_st uuid := gen_random_uuid(); x_pr uuid := gen_random_uuid(); x_vw uuid := gen_random_uuid();
+  x_ds uuid := gen_random_uuid(); x_dm uuid := gen_random_uuid(); x_da uuid := gen_random_uuid(); x_ob uuid := gen_random_uuid();
+  du1 uuid; du2 uuid; du3 uuid; dub uuid; tr uuid; f date := ((now() AT TIME ZONE 'Asia/Kathmandu')::date) + 30; bk uuid;
+  r jsonb; r2 jsonb; s_act text; s_off text; k int; n0 int;
+BEGIN
+  IF to_regprocedure('public.team_people(uuid)') IS NULL THEN
+    INSERT INTO t_res VALUES ('TEAMPEOPLE', '-', 'migration-037 checks', 'INFO', 'skipped: 037 not applied'); RETURN;
+  END IF;
+  EXECUTE 'RESET ROLE';
+  SELECT org INTO oa FROM t_actor WHERE name = 'admin'; SELECT org INTO ob FROM t_actor WHERE name = 'admin_of_OTHER_org';
+  INSERT INTO branches (id, name, org_id) VALUES (u1, 'U1 ' || sfx, oa), (u2, 'U2 ' || sfx, oa), (u3, 'U3 ' || sfx, ob);
+  INSERT INTO auth.users (id, instance_id, aud, role, email, created_at, updated_at)
+    SELECT x.id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'tu-' || x.n || '-' || sfx || '@test.invalid', now(), now()
+      FROM (VALUES (x_own, 'own'), (x_m1, 'm1'), (x_m2, 'm2'), (x_st, 'st'), (x_pr, 'pr'), (x_vw, 'vw'), (x_ds, 'ds'), (x_dm, 'dm'), (x_da, 'da'), (x_ob, 'ob')) x(id, n);
+  INSERT INTO public.users (id, email, full_name, role, branch_id, org_id, is_active) VALUES
+    (x_own, 'tu-own-' || sfx || '@test.invalid', 'TU Owner',        'admin',        u1, oa, true),
+    (x_m1,  'tu-m1-'  || sfx || '@test.invalid', 'TU Manager 1',    'manager',      u1, oa, true),
+    (x_m2,  'tu-m2-'  || sfx || '@test.invalid', 'TU Manager 2',    'manager',      u2, oa, true),
+    (x_st,  'tu-st-'  || sfx || '@test.invalid', 'TU Staff',        'staff',        u1, oa, true),
+    (x_pr,  'tu-pr-'  || sfx || '@test.invalid', 'TU Prac Login',   'practitioner', u1, oa, true),
+    (x_vw,  'tu-vw-'  || sfx || '@test.invalid', 'TU Viewer',       'admin_viewer', NULL, oa, true),
+    (x_ds,  'tu-ds-'  || sfx || '@test.invalid', 'TU Doomed Staff', 'staff',        u1, oa, true),
+    (x_dm,  'tu-dm-'  || sfx || '@test.invalid', 'TU Doomed Mgr',   'manager',      u1, oa, true),
+    (x_da,  'tu-da-'  || sfx || '@test.invalid', 'TU Doomed Owner', 'admin',        u1, oa, true),
+    (x_ob,  'tu-ob-'  || sfx || '@test.invalid', 'TU Other Clinic Owner', 'admin',  u3, ob, true);
+  INSERT INTO dentists (branch_id, name, gender, org_id, "position", is_treatment_staff) VALUES (u1, 'TU Dr One', 'Male', oa, 'Dentist', true) RETURNING id INTO du1;
+  INSERT INTO dentists (branch_id, name, gender, org_id, "position", is_treatment_staff) VALUES (u1, 'TU Assistant (no login)', 'Female', oa, 'Dental assistant', false) RETURNING id INTO du2;
+  INSERT INTO dentists (branch_id, name, gender, org_id) VALUES (u2, 'TU Dr Three B2', 'Male', oa) RETURNING id INTO du3;
+  INSERT INTO dentists (branch_id, name, gender, org_id) VALUES (u3, 'TU Dr Other Clinic', 'Male', ob) RETURNING id INTO dub;
+  UPDATE users SET dentist_id = du1 WHERE id = x_pr;
+  INSERT INTO t_actor VALUES ('tu_own', x_own, oa, 'authenticated'), ('tu_m1', x_m1, oa, 'authenticated'), ('tu_m2', x_m2, oa, 'authenticated'), ('tu_st', x_st, oa, 'authenticated'),
+    ('tu_pr', x_pr, oa, 'authenticated'), ('tu_vw', x_vw, oa, 'authenticated'), ('tu_ds', x_ds, oa, 'authenticated'), ('tu_dm', x_dm, oa, 'authenticated'), ('tu_da', x_da, oa, 'authenticated'),
+    ('tu_ob', x_ob, ob, 'authenticated');
+  SELECT id INTO tr FROM treatments WHERE org_id = oa LIMIT 1;
+
+  -- ================= 1. a deactivated login has no access =================
+  -- while active: a role, an org, branches, and rows to see
+  r := pg_temp.act_run('tu_dm', 'SELECT jsonb_build_object(''role'', public.get_user_role()::text, ''org'', public.get_user_org_id(), ''branches'', to_jsonb(public.get_user_branch_ids()), ''branch'', public.get_user_branch_id())', 0);
+  PERFORM pg_temp.tu_chk('active manager: helpers return role manager, the org, the branch', r ->> 'role' = 'manager' AND r ->> 'org' = oa::text AND r -> 'branches' = to_jsonb(ARRAY[u1]) AND r ->> 'branch' = u1::text, r::text);
+  r := pg_temp.act_run('tu_pr', 'SELECT to_jsonb(public.get_user_dentist_id())', 0);
+  PERFORM pg_temp.tu_chk('active practitioner: get_user_dentist_id returns the linked dentist', r #>> '{}' = du1::text, r::text);
+  s_act := pg_temp.tu_sweep('tu_da');
+  PERFORM pg_temp.tu_chk('sanity: the active owner sees rows in many tables (the sweep is not vacuous)', length(s_act) > 200, left(s_act, 200));
+  -- the owner deactivates three people at once (direct update as the migration owner: the action has its own checks below)
+  UPDATE public.users SET is_active = false WHERE id IN (x_ds, x_dm, x_da);
+  r := pg_temp.act_run('tu_dm', 'SELECT jsonb_build_object(''role'', public.get_user_role()::text, ''org'', public.get_user_org_id(), ''branches'', to_jsonb(public.get_user_branch_ids()), ''branch'', public.get_user_branch_id(), ''dentist'', public.get_user_dentist_id())', 0);
+  PERFORM pg_temp.tu_chk('deactivated manager: every helper returns NULL / empty', r ->> 'role' IS NULL AND r ->> 'org' IS NULL AND r -> 'branches' = '[]'::jsonb AND r ->> 'branch' IS NULL AND r ->> 'dentist' IS NULL, r::text);
+  FOREACH s_off IN ARRAY ARRAY['tu_ds', 'tu_dm', 'tu_da'] LOOP
+    s_act := pg_temp.tu_sweep(s_off);
+    PERFORM pg_temp.tu_chk(format('deactivated %s: no public table shows a single row', s_off), s_act = '', s_act);
+  END LOOP;
+  -- writes: a deactivated owner cannot change, add or delete a thing (RLS, and the action layer refuses the account)
+  r := pg_temp.act_run('tu_da', 'WITH x AS (UPDATE public.dentists SET name = name RETURNING 1) SELECT to_jsonb(count(*)) FROM x', 0);
+  PERFORM pg_temp.tu_chk('deactivated owner: UPDATE on dentists touches 0 rows', r = '0'::jsonb, r::text);
+  r := pg_temp.act_run('tu_da', format('SELECT to_jsonb(public.act_team_add_person(%L, %L, NULL, ''Male'', ''{}'', true))', 'TU Ghost', u1), 0);
+  PERFORM pg_temp.tu_chk('deactivated owner: act_team_add_person -> FORBIDDEN, nothing written', pg_temp.act_code(r) = 'FORBIDDEN' AND NOT EXISTS (SELECT 1 FROM dentists WHERE name = 'TU Ghost'), r::text);
+  r := pg_temp.act_run('tu_dm', format('SELECT to_jsonb(public.act_leave_request(''annual'', %L, %L))', f, f), 0);
+  PERFORM pg_temp.tu_chk('deactivated manager: any action -> FORBIDDEN', pg_temp.act_code(r) = 'FORBIDDEN', r::text);
+  r := pg_temp.act_run('tu_ds', 'SELECT to_jsonb(public.team_people(NULL))', 0);
+  PERFORM pg_temp.tu_chk('deactivated staff: team_people is refused (42501)', pg_temp.act_code(r) = 'raised:42501', r::text);
+
+  -- ================= 2. team_people =================
+  r := pg_temp.tu_read('tu_own', 'public.team_people(NULL)');
+  PERFORM pg_temp.tu_chk('owner sees the whole clinic (both branches, logins and profiles, the deactivated ones too) and nothing of the other clinic',
+    pg_temp.tu_names(r) = 'TU Assistant (no login),TU Doomed Mgr,TU Doomed Owner,TU Doomed Staff,TU Dr One,TU Dr Three B2,TU Manager 1,TU Manager 2,TU Owner,TU Staff,TU Viewer', pg_temp.tu_names(r));
+  PERFORM pg_temp.tu_chk('a practitioner with a login is ONE row (the profile): has_login, access practitioner, title, takes bookings',
+    (pg_temp.tu_row(r, 'TU Dr One') ->> 'person_kind') = 'profile' AND (pg_temp.tu_row(r, 'TU Dr One') ->> 'has_login')::boolean AND pg_temp.tu_row(r, 'TU Dr One') ->> 'access' = 'practitioner'
+    AND pg_temp.tu_row(r, 'TU Dr One') ->> 'title' = 'Dentist' AND (pg_temp.tu_row(r, 'TU Dr One') ->> 'takes_bookings')::boolean AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'name' = 'TU Prac Login'),
+    pg_temp.tu_row(r, 'TU Dr One')::text);
+  PERFORM pg_temp.tu_chk('a profile row carries gender, specialties and the joined date; a login row has no gender and no specialties',
+    pg_temp.tu_row(r, 'TU Dr One') ->> 'gender' = 'Male' AND jsonb_typeof(pg_temp.tu_row(r, 'TU Dr One') -> 'specialties') = 'array' AND (pg_temp.tu_row(r, 'TU Dr One') ->> 'joined') IS NOT NULL
+    AND pg_temp.tu_row(r, 'TU Manager 1') -> 'gender' = 'null'::jsonb AND pg_temp.tu_row(r, 'TU Manager 1') -> 'specialties' = '[]'::jsonb AND pg_temp.tu_row(r, 'TU Manager 1') ->> 'joined' IS NOT NULL, pg_temp.tu_row(r, 'TU Dr One')::text);
+  PERFORM pg_temp.tu_chk('a person with no login: has_login false, no access, Support (takes_bookings false), active',
+    NOT (pg_temp.tu_row(r, 'TU Assistant (no login)') ->> 'has_login')::boolean AND pg_temp.tu_row(r, 'TU Assistant (no login)') -> 'access' = 'null'::jsonb
+    AND NOT (pg_temp.tu_row(r, 'TU Assistant (no login)') ->> 'takes_bookings')::boolean AND (pg_temp.tu_row(r, 'TU Assistant (no login)') ->> 'is_active')::boolean, pg_temp.tu_row(r, 'TU Assistant (no login)')::text);
+  PERFORM pg_temp.tu_chk('a login with no profile: kind login, access = its role; a deactivated login is listed as not active',
+    pg_temp.tu_row(r, 'TU Manager 1') ->> 'person_kind' = 'login' AND pg_temp.tu_row(r, 'TU Manager 1') ->> 'access' = 'manager' AND NOT (pg_temp.tu_row(r, 'TU Doomed Mgr') ->> 'is_active')::boolean, pg_temp.tu_row(r, 'TU Doomed Mgr')::text);
+  r := pg_temp.tu_read('tu_own', format('public.team_people(%L)', u1));
+  PERFORM pg_temp.tu_chk('owner, branch filter u1: that branch plus the clinic-wide roles (owner, viewer), not the other branch''s people',
+    pg_temp.tu_names(r) = 'TU Assistant (no login),TU Doomed Mgr,TU Doomed Owner,TU Doomed Staff,TU Dr One,TU Manager 1,TU Owner,TU Staff,TU Viewer', pg_temp.tu_names(r));
+  r := pg_temp.tu_read('tu_m1', 'public.team_people(NULL)');
+  PERFORM pg_temp.tu_chk('manager of u1 sees u1 people and the clinic-wide roles, never u2''s',
+    pg_temp.tu_names(r) = 'TU Assistant (no login),TU Doomed Mgr,TU Doomed Owner,TU Doomed Staff,TU Dr One,TU Manager 1,TU Owner,TU Staff,TU Viewer', pg_temp.tu_names(r));
+  r := pg_temp.tu_read('tu_m1', format('public.team_people(%L)', u2));
+  PERFORM pg_temp.tu_chk('manager of u1 asking for u2 -> 42501', pg_temp.act_code(r) = 'raised:42501', r::text);
+  r := pg_temp.tu_read('tu_vw', 'public.team_people(NULL)');
+  PERFORM pg_temp.tu_chk('read-only viewer sees the whole clinic', pg_temp.tu_names(r) LIKE '%TU Dr Three B2%' AND pg_temp.tu_names(r) LIKE '%TU Manager 2%', pg_temp.tu_names(r));
+  FOREACH s_off IN ARRAY ARRAY['tu_st', 'tu_pr'] LOOP
+    r := pg_temp.tu_read(s_off, 'public.team_people(NULL)');
+    PERFORM pg_temp.tu_chk(format('%s: team_people -> 42501', s_off), pg_temp.act_code(r) = 'raised:42501', r::text);
+  END LOOP;
+  r := pg_temp.tu_read('tu_ob', 'public.team_people(NULL)');
+  PERFORM pg_temp.tu_chk('the other clinic''s owner sees only their own people', pg_temp.tu_names(r) = 'TU Dr Other Clinic,TU Other Clinic Owner', pg_temp.tu_names(r));
+  r := pg_temp.act_run('anon', 'SELECT to_jsonb(public.team_people(NULL))', 0);
+  PERFORM pg_temp.tu_chk('anon cannot call team_people', pg_temp.act_code(r) = 'raised:42501', r::text);
+
+  -- ================= 3. act_team_add_person =================
+  r := pg_temp.act_run('tu_m1', format('SELECT public.act_team_add_person(%L, %L, ''Hygienist'', ''Female'', ARRAY[''Scaling''], true)', 'TU New Person', u1), 1);
+  PERFORM pg_temp.tu_chk('manager adds a person with no login -> ok, one action_log row', pg_temp.act_code(r) = 'ok', r::text);
+  PERFORM pg_temp.tu_chk('the new person is a dentists row at u1: title, specialties, takes bookings, active, no login, in the org',
+    EXISTS (SELECT 1 FROM dentists d WHERE d.id = (r #>> '{data,dentist_id}')::uuid AND d.org_id = oa AND d.branch_id = u1 AND d."position" = 'Hygienist' AND d.specialties = ARRAY['Scaling'] AND d.is_treatment_staff AND d.is_active)
+    AND NOT EXISTS (SELECT 1 FROM users WHERE dentist_id = (r #>> '{data,dentist_id}')::uuid), r::text);
+  PERFORM pg_temp.tu_chk('action_log: team.add_person by the manager, branch u1, the person''s name is NOT in it',
+    EXISTS (SELECT 1 FROM action_log a WHERE a.id = (r ->> 'action_id')::uuid AND a.action = 'team.add_person' AND a.actor_user_id = x_m1 AND a.branch_id = u1 AND a.ok AND a.inputs::text NOT LIKE '%TU New Person%' AND a.result::text NOT LIKE '%TU New Person%'), NULL);
+  r2 := pg_temp.tu_read('tu_m1', 'public.team_people(NULL)');
+  PERFORM pg_temp.tu_chk('the new person shows on the list as no login', NOT (pg_temp.tu_row(r2, 'TU New Person') ->> 'has_login')::boolean, pg_temp.tu_row(r2, 'TU New Person')::text);
+  r := pg_temp.act_run('tu_own', format('SELECT public.act_team_add_person(%L, %L, NULL, ''Male'', ''{}'', false)', 'TU Owner Added', u2), 1);
+  PERFORM pg_temp.tu_chk('owner adds at another branch -> ok', pg_temp.act_code(r) = 'ok', r::text);
+  r := pg_temp.act_run('tu_m1', format('SELECT public.act_team_add_person(%L, %L, NULL, ''Male'', ''{}'', false)', 'TU Wrong Branch', u2), 1);
+  PERFORM pg_temp.tu_chk('manager of u1 adds at u2 -> BRANCH_NOT_FOUND', pg_temp.act_code(r) = 'BRANCH_NOT_FOUND', r::text);
+  r := pg_temp.act_run('tu_ob', format('SELECT public.act_team_add_person(%L, %L, NULL, ''Male'', ''{}'', false)', 'TU Cross Clinic', u1), 1);
+  PERFORM pg_temp.tu_chk('another clinic''s owner adds into this clinic''s branch -> BRANCH_NOT_FOUND', pg_temp.act_code(r) = 'BRANCH_NOT_FOUND', r::text);
+  FOREACH s_off IN ARRAY ARRAY['tu_st', 'tu_pr', 'tu_vw'] LOOP
+    r := pg_temp.act_run(s_off, format('SELECT public.act_team_add_person(%L, %L, NULL, ''Male'', ''{}'', false)', 'TU Nope', u1), 1);
+    PERFORM pg_temp.tu_chk(format('%s adds a person -> FORBIDDEN', s_off), pg_temp.act_code(r) = 'FORBIDDEN', r::text);
+  END LOOP;
+  r := pg_temp.act_run('tu_m1', format('SELECT public.act_team_add_person(%L, %L, NULL, ''Other'', ''{}'', false)', 'TU Bad Gender', u1), 1);
+  PERFORM pg_temp.tu_chk('a gender that is not Male / Female -> INVALID_INPUT', pg_temp.act_code(r) = 'INVALID_INPUT', r::text);
+  r := pg_temp.act_run('tu_m1', format('SELECT public.act_team_add_person(%L, %L, NULL, ''Male'', ''{}'', false)', '   ', u1), 1);
+  PERFORM pg_temp.tu_chk('a blank name -> INVALID_INPUT', pg_temp.act_code(r) = 'INVALID_INPUT', r::text);
+  PERFORM pg_temp.tu_chk('none of the refused calls wrote a dentist', NOT EXISTS (SELECT 1 FROM dentists WHERE name IN ('TU Wrong Branch', 'TU Cross Clinic', 'TU Nope', 'TU Bad Gender', '   ')), NULL);
+
+  -- ================= 4. act_team_update_profile =================
+  r := pg_temp.act_run('tu_m1', format('SELECT public.act_team_update_profile(p_dentist_id => %L, p_title => ''Senior dentist'', p_specialties => ARRAY[''Braces''])', du1), 1);
+  PERFORM pg_temp.tu_chk('manager edits a profile (title, specialties) -> ok', pg_temp.act_code(r) = 'ok' AND EXISTS (SELECT 1 FROM dentists WHERE id = du1 AND "position" = 'Senior dentist' AND specialties = ARRAY['Braces']), r::text);
+  r := pg_temp.act_run('tu_m1', format('SELECT public.act_team_update_profile(p_dentist_id => %L, p_name => ''TU Dr One Renamed'', p_phone => ''98510 66120'')', du1), 1);
+  PERFORM pg_temp.tu_chk('renaming a profile renames its login too and sets the login''s phone',
+    pg_temp.act_code(r) = 'ok' AND EXISTS (SELECT 1 FROM users WHERE id = x_pr AND full_name = 'TU Dr One Renamed' AND phone = '98510 66120') AND EXISTS (SELECT 1 FROM dentists WHERE id = du1 AND name = 'TU Dr One Renamed'), r::text);
+  UPDATE dentists SET name = 'TU Dr One' WHERE id = du1; UPDATE users SET full_name = 'TU Prac Login' WHERE id = x_pr;
+  r := pg_temp.act_run('tu_m1', format('SELECT public.act_team_update_profile(p_user_id => %L, p_name => ''TU Manager 2 Edited'')', x_m2), 1);
+  PERFORM pg_temp.tu_chk('manager edits another manager (outside their branch) -> PERSON_NOT_FOUND', pg_temp.act_code(r) = 'PERSON_NOT_FOUND', r::text);
+  r := pg_temp.act_run('tu_m1', format('SELECT public.act_team_update_profile(p_user_id => %L, p_name => ''TU Owner Edited'')', x_own), 1);
+  PERFORM pg_temp.tu_chk('manager edits the owner -> FORBIDDEN', pg_temp.act_code(r) = 'FORBIDDEN' AND EXISTS (SELECT 1 FROM users WHERE id = x_own AND full_name = 'TU Owner'), r::text);
+  r := pg_temp.act_run('tu_own', format('SELECT public.act_team_update_profile(p_user_id => %L, p_name => ''TU Staff Renamed'', p_phone => ''+977 9841230577'')', x_st), 1);
+  PERFORM pg_temp.tu_chk('owner edits a login (name, phone) -> ok', pg_temp.act_code(r) = 'ok' AND EXISTS (SELECT 1 FROM users WHERE id = x_st AND full_name = 'TU Staff Renamed' AND phone = '+977 9841230577'), r::text);
+  r := pg_temp.act_run('tu_own', format('SELECT public.act_team_update_profile(p_user_id => %L, p_title => ''Boss'')', x_st), 1);
+  PERFORM pg_temp.tu_chk('a login with no profile has no title -> INVALID_INPUT', pg_temp.act_code(r) = 'INVALID_INPUT', r::text);
+  r := pg_temp.act_run('tu_own', format('SELECT public.act_team_update_profile(p_user_id => %L, p_dentist_id => %L, p_name => ''x'')', x_st, du1), 1);
+  PERFORM pg_temp.tu_chk('both ids, or none -> INVALID_INPUT', pg_temp.act_code(r) = 'INVALID_INPUT', r::text);
+  r := pg_temp.act_run('tu_own', format('SELECT public.act_team_update_profile(p_dentist_id => %L, p_phone => ''abc'')', du1), 1);
+  PERFORM pg_temp.tu_chk('a bad phone -> INVALID_INPUT', pg_temp.act_code(r) = 'INVALID_INPUT', r::text);
+  r := pg_temp.act_run('tu_ob', format('SELECT public.act_team_update_profile(p_dentist_id => %L, p_name => ''hijack'')', du1), 1);
+  PERFORM pg_temp.tu_chk('another clinic''s owner edits this clinic''s person -> PERSON_NOT_FOUND', pg_temp.act_code(r) = 'PERSON_NOT_FOUND' AND EXISTS (SELECT 1 FROM dentists WHERE id = du1 AND name = 'TU Dr One'), r::text);
+  FOREACH s_off IN ARRAY ARRAY['tu_st', 'tu_pr', 'tu_vw'] LOOP
+    r := pg_temp.act_run(s_off, format('SELECT public.act_team_update_profile(p_dentist_id => %L, p_name => ''x'')', du1), 1);
+    PERFORM pg_temp.tu_chk(format('%s edits a profile -> FORBIDDEN', s_off), pg_temp.act_code(r) = 'FORBIDDEN', r::text);
+  END LOOP;
+  -- a live booking from today on blocks "takes bookings: off" and deactivation
+  INSERT INTO bookings (branch_id, treatment_id, dentist_id, customer_name, date, start_time, end_time, start_datetime, end_datetime, base_amount, final_amount, status)
+    VALUES (u1, tr, du1, 'TU Patient', f, '10:00', '10:30', f::timestamp AT TIME ZONE 'UTC' + interval '10 hours', f::timestamp AT TIME ZONE 'UTC' + interval '10 hours 30 minutes', 1000, 1000, 'Confirmed')
+    RETURNING id INTO bk;
+  r := pg_temp.act_run('tu_m1', format('SELECT public.act_team_update_profile(p_dentist_id => %L, p_takes_bookings => false)', du1), 1);
+  PERFORM pg_temp.tu_chk('takes bookings OFF with a live booking -> HAS_BOOKINGS, unchanged', pg_temp.act_code(r) = 'HAS_BOOKINGS' AND EXISTS (SELECT 1 FROM dentists WHERE id = du1 AND is_treatment_staff), r::text);
+
+  -- ================= 5. team_person_bookings =================
+  r := pg_temp.tu_read('tu_m1', format('public.team_person_bookings(NULL, %L)', du1));
+  PERFORM pg_temp.tu_chk('manager lists the person''s live bookings', jsonb_array_length(r) = 1 AND r -> 0 ->> 'patient' = 'TU Patient' AND r -> 0 ->> 'booking_id' = bk::text, r::text);
+  r := pg_temp.tu_read('tu_m1', format('public.team_person_bookings(%L, NULL)', x_pr));
+  PERFORM pg_temp.tu_chk('the same list by the login''s user_id', jsonb_array_length(r) = 1, r::text);
+  r := pg_temp.tu_read('tu_m2', format('public.team_person_bookings(NULL, %L)', du1));
+  PERFORM pg_temp.tu_chk('a manager of another branch gets nothing', r = '[]'::jsonb, r::text);
+  r := pg_temp.tu_read('tu_ob', format('public.team_person_bookings(NULL, %L)', du1));
+  PERFORM pg_temp.tu_chk('another clinic gets nothing', r = '[]'::jsonb, r::text);
+  r := pg_temp.tu_read('tu_st', format('public.team_person_bookings(NULL, %L)', du1));
+  PERFORM pg_temp.tu_chk('staff gets nothing', r = '[]'::jsonb, r::text);
+  INSERT INTO bookings (branch_id, treatment_id, dentist_id, customer_name, date, start_time, end_time, start_datetime, end_datetime, base_amount, final_amount, status)
+    VALUES (u1, tr, du1, 'TU Cancelled', f, '11:00', '11:30', f::timestamp AT TIME ZONE 'UTC' + interval '11 hours', f::timestamp AT TIME ZONE 'UTC' + interval '11 hours 30 minutes', 1000, 1000, 'Cancelled'),
+           (u1, tr, du1, 'TU Past', ((now() AT TIME ZONE 'Asia/Kathmandu')::date) - 3, '11:00', '11:30', now() - interval '3 days', now() - interval '3 days' + interval '30 minutes', 1000, 1000, 'Confirmed');
+  r := pg_temp.tu_read('tu_m1', format('public.team_person_bookings(NULL, %L)', du1));
+  PERFORM pg_temp.tu_chk('cancelled and past bookings do not count', jsonb_array_length(r) = 1, r::text);
+
+  -- ================= 6. deactivate / reactivate: owner only =================
+  FOREACH s_off IN ARRAY ARRAY['tu_m1', 'tu_st', 'tu_pr', 'tu_vw'] LOOP
+    r := pg_temp.act_run(s_off, format('SELECT public.act_team_deactivate(p_dentist_id => %L)', du2), 1);
+    PERFORM pg_temp.tu_chk(format('%s deactivates -> FORBIDDEN', s_off), pg_temp.act_code(r) = 'FORBIDDEN' AND EXISTS (SELECT 1 FROM dentists WHERE id = du2 AND is_active), r::text);
+    r := pg_temp.act_run(s_off, format('SELECT public.act_team_reactivate(p_dentist_id => %L)', du2), 1);
+    PERFORM pg_temp.tu_chk(format('%s reactivates -> FORBIDDEN', s_off), pg_temp.act_code(r) = 'FORBIDDEN', r::text);
+  END LOOP;
+  r := pg_temp.act_run('tu_own', format('SELECT public.act_team_deactivate(p_dentist_id => %L)', du1), 1);
+  PERFORM pg_temp.tu_chk('owner deactivates someone with a live booking -> HAS_BOOKINGS, both the profile and the login stay active',
+    pg_temp.act_code(r) = 'HAS_BOOKINGS' AND EXISTS (SELECT 1 FROM dentists WHERE id = du1 AND is_active) AND EXISTS (SELECT 1 FROM users WHERE id = x_pr AND is_active), r::text);
+  r := pg_temp.act_run('tu_own', format('SELECT public.act_team_deactivate(p_dentist_id => %L)', du2), 1);
+  PERFORM pg_temp.tu_chk('owner deactivates a person with no login -> ok; action_log team.deactivate by the owner',
+    pg_temp.act_code(r) = 'ok' AND EXISTS (SELECT 1 FROM dentists WHERE id = du2 AND NOT is_active)
+    AND EXISTS (SELECT 1 FROM action_log a WHERE a.id = (r ->> 'action_id')::uuid AND a.action = 'team.deactivate' AND a.actor_user_id = x_own AND a.ok AND a.target_id = du2), r::text);
+  r := pg_temp.act_run('tu_own', format('SELECT public.act_team_deactivate(p_dentist_id => %L)', du2), 1);
+  PERFORM pg_temp.tu_chk('deactivating twice -> NO_CHANGE', pg_temp.act_code(r) = 'NO_CHANGE', r::text);
+  r := pg_temp.act_run('tu_own', format('SELECT public.act_team_reactivate(p_dentist_id => %L)', du2), 1);
+  PERFORM pg_temp.tu_chk('owner reactivates -> ok, active again', pg_temp.act_code(r) = 'ok' AND EXISTS (SELECT 1 FROM dentists WHERE id = du2 AND is_active), r::text);
+  r := pg_temp.act_run('tu_own', format('SELECT public.act_team_deactivate(p_user_id => %L)', x_own), 1);
+  PERFORM pg_temp.tu_chk('the owner cannot deactivate themself -> SELF', pg_temp.act_code(r) = 'SELF' AND EXISTS (SELECT 1 FROM users WHERE id = x_own AND is_active), r::text);
+  r := pg_temp.act_run('tu_own', format('SELECT public.act_team_deactivate(p_user_id => %L)', x_pr), 1);
+  PERFORM pg_temp.tu_chk('a login that has a profile must be addressed by dentist_id -> INVALID_INPUT', pg_temp.act_code(r) = 'INVALID_INPUT', r::text);
+  r := pg_temp.act_run('tu_ob', format('SELECT public.act_team_deactivate(p_dentist_id => %L)', du2), 1);
+  PERFORM pg_temp.tu_chk('another clinic''s owner deactivates this clinic''s person -> PERSON_NOT_FOUND', pg_temp.act_code(r) = 'PERSON_NOT_FOUND' AND EXISTS (SELECT 1 FROM dentists WHERE id = du2 AND is_active), r::text);
+  r := pg_temp.act_run('tu_own', format('SELECT public.act_team_deactivate(p_user_id => %L, p_dentist_id => %L)', x_st, du2), 1);
+  PERFORM pg_temp.tu_chk('both ids -> INVALID_INPUT', pg_temp.act_code(r) = 'INVALID_INPUT', r::text);
+  -- the booking is cancelled: now the practitioner can go, and the login goes with them and loses access at once
+  UPDATE bookings SET status = 'Cancelled' WHERE id = bk;
+  r := pg_temp.act_run('tu_own', format('SELECT public.act_team_deactivate(p_dentist_id => %L)', du1), 1);
+  PERFORM pg_temp.tu_chk('no live booking left: deactivate a practitioner -> ok; the profile AND the linked login are inactive',
+    pg_temp.act_code(r) = 'ok' AND EXISTS (SELECT 1 FROM dentists WHERE id = du1 AND NOT is_active) AND EXISTS (SELECT 1 FROM users WHERE id = x_pr AND NOT is_active), r::text);
+  r := pg_temp.act_run('tu_pr', 'SELECT to_jsonb(public.get_user_dentist_id())', 0);
+  PERFORM pg_temp.tu_chk('and that practitioner''s session has no role, org or dentist from then on', r IS NULL AND pg_temp.tu_sweep('tu_pr') = '', pg_temp.tu_sweep('tu_pr'));
+  r := pg_temp.act_run('tu_own', format('SELECT public.act_team_reactivate(p_dentist_id => %L)', du1), 1);
+  PERFORM pg_temp.tu_chk('reactivate brings the login back too',
+    pg_temp.act_code(r) = 'ok' AND EXISTS (SELECT 1 FROM dentists WHERE id = du1 AND is_active) AND EXISTS (SELECT 1 FROM users WHERE id = x_pr AND is_active), r::text);
+  r := pg_temp.act_run('tu_pr', 'SELECT to_jsonb(public.get_user_dentist_id())', 0);
+  PERFORM pg_temp.tu_chk('...and their access is back', r #>> '{}' = du1::text, r::text);
+  r := pg_temp.act_run('tu_own', format('SELECT public.act_team_deactivate(p_user_id => %L)', x_st), 1);
+  PERFORM pg_temp.tu_chk('owner deactivates a login with no profile -> ok', pg_temp.act_code(r) = 'ok' AND EXISTS (SELECT 1 FROM users WHERE id = x_st AND NOT is_active), r::text);
+  -- PIN reset stays owner only (022): a manager is refused and no PIN is logged
+  r := pg_temp.act_run('tu_m1', format('SELECT public.admin_reset_pin(%L)', x_pr), 1);
+  PERFORM pg_temp.tu_chk('a manager resets a PIN -> FORBIDDEN', pg_temp.act_code(r) = 'FORBIDDEN' AND r -> 'temporary_pin' IS NULL, r::text);
+  r := pg_temp.act_run('tu_own', format('SELECT public.admin_reset_pin(%L)', x_pr), 1);
+  PERFORM pg_temp.tu_chk('the owner resets a PIN -> ok, the PIN is in the result once and in no action_log row',
+    pg_temp.act_code(r) = 'ok' AND (r ->> 'temporary_pin') ~ '^[0-9]{4}$'
+    AND NOT EXISTS (SELECT 1 FROM action_log a WHERE a.actor_user_id = x_own AND a.action = 'user.reset_pin' AND (a.inputs::text LIKE '%' || (r ->> 'temporary_pin') || '%' AND a.inputs::text ~ '"[0-9]{4}"')), NULL);
+
+  -- the grants: nothing here is callable by anon; the internals by nobody
+  PERFORM pg_temp.tu_chk('grants: anon cannot execute the new functions; authenticated cannot execute the internals',
+    NOT EXISTS (SELECT 1 FROM unnest(ARRAY['public.team_people(uuid)', 'public.team_person_bookings(uuid,uuid)', 'public.act_team_add_person(text,uuid,text,text,text[],boolean,jsonb)',
+        'public.act_team_update_profile(uuid,uuid,text,text,text,text[],text,boolean,jsonb)', 'public.act_team_deactivate(uuid,uuid,jsonb)', 'public.act_team_reactivate(uuid,uuid,jsonb)']) fn
+        WHERE has_function_privilege('anon', fn, 'EXECUTE'))
+    AND NOT EXISTS (SELECT 1 FROM unnest(ARRAY['public._team_future_booking_ids(uuid)', 'public._team_user_in_scope(jsonb,uuid)', 'public._team_set_active(jsonb,text,uuid,uuid,boolean)']) fn
+        WHERE has_function_privilege('authenticated', fn, 'EXECUTE') OR has_function_privilege('anon', fn, 'EXECUTE')), NULL);
+  EXECUTE 'RESET ROLE';
+END $tu$;
+
 -- ───────────────────────────── 4. REPORT ─────────────────────────────
 SELECT status || '|' || kind || '|' || caller || '|' || subject || '|' || detail
 FROM t_res WHERE kind <> 'OWN' AND NOT (kind = 'COVERAGE') AND NOT (status = 'PASS' AND :'verbose' = 'off') ORDER BY status, kind, caller, subject;
