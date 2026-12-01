@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getHomeCounts, getHomeNumber, getHomeNeedsYou, getHomeToday, getHomeDoneByAgents, getHomeAgentsStatus, getHomeSetup, homeMarkSeen } from '../../services/homeApi';
+import { getHomeCounts, getHomeNumber, getHomeNeedsYou, getHomeToday, getHomeDoneByAgents, getHomeAgentsStatus, getHomeSetup, getTeamDay, homeMarkSeen } from '../../services/homeApi';
 
 // One section = one request = its own { data, error, loading, retry }, so one failing section never blocks the others (brief §4, Error).
 function useSection(load, deps) {
@@ -16,12 +16,14 @@ function useSection(load, deps) {
 }
 
 // `withSetup`: only the owner asks for the Setup checklist (home_setup raises 42501 for everyone else).
-export function useHomeData(branchId, withSetup = false) {
+// `withTeam`: only the manager's Today shows attendance (CMD-163), so only then is team_day asked; its own failure never touches the other sections.
+export function useHomeData(branchId, withSetup = false, withTeam = false) {
   const counts = useSection(() => getHomeCounts(branchId), [branchId]);
   const number = useSection(() => getHomeNumber(branchId), [branchId]);
   const needsYou = useSection(() => getHomeNeedsYou(branchId), [branchId]);
   const today = useSection(() => getHomeToday(branchId), [branchId]);
   const status = useSection(() => getHomeAgentsStatus(branchId), [branchId]);
+  const team = useSection(() => (withTeam ? getTeamDay(branchId) : Promise.resolve({ data: null, error: null })), [branchId, withTeam]);
   const setup = useSection(() => (withSetup ? getHomeSetup() : Promise.resolve({ data: null, error: null })), [withSetup]);
   // Done by agents loads first with the stored last view, THEN the view time moves to now (homeApi.js header).
   const [doneState, setDoneState] = useState({ data: null, error: null, loading: true });
@@ -37,5 +39,5 @@ export function useHomeData(branchId, withSetup = false) {
     if (!r.error && first) { sinceRef.current = r.data?.since ?? null; homeMarkSeen(); }
   }, [branchId]);
   useEffect(() => { loadDone(); return () => { seenRun.current += 1; }; }, [loadDone]);
-  return { counts, number, needsYou, today, status, setup, done: { ...doneState, retry: loadDone } };
+  return { counts, number, needsYou, today, status, setup, team, done: { ...doneState, retry: loadDone } };
 }

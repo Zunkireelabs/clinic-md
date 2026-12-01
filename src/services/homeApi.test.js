@@ -17,6 +17,19 @@ const READS = [
   ['getHomeToday', 'home_today'], ['getHomeAgentsStatus', 'home_agents_status'],
 ];
 
+describe('getTeamDay', () => {
+  it('calls team_day with the branch (All branches = NULL) and the date', async () => {
+    rpc.mockResolvedValue({ data: [], error: null });
+    await home.getTeamDay(BRANCH);
+    await home.getTeamDay(OVERALL_BRANCH_ID, '2026-11-29');
+    expect(rpc.mock.calls).toEqual([['team_day', { p_branch: BRANCH, p_date: null }], ['team_day', { p_branch: null, p_date: '2026-11-29' }]]);
+  });
+  it('never throws: a refused call comes back as { data: null, error }', async () => {
+    rpc.mockResolvedValue({ data: null, error: { code: '42501', message: 'home: that branch is outside your scope' } });
+    expect(await home.getTeamDay(BRANCH)).toEqual({ data: null, error: { code: '42501', message: 'home: that branch is outside your scope' } });
+  });
+});
+
 describe('branch argument', () => {
   it.each(READS)('%s calls %s with the branch id as p_branch', async (fn, rpcName) => {
     rpc.mockResolvedValue({ data: { ok: 1 }, error: null });

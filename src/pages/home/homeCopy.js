@@ -105,6 +105,29 @@ export const REJECT_REASONS = ['Wrong patient', 'Wrong timing', 'Wrong wording',
 const CHANNELS = { sms: 'SMS', whatsapp: 'WhatsApp', viber: 'Viber', messenger: 'Messenger', email: 'Email' };
 export const channelLabel = (c) => CHANNELS[String(c).toLowerCase()] || c;
 
+// ── Team attendance on the manager's Home (CMD-163), from team_day rows (migration-028). Copy is from the HomeManagerNormal board. ──
+const hmKathmandu = (iso) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kathmandu', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
+// The badge in the staff list: practitioners "On time", other staff "Checked in 8:25", "Running N min late", "Not checked in", "On leave". No schedule row, a day off or a shift not due yet = no badge.
+export function attendanceBadge(t) {
+  if (!t) return null;
+  const at = t.checked_in_at ? shortClock(hmKathmandu(t.checked_in_at)) : null;
+  switch (t.state) {
+    case 'on_time': return t.person_kind === 'dentist' || !at ? { variant: 'green', label: 'On time' } : { variant: 'neutral', label: `Checked in ${at}` };
+    case 'late': return { variant: 'yellow', label: `Running ${t.late_minutes} min late` };
+    case 'not_checked_in': return { variant: 'red', label: 'Not checked in' };
+    case 'checked_in': return { variant: 'neutral', label: at ? `Checked in ${at}` : 'Checked in' };
+    case 'on_leave': return { variant: 'neutral', label: 'On leave' };
+    case 'absent': return { variant: 'red', label: 'Absent' };
+    default: return null;
+  }
+}
+// "due 8:30" for the people-without-a-booking-column subtitle (board: "Dental assistant · due 8:30").
+export const dueText = (t) => (t?.shift_start ? `due ${shortClock(t.shift_start)}` : null);
+// The people the "has not checked in" card is about: past their due time plus grace, no check-in, no leave recorded (team_day decides; this only picks them).
+export const notCheckedIn = (rows) => (Array.isArray(rows) ? rows.filter((t) => t.state === 'not_checked_in') : []);
+// The team_day row of a staff-list person: staff rows are { kind: 'dentist' | 'user', id }.
+export const teamRowFor = (rows, m) => (Array.isArray(rows) ? rows.find((t) => (m.kind === 'dentist' ? t.dentist_id === m.id : t.user_id === m.id)) : undefined);
+
 // ── Setup checklist (CMD-162; board HomeOwnerEmpty). Wording of done rows and of the two undone rows the board draws (channels, reminders) is the board's.
 // Undone copy for hours / services / team is not on the board (it draws those three done): short plain lines, flagged to the lead.
 // shortcut: three board steps are NOT built because their features do not exist yet: "Pick a specialty pack", "Teach the clinic brain the basics", "Import patients".

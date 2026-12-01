@@ -45,6 +45,12 @@ const ACTIONS = {
     args: ({ conversationId, userId, note }) => ({ p_conversation: conversationId, p_user: userId, p_note: note ?? null }),
   },
 
+  // ── Team (migration-028, CMD-180): a manager or the owner marks one person on leave for one day (default today), approved at once. No undo yet. ──
+  // Give exactly one of userId (a login) and dentistId (a practitioner). `kind` defaults to 'other', `part` to 'full' (full | morning | afternoon).
+  'attendance.mark_leave': {
+    rpc: 'act_attendance_mark_leave',
+    args: ({ userId, dentistId, date, kind, part, note }) => ({ p_user_id: userId ?? null, p_dentist_id: dentistId ?? null, p_date: date ?? null, p_kind: kind ?? 'other', p_part: part ?? 'full', p_note: note ?? null }),
+  },
   // ── Home Setup checklist (CMD-162): "Turn on confirmations and reminders" switches the follow-up agent on, then its playbooks. Existing RPCs (016); permissions stay in them. ──
   'agent.set_enabled': {
     rpc: 'act_agent_set_enabled',

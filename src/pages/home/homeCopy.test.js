@@ -61,6 +61,35 @@ it('labels hand-off reasons and ignores unknown ones', () => { expect(reasonLabe
 import { channelLabel } from './homeCopy';
 it('names channels as the boards do', () => { expect(channelLabel('whatsapp')).toBe('WhatsApp'); expect(channelLabel('sms')).toBe('SMS'); });
 
+import { attendanceBadge, dueText, notCheckedIn, teamRowFor } from './homeCopy';
+describe('attendance (CMD-163)', () => {
+  const at = '2026-11-21T02:40:00Z'; // 08:25 in Kathmandu
+  it('badges follow the board: practitioners On time, other staff Checked in 8:25, late, not checked in, on leave', () => {
+    expect(attendanceBadge({ state: 'on_time', person_kind: 'dentist', checked_in_at: at })).toEqual({ variant: 'green', label: 'On time' });
+    expect(attendanceBadge({ state: 'on_time', person_kind: 'user', checked_in_at: at })).toEqual({ variant: 'neutral', label: 'Checked in 8:25' });
+    expect(attendanceBadge({ state: 'late', person_kind: 'dentist', late_minutes: 20 })).toEqual({ variant: 'yellow', label: 'Running 20 min late' });
+    expect(attendanceBadge({ state: 'not_checked_in', person_kind: 'user' })).toEqual({ variant: 'red', label: 'Not checked in' });
+    expect(attendanceBadge({ state: 'on_leave' })).toEqual({ variant: 'neutral', label: 'On leave' });
+    expect(attendanceBadge({ state: 'checked_in', checked_in_at: at })).toEqual({ variant: 'neutral', label: 'Checked in 8:25' });
+  });
+  it('no team row, a day off or a shift not due yet = no badge', () => {
+    expect(attendanceBadge(undefined)).toBeNull();
+    expect(attendanceBadge({ state: 'day_off' })).toBeNull();
+    expect(attendanceBadge({ state: 'not_due_yet' })).toBeNull();
+  });
+  it('writes the due time and finds the people for the card and for the staff row', () => {
+    expect(dueText({ shift_start: '08:30:00' })).toBe('due 8:30');
+    expect(dueText(undefined)).toBeNull();
+    const rows = [{ state: 'on_time', dentist_id: 'd1' }, { state: 'not_checked_in', user_id: 'u1' }];
+    expect(notCheckedIn(rows)).toEqual([rows[1]]);
+    expect(notCheckedIn(null)).toEqual([]);
+    expect(teamRowFor(rows, { kind: 'dentist', id: 'd1' })).toBe(rows[0]);
+    expect(teamRowFor(rows, { kind: 'user', id: 'u1' })).toBe(rows[1]);
+    expect(teamRowFor(rows, { kind: 'user', id: 'nobody' })).toBeUndefined();
+    expect(teamRowFor(null, { kind: 'user', id: 'u1' })).toBeUndefined();
+  });
+});
+
 describe('setupSteps (Setup checklist, CMD-162)', () => {
   const step = (key, done, detail) => ({ key, done, detail });
   const fresh = { done: 0, total: 5, steps: [
