@@ -50,7 +50,7 @@ export default function PanelDiscount({ ctx }) {
     setSelectedApprover, setSelectedDiscountIds, discountEffPercent,
   } = ctx;
   const [ownOpen, setOwnOpen] = useState(() => new Set());
-  const { view, why } = getDiscountView(booking, relatedBookings);
+  const { view, why, waiting, applied: hasApplied } = getDiscountView(booking, relatedBookings);
   const errorNote = discountError ? <Note tone="red" title={discountError} /> : null;
 
   // ---- Closed -------------------------------------------------------------------------------------------------------------------------------------------------
@@ -62,16 +62,7 @@ export default function PanelDiscount({ ctx }) {
       'no-show': 'This booking was a no-show.',
       other: 'A discount can’t be changed in this state.',
     }[why];
-    return (
-      <div className="space-y-4">
-        <Note tone="gray" title="Discount is closed for this booking">
-          <span>{text}</span>
-          {/* Money › Receipts is not built yet (a later step), so this is a pointer, not a link. */}
-          {why === 'paid' && <span>To give money back, refund from the receipt in Money › Receipts.</span>}
-        </Note>
-        <Small>A discount is also closed when the day is closed, or the booking is cancelled or a no-show.</Small>
-      </div>
-    );
+    return <Note tone="gray" title="Discount is closed for this booking"><span>{text}</span></Note>;
   }
 
   // ---- Rows (this booking first, then the same-day siblings) -------------------------------------------------------------------------------------------------
@@ -84,29 +75,25 @@ export default function PanelDiscount({ ctx }) {
   ];
   const rate = (r) => (r.base > 0 ? Math.round((r.discount / r.base) * 1000) / 10 : 0);
 
-  // ---- Waiting ------------------------------------------------------------------------------------------------------------------------------------------------
-  if (view === 'waiting') {
+  // ---- Waiting section (above the form): who it was sent to, the amounts and the reason. No time: there is no requested-at column. ----------------------------------------
+  let waitingSection = null;
+  if (waiting) {
     const pend = rows.filter((r) => r.status === 'pending');
     const amount = pend.reduce((s, r) => s + r.discount, 0);
-    const before = pend.reduce((s, r) => s + r.base, 0);
     const first = pend[0];
     const approver = approvers.find((a) => a.id === first?.requestedTo)?.fullName;
-    return (
-      <div className="space-y-4">
-        <Note tone="yellow" title={`Waiting for ${approver || 'an approver'} to approve`}>
-          <span>{pend.map((r) => `${rate(r)}% on ${r.name}`).join(' and ')} ({npr(amount)} in all).{first?.updatedAt ? ` Sent ${formatWhen(first.updatedAt)}.` : ''}{first?.reason ? ` Reason: “${first.reason}”.` : ''}</span>
-          <Small>Until it is approved, the full amount is due.</Small>
-        </Note>
-        <Money rows={[['Before discount', npr(before), false], ['Discount (waiting)', `− ${npr(amount)}`, false], ['To pay now', npr(before), true]]} />
-      </div>
+    waitingSection = (
+      <Note tone="yellow" title={`Waiting for ${approver || 'an approver'} to approve`}>
+        <span>{pend.map((r) => `${rate(r)}% on ${r.name}`).join(' and ')} ({npr(amount)} in all).{first?.reason ? ` Reason: “${first.reason}”.` : ''}</span>
+      </Note>
     );
   }
 
-  // ---- Applied ------------------------------------------------------------------------------------------------------------------------------------------------
-  if (view === 'applied') {
-    const applied = rows.filter((r) => r.discount > 0);
+  // ---- Applied section (above the form; the form below stays usable as before) -----------------------------------------------------------------------------------------
+  let appliedSection = null;
+  if (hasApplied) {
+    const applied = rows.filter((r) => r.discount > 0 && r.status !== 'pending');
     const amount = applied.reduce((s, r) => s + r.discount, 0);
-    const before = applied.reduce((s, r) => s + r.base, 0);
     const remove = async (r) => {
       if (!onApplyDiscount) return;
       setIsLoading(true);
@@ -116,24 +103,22 @@ export default function PanelDiscount({ ctx }) {
       else { setDiscountSuccess('removed'); await reloadRelated?.(); }
       setIsLoading(false);
     };
-    return (
-      <div className="space-y-4">
+    appliedSection = (
+      <div className="space-y-2">
         <Note tone="green" title="Discount applied"><span>{npr(amount)} off across {applied.length} treatment{applied.length === 1 ? '' : 's'}.</span></Note>
         <div>
           {applied.map((r) => (
             <div key={r.id} className="flex items-center gap-2.5 py-2.5 border-t border-border">
               <div className="flex-1 min-w-0">
                 <div className="text-[13px] font-semibold">{r.name}</div>
-                <div className="text-[12px] text-text-secondary">{[`${rate(r)}%`, r.reason, formatWhen(r.updatedAt)].filter(Boolean).join(' · ')}</div>
+                <div className="text-[12px] text-text-secondary">{[`${rate(r)}%`, r.reason].filter(Boolean).join(' · ')}</div>
               </div>
               <span className="text-[13px] tabular-nums">− {npr(r.discount)}</span>
               <button type="button" disabled={isLoading} onClick={() => remove(r)} className="h-7 px-2.5 text-[13px] font-medium rounded-lg hover:bg-background disabled:opacity-50">Remove</button>
             </div>
           ))}
         </div>
-        <Money rows={[['Before discount', npr(before), false], ['Discount', `− ${npr(amount)}`, false], ['To pay', npr(before - amount), true]]} />
-        <Small>Removing a discount puts the full price back.</Small>
-        {errorNote}
+        <Small>Applying a new discount below replaces it. Removing one puts the full price back.</Small>
       </div>
     );
   }
@@ -146,7 +131,7 @@ export default function PanelDiscount({ ctx }) {
   };
   const plans = rows.filter((r) => selectedDiscountIds.has(r.id)).map((r) => ({ r, plan: resolveRowDiscount(r.id) }));
   const before = plans.reduce((s, { r }) => s + r.base, 0);
-  const off = plans.reduce((s, { plan }) => s + (plan.value > 0 ? plan.amount : 0), 0);
+  const off = plans.reduce((s, { r, plan }) => s + (plan.value > 0 ? plan.amount : (r.status === 'pending' ? 0 : r.discount)), 0);
   const paid = booking.paymentStatus === 'partial' ? Number(booking.amountPaid || 0) : 0;
   const money = [['Before discount', npr(before), false], ['Discount', `− ${npr(off)}`, false]];
   if (paid > 0) money.push(['Already paid', `− ${npr(paid)}`, false]);
@@ -154,6 +139,8 @@ export default function PanelDiscount({ ctx }) {
 
   return (
     <div className="space-y-4">
+      {waitingSection}
+      {appliedSection}
       <div>
         <Label>Discount</Label>
         <div className="flex items-center gap-3 flex-wrap">
@@ -184,7 +171,11 @@ export default function PanelDiscount({ ctx }) {
             const showOwn = on && (ownOpen.has(r.id) || (rowDiscountOverrides[r.id] ?? '') !== '');
             return (
               <div key={r.id} className="grid grid-cols-[18px_minmax(0,1fr)_auto] gap-2.5 items-start py-2.5 border-t border-border">
-                <input type="checkbox" checked={on} disabled={!multi} onChange={(e) => toggle(r.id, e.target.checked)} aria-label={`Include ${r.name}`} className="mt-0.5 w-[18px] h-[18px]" style={{ accentColor: '#1b1b1b' }} />
+                <button type="button" role="checkbox" aria-checked={on} aria-label={`Include ${r.name}`} disabled={!multi} onClick={() => toggle(r.id, !on)}
+                  className="mt-0.5 w-[18px] h-[18px] rounded-[5px] border-2 inline-flex items-center justify-center text-white disabled:cursor-default"
+                  style={{ borderColor: on ? '#1b1b1b' : '#6a6a6a', background: on ? '#1b1b1b' : 'transparent' }}>
+                  {on && <Icon name="Check" size={12} strokeWidth={3} />}
+                </button>
                 <div className="min-w-0">
                   <div className="text-[13px] font-semibold">{r.name}</div>
                   <div className="text-[12px] text-text-secondary">{[r.when, r.who].filter(Boolean).join(' · ')} · {npr(r.base)}</div>
@@ -203,7 +194,7 @@ export default function PanelDiscount({ ctx }) {
                   )}
                 </div>
                 <div className="text-right tabular-nums">
-                  <div className="text-[13px] font-semibold">{npr(live ? Math.max(r.base - plan.amount, 0) : r.base)}</div>
+                  <div className="text-[13px] font-semibold">{npr(live ? Math.max(r.base - plan.amount, 0) : Math.max(r.base - (r.status === 'pending' ? 0 : r.discount), 0))}</div>
                   {live && <div className="text-[12px] text-text-secondary">{Math.round(plan.effPercent * 10) / 10}%{plan.hasOverride ? ' · own rate' : ''}</div>}
                 </div>
               </div>

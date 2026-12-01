@@ -22,6 +22,13 @@ export function nepalToday(now = getNepalNow()) {
 
 // Patient check in (migration 041, CMD-216). 'check-in' = the button shows; 'arrived' = already checked in (undo link shows); null = neither.
 // `checkInSupported` is false when the booking row has no arrived_at column, i.e. 041 is not applied on this database: the panel then hides it all.
+// The arrival line vs the Undo link are different things: the line shows whenever arrivedAt is set (any status, even Cancelled or No-show);
+// Undo only while it is still a mistake that can be taken back: Confirmed, today, day open (the server also refuses otherwise).
+export function getArrival(booking, today = nepalToday()) {
+  if (!booking || booking.checkInSupported === false || !booking.arrivedAt) return { shown: false, undoable: false };
+  return { shown: true, undoable: booking.status === 'confirmed' && !booking.isLocked && booking.date === today };
+}
+
 export function getCheckInState(booking, today = nepalToday()) {
   if (!booking || booking.checkInSupported === false || booking.status !== 'confirmed' || booking.isLocked) return null;
   if (booking.arrivedAt) return 'arrived';
@@ -65,21 +72,19 @@ export function getBookingFlags(booking) {
   };
 }
 
-// Which Discount tab the panel shows (boards CalPanelDiscount / …Approval share 'form'; …Waiting; …Applied; …Closed).
-//   closed  : fully paid, day closed, cancelled or no-show (why = 'paid' | 'locked' | 'cancelled' | 'no-show' | 'other')
-//   waiting : this booking or a same-day sibling has a pending approval request
-//   applied : an approved discount is on this booking or a sibling (Remove per row)
-//   form    : nothing yet, the apply form
+// What the panel's Discount tab shows. 'closed' = no form at all (fully paid, day closed, cancelled, no-show; `why` says which).
+// 'open' = the apply form, with a Waiting section above it when a request is pending and an Applied section when an approved discount exists
+// (the form stays usable: overwriting in place and discounting siblings work as before).
 export function getDiscountView(booking, relatedBookings = []) {
   const { canDiscount, isLocked } = getBookingFlags(booking);
   if (!canDiscount) {
     const why = booking.paymentStatus === 'paid' ? 'paid' : isLocked ? 'locked' : booking.status === 'cancelled' ? 'cancelled' : booking.status === 'no show' ? 'no-show' : 'other';
-    return { view: 'closed', why };
+    return { view: 'closed', why, waiting: false, applied: false };
   }
   const siblings = relatedBookings || [];
-  if (booking.discountStatus === 'pending' || siblings.some((r) => r.discount_status === 'pending')) return { view: 'waiting' };
-  if (Number(booking.discountAmount) > 0 || siblings.some((r) => Number(r.discount_amount) > 0)) return { view: 'applied' };
-  return { view: 'form' };
+  const waiting = booking.discountStatus === 'pending' || siblings.some((r) => r.discount_status === 'pending');
+  const applied = (Number(booking.discountAmount) > 0 && booking.discountStatus !== 'pending') || siblings.some((r) => Number(r.discount_amount) > 0 && r.discount_status !== 'pending');
+  return { view: 'open', waiting, applied };
 }
 
 // TEMPORARY (2026-08-31): staff direct-apply limit raised from 15% to 50%; see DISCOUNT_LIMITS in services/api.js.

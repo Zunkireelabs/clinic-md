@@ -10,7 +10,7 @@ import { to12h, formatCreatedAt, STATUS_STYLES } from './panelFormat';
 
 // Moved verbatim out of BookingActionModal.jsx (CMD-216 split). `ctx` is the modal's scope.
 const DetailsTab = ({ ctx }) => {
-  const { actionError, aiConsultationOn, booking, checkInState, handleCheckIn, creator, isAssignmentBlocked, customerReferral, dentists, editBlockMsg, editError, editForm, handleResolveReferralReward, handleStatusUpdate, inputClasses, isEditing, isLoading, isLocked, isMutationBlocked, isPanel, isSettled, isTerminal, isTreatmentStarted, navigate, nextStatuses, noShowGated, notes, onEditBooking, orgSlug, previewBooking, referredByOpen, rewardAmount, rewardError, rewardSubmitting, selectedTreatment, setActiveTab, setEditForm, setPendingStatus, setReferredByOpen, setRewardAmount, startEditing, treatments, userRole, variant, wideBody } = ctx;
+  const { actionError, aiConsultationOn, booking, arrival, handleCheckIn, creator, isAssignmentBlocked, customerReferral, dentists, editBlockMsg, editError, editForm, handleResolveReferralReward, handleStatusUpdate, inputClasses, isEditing, isLoading, isLocked, isMutationBlocked, isPanel, isSettled, isTerminal, isTreatmentStarted, navigate, nextStatuses, noShowGated, notes, onEditBooking, orgSlug, previewBooking, referredByOpen, rewardAmount, rewardError, rewardSubmitting, selectedTreatment, setActiveTab, setEditForm, setPendingStatus, setReferredByOpen, setRewardAmount, startEditing, treatments, userRole, variant, wideBody } = ctx;
   return (
               <div className={isPanel ? 'space-y-5' : 'space-y-4 sm:space-y-6'}>
                 {/* Lock / Immutability Banner — payment-aware on Completed so it complements the Record Payment button */}
@@ -26,7 +26,7 @@ const DetailsTab = ({ ctx }) => {
                         : isSettled
                           ? { bg: 'bg-success/5', border: 'border-success/20', iconColor: 'text-success', textColor: 'text-success', icon: 'CheckCircle', label: 'Paid — Settled' }
                           : isTreatmentStarted
-                            ? { bg: 'bg-gray-50', border: 'border-gray-200', iconColor: 'text-gray-500', textColor: 'text-gray-600', icon: 'Lock', label: 'Treatment Started — Locked (Discount/Payment still open)' }
+                            ? { bg: 'bg-gray-50', border: 'border-gray-200', iconColor: 'text-gray-500', textColor: 'text-gray-600', icon: 'Lock', label: 'Visit started. Details are locked; payment and discount are still open.' }
                             : { bg: 'bg-gray-50', border: 'border-gray-200', iconColor: 'text-gray-500', textColor: 'text-gray-600', icon: 'Lock', label: 'Booking Locked' };
                   const tone = isPanel
                     ? { bg: 'bg-background', border: 'border-border', iconColor: 'text-text-tertiary', textColor: 'text-text-secondary' }
@@ -93,7 +93,7 @@ const DetailsTab = ({ ctx }) => {
                     booking={booking}
                     extras={previewBooking && (previewBooking.bookingId || previewBooking.id) === booking.bookingId ? previewBooking : null}
                     creator={creator}
-                    checkInState={checkInState}
+                    arrival={arrival}
                     onUndoCheckIn={handleCheckIn ? () => handleCheckIn(true) : null}
                     undoDisabled={isLoading}
                     canChangePractitioner={!isAssignmentBlocked}

@@ -22,7 +22,7 @@ import DiscountTab from './bookingPanel/DiscountTab';
 import PaymentTab from './bookingPanel/PaymentTab';
 import ExtendAndNewBookingPanels from './bookingPanel/ExtendAndNewBookingPanels';
 import { BOOKING_PANEL_WIDTH, getPanelSubline } from './bookingPanel/panelFormat';
-import { hasBookingStarted, getCheckInState, getDiscountView, getBookingFlags, getDiscountLimits, resolveDiscountRows, getDiscountSummary } from './bookingPanel/panelLogic';
+import { hasBookingStarted, getCheckInState, getArrival, getDiscountView, getBookingFlags, getDiscountLimits, resolveDiscountRows, getDiscountSummary } from './bookingPanel/panelLogic';
 
 const BookingActionModal = ({
   isOpen = false,
@@ -781,6 +781,7 @@ const BookingActionModal = ({
   );
 
   const checkInState = getCheckInState(booking);
+  const arrival = getArrival(booking);
   // Primary next action for the booking's status; everything else lives in the "⋯" overflow.
   const primaryAction = (() => {
     if (isLocked) return null;
@@ -845,14 +846,7 @@ const BookingActionModal = ({
         const { view } = getDiscountView(booking, relatedBookings);
         const plainBtn = 'h-9 px-3 shrink-0 text-[13px] font-body font-body-medium text-text-primary rounded-spa hover:bg-background spa-transition-fast whitespace-nowrap';
         const neutralBtn = 'h-9 px-3 shrink-0 text-[13px] font-body font-body-medium text-text-primary border border-border rounded-spa hover:bg-background spa-transition-fast whitespace-nowrap';
-        const collect = () => { setActiveTab('payment'); setShowPaymentModal(true); };
         if (view === 'closed') return <button type="button" onClick={requestPanelClose} className={neutralBtn}>Close</button>;
-        if (view === 'waiting') {
-          return (<>{canPay && <button type="button" onClick={collect} className={neutralBtn}>Collect payment</button>}<button type="button" onClick={requestPanelClose} className={plainBtn}>Close</button></>);
-        }
-        if (view === 'applied') {
-          return (<>{canPay && <button type="button" onClick={collect} className={primaryBtn}>{`Collect NPR ${Number(booking.amountDue || 0).toLocaleString('en-IN')}`}</button>}<button type="button" onClick={requestPanelClose} className={plainBtn}>Close</button></>);
-        }
         const applyDisabled = isLoading || checkedRowIds.length === 0 || checkedRowIds.some((id) => !(resolveRowDiscount(id).value > 0)) || !discountReason.trim()
           || discountExceedsCap || (discountExceedsLimit && !selectedApprover);
         return (
@@ -1029,6 +1023,7 @@ const BookingActionModal = ({
     handleResolveReferralReward,
     handleStatusUpdate,
     inputClasses,
+    arrival,
     checkInState,
     handleCheckIn,
     reloadRelated,

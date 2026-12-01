@@ -21,12 +21,12 @@ function Row({ label, children }) {
 
 const linkBtn = 'text-text-primary underline underline-offset-2 hover:no-underline';
 
-export default function PanelSummary({ booking, extras, creator, checkInState, onUndoCheckIn, undoDisabled, canChangePractitioner, onChangePractitioner, onOpenChart, onStartEdit, canEdit }) {
+export default function PanelSummary({ booking, extras, creator, arrival, onUndoCheckIn, undoDisabled, canChangePractitioner, onChangePractitioner, onOpenChart, onStartEdit, canEdit }) {
   const dlist = (booking.dentists?.length > 0 ? booking.dentists : [booking.dentist]).filter(Boolean);
   const mins = parseInt(booking.duration, 10) || 0;
   const [payVariant, payLabel] = PAY_BADGE[booking.paymentStatus] || ['yellow', 'Unpaid'];
   const phone = booking.customerPhone ? String(booking.customerPhone).replace(/^(\+?977)?[-\s]?(\d{10})$/, '+977 $2') : '';
-  const arrivedAt = checkInState === 'arrived' && booking.arrivedAt
+  const arrivedAt = arrival?.shown
     ? new Date(booking.arrivedAt).toLocaleTimeString('en-US', { timeZone: 'Asia/Kathmandu', hour: 'numeric', minute: '2-digit' }).toLowerCase()
     : null;
 
@@ -41,7 +41,7 @@ export default function PanelSummary({ booking, extras, creator, checkInState, o
         <p className="flex items-center gap-2 text-[13px] text-text-primary" data-arrived>
           <Icon name="CheckCircle" size={14} className="text-success shrink-0" />
           <span>Arrived at {arrivedAt}</span>
-          {onUndoCheckIn && !undoDisabled && <button type="button" onClick={onUndoCheckIn} className={linkBtn}>Undo</button>}
+          {arrival?.undoable && onUndoCheckIn && !undoDisabled && <button type="button" onClick={onUndoCheckIn} className={linkBtn}>Undo</button>}
         </p>
       )}
 
