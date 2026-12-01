@@ -65,6 +65,23 @@ export function getBookingFlags(booking) {
   };
 }
 
+// Which Discount tab the panel shows (boards CalPanelDiscount / …Approval share 'form'; …Waiting; …Applied; …Closed).
+//   closed  : fully paid, day closed, cancelled or no-show (why = 'paid' | 'locked' | 'cancelled' | 'no-show' | 'other')
+//   waiting : this booking or a same-day sibling has a pending approval request
+//   applied : an approved discount is on this booking or a sibling (Remove per row)
+//   form    : nothing yet, the apply form
+export function getDiscountView(booking, relatedBookings = []) {
+  const { canDiscount, isLocked } = getBookingFlags(booking);
+  if (!canDiscount) {
+    const why = booking.paymentStatus === 'paid' ? 'paid' : isLocked ? 'locked' : booking.status === 'cancelled' ? 'cancelled' : booking.status === 'no show' ? 'no-show' : 'other';
+    return { view: 'closed', why };
+  }
+  const siblings = relatedBookings || [];
+  if (booking.discountStatus === 'pending' || siblings.some((r) => r.discount_status === 'pending')) return { view: 'waiting' };
+  if (Number(booking.discountAmount) > 0 || siblings.some((r) => Number(r.discount_amount) > 0)) return { view: 'applied' };
+  return { view: 'form' };
+}
+
 // TEMPORARY (2026-08-31): staff direct-apply limit raised from 15% to 50%; see DISCOUNT_LIMITS in services/api.js.
 export function getDiscountLimits(userRole) {
   return {

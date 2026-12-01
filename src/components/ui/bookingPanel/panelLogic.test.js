@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { formatTimeRange, getPanelSubline } from './panelFormat';
+import { formatTimeRange, getPanelSubline, formatWhen } from './panelFormat';
 import {
   hasBookingStarted, getNextStatuses, getBookingFlags, getDiscountLimits,
-  resolveDiscountRows, getDiscountSummary, getCheckInState, nepalToday,
+  resolveDiscountRows, getDiscountSummary, getCheckInState, nepalToday, getDiscountView,
 } from './panelLogic';
 
 const b = (o = {}) => ({ status: 'pending', paymentStatus: 'unpaid', isLocked: false, ...o });
@@ -183,5 +183,37 @@ describe('panel header subline', () => {
     const bk = { date: '2026-11-24', time: '12:15', duration: '45 min', dentists: [{ name: 'Dr. Ritu Joshi' }], chairName: 'Chair 2' };
     expect(getPanelSubline(bk)).toBe('Tue 24 Nov · 12:15–1:00pm · Dr. Ritu Joshi · Chair 2');
     expect(getPanelSubline({ date: '2026-11-24', time: '12:15', duration: '', dentists: [], dentist: null })).toBe('Tue 24 Nov · 12:15pm');
+  });
+});
+
+describe('getDiscountView', () => {
+  const d = (o = {}) => b({ status: 'confirmed', discountAmount: 0, discountStatus: 'none', ...o });
+  it('closed with a reason: paid, locked day, cancelled, no-show', () => {
+    expect(getDiscountView(d({ paymentStatus: 'paid' }))).toEqual({ view: 'closed', why: 'paid' });
+    expect(getDiscountView(d({ isLocked: true }))).toEqual({ view: 'closed', why: 'locked' });
+    expect(getDiscountView(d({ status: 'cancelled' }))).toEqual({ view: 'closed', why: 'cancelled' });
+    expect(getDiscountView(d({ status: 'no show' }))).toEqual({ view: 'closed', why: 'no-show' });
+  });
+  it('closed wins over an applied or pending discount', () => {
+    expect(getDiscountView(d({ paymentStatus: 'paid', discountAmount: 500, discountStatus: 'approved' })).view).toBe('closed');
+  });
+  it('waiting when this booking or a sibling has a pending request', () => {
+    expect(getDiscountView(d({ discountStatus: 'pending', discountAmount: 850 })).view).toBe('waiting');
+    expect(getDiscountView(d(), [{ discount_status: 'pending', discount_amount: 100 }]).view).toBe('waiting');
+  });
+  it('applied when an approved discount sits on this booking or a sibling', () => {
+    expect(getDiscountView(d({ discountAmount: 350, discountStatus: 'approved' })).view).toBe('applied');
+    expect(getDiscountView(d(), [{ discount_status: 'approved', discount_amount: 150 }]).view).toBe('applied');
+  });
+  it('form otherwise; a partly paid booking can still be discounted', () => {
+    expect(getDiscountView(d()).view).toBe('form');
+    expect(getDiscountView(d({ paymentStatus: 'partial' })).view).toBe('form');
+  });
+});
+
+describe('formatWhen', () => {
+  it('Kathmandu day and 12-hour time', () => {
+    expect(formatWhen('2026-12-01T06:17:00Z')).toBe('1 Dec, 12:02 pm');
+    expect(formatWhen(null)).toBe('');
   });
 });

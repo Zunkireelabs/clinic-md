@@ -137,6 +137,10 @@ export function transformBooking(dbBooking) {
     price: formatNPR(dbBooking.final_amount ?? dbBooking.base_amount ?? 0),
     isLocked: dbBooking.is_locked || false,
     arrivedAt: dbBooking.arrived_at || null,
+    discountStatus: dbBooking.discount_status || 'none',        // none | pending | approved | rejected (bookings.discount_status)
+    discountReason: dbBooking.discount_reason || null,
+    discountRequestedTo: dbBooking.discount_requested_to || null, // the approver a pending request was sent to
+    updatedAt: dbBooking.updated_at || null,                      // for a pending request this is when it was sent (no separate column)
     checkInSupported: 'arrived_at' in dbBooking, // false until migration 041 is applied: the panel hides Check in
     bookingGroupId: dbBooking.booking_group_id || null,
     payments: paymentRows

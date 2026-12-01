@@ -22,7 +22,7 @@ import DiscountTab from './bookingPanel/DiscountTab';
 import PaymentTab from './bookingPanel/PaymentTab';
 import ExtendAndNewBookingPanels from './bookingPanel/ExtendAndNewBookingPanels';
 import { BOOKING_PANEL_WIDTH, getPanelSubline } from './bookingPanel/panelFormat';
-import { hasBookingStarted, getCheckInState, getBookingFlags, getDiscountLimits, resolveDiscountRows, getDiscountSummary } from './bookingPanel/panelLogic';
+import { hasBookingStarted, getCheckInState, getDiscountView, getBookingFlags, getDiscountLimits, resolveDiscountRows, getDiscountSummary } from './bookingPanel/panelLogic';
 
 const BookingActionModal = ({
   isOpen = false,
@@ -680,6 +680,12 @@ const BookingActionModal = ({
     return next;
   });
 
+  // Re-read this customer's same-day siblings (after an apply or remove, so the Discount tab shows their new state).
+  const reloadRelated = async () => {
+    const r = await fetchRelatedUnpaidBookings({ customerName: booking.customerName, date: booking.date, excludeBookingId: booking.bookingId });
+    setRelatedBookings(r.data || []);
+  };
+
   const handleApplyDiscount = async () => {
     if (!booking || !onApplyDiscount) return;
     setDiscountError(null);
@@ -747,6 +753,7 @@ const BookingActionModal = ({
         setDiscountReason('');
         setRowDiscountOverrides({});
       }
+      if (!failed) await reloadRelated();
     } catch (error) {
       setDiscountError('An unexpected error occurred.');
     } finally {
@@ -831,6 +838,32 @@ const BookingActionModal = ({
       >
         Discard
       </button>
+    </div>
+  ) : isPanel && activeTab === 'discount' ? (
+    <div key="discount-actions" className="flex items-center gap-2 flex-nowrap whitespace-nowrap">
+      {(() => {
+        const { view } = getDiscountView(booking, relatedBookings);
+        const plainBtn = 'h-9 px-3 shrink-0 text-[13px] font-body font-body-medium text-text-primary rounded-spa hover:bg-background spa-transition-fast whitespace-nowrap';
+        const neutralBtn = 'h-9 px-3 shrink-0 text-[13px] font-body font-body-medium text-text-primary border border-border rounded-spa hover:bg-background spa-transition-fast whitespace-nowrap';
+        const collect = () => { setActiveTab('payment'); setShowPaymentModal(true); };
+        if (view === 'closed') return <button type="button" onClick={requestPanelClose} className={neutralBtn}>Close</button>;
+        if (view === 'waiting') {
+          return (<>{canPay && <button type="button" onClick={collect} className={neutralBtn}>Collect payment</button>}<button type="button" onClick={requestPanelClose} className={plainBtn}>Close</button></>);
+        }
+        if (view === 'applied') {
+          return (<>{canPay && <button type="button" onClick={collect} className={primaryBtn}>{`Collect NPR ${Number(booking.amountDue || 0).toLocaleString('en-IN')}`}</button>}<button type="button" onClick={requestPanelClose} className={plainBtn}>Close</button></>);
+        }
+        const applyDisabled = isLoading || checkedRowIds.length === 0 || checkedRowIds.some((id) => !(resolveRowDiscount(id).value > 0)) || !discountReason.trim()
+          || discountExceedsCap || (discountExceedsLimit && !selectedApprover);
+        return (
+          <>
+            <button type="button" onClick={handleApplyDiscount} disabled={applyDisabled} className={primaryBtn}>{discountExceedsLimit ? 'Send for approval' : (checkedRowIds.length > 1 ? `Apply to ${checkedRowIds.length} treatments` : 'Apply discount')}</button>
+            <button type="button" onClick={() => { setDiscountValue(''); setDiscountReason(''); setSelectedApprover(''); setRowDiscountOverrides({}); setDiscountError(null); setActiveTab('details'); }} className={plainBtn}>Cancel</button>
+            <span className="flex-1" />
+            {!discountExceedsLimit && <span className="text-[12px] text-text-secondary">You can give up to {discountLimitLabel} without approval</span>}
+          </>
+        );
+      })()}
     </div>
   ) : (
     <div key="actions" ref={footerRef} className="flex items-center gap-2 flex-nowrap whitespace-nowrap">
@@ -998,6 +1031,7 @@ const BookingActionModal = ({
     inputClasses,
     checkInState,
     handleCheckIn,
+    reloadRelated,
     isAssignmentBlocked,
     isDentistOptional,
     isEditing,

@@ -1885,7 +1885,7 @@ export async function fetchRelatedUnpaidBookings({ customerName, date, excludeBo
   try {
     const { data, error } = await supabase
       .from('bookings')
-      .select('id, booking_number, customer_name, date, start_time, end_time, base_amount, discount_amount, final_amount, payment_status, status, treatment:treatments(name, duration_minutes), chair:chairs(name), dentist:dentists(name), payments(amount), payment_refunds(amount)')
+      .select('id, booking_number, customer_name, date, start_time, end_time, base_amount, discount_amount, final_amount, discount_status, discount_reason, discount_requested_to, updated_at, payment_status, status, treatment:treatments(name, duration_minutes), chair:chairs(name), dentist:dentists(name), payments(amount), payment_refunds(amount)')
       .eq('customer_name', customerName)
       .eq('date', date)
       .not('status', 'in', '("Cancelled","No Show")')

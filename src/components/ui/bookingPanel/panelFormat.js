@@ -34,6 +34,15 @@ export const STATUS_STYLES = {
 };
 
 
+// "1 Dec, 12:02 pm" in Kathmandu time ('' when unparseable).
+export function formatWhen(iso) {
+  const d = iso ? new Date(iso) : null;
+  if (!d || Number.isNaN(d.getTime())) return '';
+  const day = d.toLocaleDateString('en-GB', { timeZone: 'Asia/Kathmandu', day: 'numeric', month: 'short' });
+  const time = d.toLocaleTimeString('en-US', { timeZone: 'Asia/Kathmandu', hour: 'numeric', minute: '2-digit' }).toLowerCase().replace(/(\d)(am|pm)/, '$1 $2');
+  return `${day}, ${time}`;
+}
+
 // "12:15–1:00pm" / "11:30am–12:15pm" / "12:15pm" from a start "HH:MM[:SS]" and a duration in minutes (0 or unknown = start only).
 export function formatTimeRange(startTime, minutes) {
   if (!startTime) return '';

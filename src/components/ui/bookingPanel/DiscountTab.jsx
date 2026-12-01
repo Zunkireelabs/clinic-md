@@ -3,9 +3,11 @@ import Button from '../Button';
 import CustomSelect from '../CustomSelect';
 import Icon from '../../AppIcon';
 import { to12h } from './panelFormat';
+import PanelDiscount from './PanelDiscount';
 
 // Moved verbatim out of BookingActionModal.jsx (CMD-216 split). `ctx` is the modal's scope.
 const DiscountTab = ({ ctx }) => {
+  if (ctx.isPanel) return <PanelDiscount ctx={ctx} />; // the side panel's own layout (CMD-216 commit 4); the modal keeps the layout below
   const { DISCOUNT_HARD_CAP, approvers, booking, canDiscount, checkedRowIds, clearRowOverride, discountEffPercent, discountError, discountExceedsCap, discountExceedsLimit, discountLimitLabel, discountMaxPercent, discountReason, discountSuccess, discountType, discountValue, handleApplyDiscount, isLoading, onApplyDiscount, previewDiscountAmount, relatedBookings, resolveRowDiscount, rowDiscountOverrides, selectedApprover, selectedDiscountIds, setDiscountError, setDiscountReason, setDiscountSuccess, setDiscountType, setDiscountValue, setIsLoading, setRowOverride, setSelectedApprover, setSelectedDiscountIds, treatments, userRole, variant } = ctx;
   return (
               <div className="space-y-4 sm:space-y-6">
