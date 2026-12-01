@@ -41,11 +41,11 @@ const getMockResponse = (message) => {
 
   // Thank you
   if (['thank', 'thanks', 'thx'].some(k => lowerMessage.includes(k))) {
-    return "You're welcome! Feel free to ask if you need anything else. I'm always here to help you manage your spa efficiently.";
+    return "You're welcome! Feel free to ask if you need anything else. I'm always here to help you manage your clinic efficiently.";
   }
 
   // Default
-  return "I understand you're asking about your spa operations. I can help with bookings, revenue, dentist schedules, and more.\n\nCould you be more specific about what you'd like to know? For example:\n• \"Show me today's bookings\"\n• \"How is revenue this week?\"\n• \"Which dentists are available?\"";
+  return "I understand you're asking about your clinic operations. I can help with bookings, revenue, dentist schedules, and more.\n\nCould you be more specific about what you'd like to know? For example:\n• \"Show me today's bookings\"\n• \"How is revenue this week?\"\n• \"Which dentists are available?\"";
 };
 
 const AIAssistantPanel = () => {
@@ -54,7 +54,7 @@ const AIAssistantPanel = () => {
     {
       id: 'welcome',
       role: 'assistant',
-      content: "Hi! I'm your AI assistant. I can help you with:\n\n• Finding and managing bookings\n• Understanding your revenue\n• Answering questions about your spa\n\nHow can I help you today?",
+      content: "Hi! I'm your AI assistant. I can help you with:\n\n• Finding and managing bookings\n• Understanding your revenue\n• Answering questions about your clinic\n\nHow can I help you today?",
       timestamp: new Date(),
     },
   ]);

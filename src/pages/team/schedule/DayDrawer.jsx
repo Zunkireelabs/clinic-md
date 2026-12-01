@@ -9,7 +9,7 @@ import { runAction } from '../../../services/actions';
 import { hhmm, longDay, scheduleError } from '../teamCopy';
 
 const field = { height: 32, borderRadius: 10, border: '1px solid var(--color-border)', background: 'var(--color-background)', padding: '0 8px', font: 'inherit', fontSize: 13 };
-const KINDS = [['hours', 'Different hours'], ['off', 'Day off'], ['extra', 'Extra day'], ['other_branch', 'Other branch']];
+const KINDS = [['hours', 'Hours'], ['off', 'Day off'], ['extra', 'Extra'], ['other_branch', 'Branch']];
 
 /** "Change one day" (TeamSchedOneOff board): the weekly pattern stays as it is. Reason is for managers and the owner only. Booked patients outside the new hours are NOT moved here (follow-up). */
 export default function DayDrawer({ person, day, cell, branchName, onClose, onSaved }) {

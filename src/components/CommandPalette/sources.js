@@ -2,6 +2,7 @@ import { getNav } from '../../navigation/navRegistry';
 import { getVisibleReports } from '../../pages/branch-manager-dashboard/components/Reports/reportRegistry';
 import { getVisibleSettings } from '../../pages/branch-manager-dashboard/components/Settings/settingsRegistry';
 import { AREAS, getVisibleTabs } from '../../pages/branch-manager-dashboard/components/Area/areaTabsRegistry';
+import { AGENTS_ROLES, TEAM_MANAGE_ROLES, TEAM_ME_ROLES } from '../../navigation/teamRoutes';
 import { searchCustomers, searchBookings } from '../../services/api';
 
 // Result builders for the command palette. Everything here is client-side except the two remote groups, which reuse existing
@@ -35,7 +36,7 @@ const rank = (items, query) => items
 const viewHref = (basePath, view, extra = '') => `${basePath}?view=${view}${extra}`;
 
 // ── Pages + Actions (from the registries, already role / flag / Overall filtered) ─────────────────────────────────────
-export const buildPages = ({ role, isOverall, transfersAvailable, staffLabelPlural, enableChairs, basePath }) => {
+export const buildPages = ({ role, isOverall, transfersAvailable, staffLabelPlural, enableChairs, basePath, orgSlug }) => {
   const nav = getNav({ role, isOverall, transfersAvailable, staffLabelPlural });
   const pages = [];
   const seenViews = new Set();
@@ -56,12 +57,19 @@ export const buildPages = ({ role, isOverall, transfersAvailable, staffLabelPlur
     const title = typeof area.title === 'function' ? area.title(ctx) : area.title;
     tabs.forEach((t) => add({ key: `page:${t.view}`, kind: 'page', label: `${title} · ${t.label}`, icon: 'ArrowRight', view: t.view, href: viewHref(basePath, t.view) }));
   });
+  // Team and Agents pages live at /:org/..., not under ?view=, and follow the route role lists.
+  if (orgSlug) [
+    ['team-schedule', 'Team · Schedule', 'team/schedule', TEAM_MANAGE_ROLES],
+    ['team-leave', 'Team · Leave', 'team/leave', TEAM_MANAGE_ROLES],
+    ['team-me', 'Team · My work', 'team/me', TEAM_ME_ROLES],
+    ['agents-activity', 'Agents · Activity', 'agents/activity', AGENTS_ROLES],
+  ].forEach(([view, label, path, roles]) => roles.includes(role) && add({ key: `page:${view}`, kind: 'page', label, icon: 'ArrowRight', view, href: `/${orgSlug}/${path}` }));
   return pages;
 };
 
 export const buildActions = ({ role, isOverall, basePath }) => {
   const actions = [];
-  if (!isOverall) actions.push({ key: 'action:new-booking', kind: 'action', label: 'New booking', icon: 'Plus', view: 'new-booking', href: viewHref(basePath, 'new-booking'), keywords: 'create add appointment book' });
+  if (!isOverall && role !== 'admin_viewer') actions.push({ key: 'action:new-booking', kind: 'action', label: 'New booking', icon: 'Plus', view: 'new-booking', href: viewHref(basePath, 'new-booking'), keywords: 'create add appointment book' });
   actions.push({ key: 'action:today', kind: 'action', label: 'Go to today on the calendar', icon: 'CalendarDays', view: 'calendar', href: viewHref(basePath, 'calendar'), keywords: 'now date jump' });
   if (role === 'staff') actions.push({ key: 'action:collect-payment', kind: 'action', label: 'Collect payment', icon: 'HandCoins', view: 'collect-payment', href: viewHref(basePath, 'collect-payment'), keywords: 'pay balance dues' });
   return actions;

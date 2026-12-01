@@ -9,7 +9,7 @@ describe('dates', () => {
     expect(addDays('2026-12-30', 3)).toBe('2027-01-02'); expect(dayLabel('2026-11-24')).toBe('Tue 24');
   });
   it('writes hours as 9–5, 10–6:30 and 12-hour clocks in sentences', () => {
-    expect(shortRange('09:00:00', '17:00:00')).toBe('9–5'); expect(shortRange('10:00:00', '18:30:00')).toBe('10–6:30'); expect(shortRange('00:00:00', '12:00:00')).toBe('12–12');
+    expect(shortRange('09:00:00', '17:00:00')).toBe('9 am–5 pm'); expect(shortRange('10:00:00', '18:30:00')).toBe('10 am–6:30 pm'); expect(shortRange('00:00:00', '12:00:00')).toBe('12 am–12 pm');
     expect(clock12('13:30:00')).toBe('1:30 pm'); expect(clock12('00:05:00')).toBe('12:05 am');
   });
 });
@@ -23,7 +23,7 @@ describe('week grid', () => {
     expect(g.map((p) => p.name)).toEqual(['Dr. Ritu', 'Suresh', 'Anita']); expect(g[1].cells).toHaveLength(2); expect(g[0].label).toBe('Dentist'); expect(g[2].label).toBe('Front desk');
   });
   it('reads each cell: pattern, changed, extra, off, and no shift', () => {
-    expect(cellView({ start: '09:00:00', end: '17:00:00', source: 'pattern' })).toEqual({ text: '9–5', sub: null, tone: 'pattern' });
+    expect(cellView({ start: '09:00:00', end: '17:00:00', source: 'pattern' })).toEqual({ text: '9 am–5 pm', sub: null, tone: 'pattern' });
     expect(cellView({ start: '09:00:00', end: '13:00:00', source: 'override', kind: 'hours' }).tone).toBe('changed');
     expect(cellView({ start: '10:00:00', end: '14:00:00', source: 'override', kind: 'extra' }).sub).toBe('extra day');
     expect(cellView({ start: null, source: 'override', kind: 'off' }).tone).toBe('off-changed');

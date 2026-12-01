@@ -33,7 +33,7 @@ const flagged = (enabled, items) => (enabled ? items : []);
 
 export const NAV_SECTIONS = [
   { id: 'main', label: null, items: [
-    { id: 'dashboard', label: 'Dashboard', icon: 'LayoutDashboard', view: 'dashboard', roles: DASHBOARD_ROLES },
+    { id: 'dashboard', label: 'Home', icon: 'LayoutDashboard', view: 'dashboard', roles: DASHBOARD_ROLES },
     { id: 'calendar', label: 'Calendar', icon: 'CalendarDays', view: 'calendar', keywords: 'schedule diary appointments', roles: WITH_PRACTITIONER(ALL) },
     { id: 'reports', label: 'Reports', icon: 'BarChart3', view: 'all-reports', keywords: 'analytics insights', roles: STAFF_UP, isActiveView: isReportView },
   ] },
