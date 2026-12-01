@@ -5883,6 +5883,9 @@ BEGIN
     (pg_temp.tu_row(r, 'TU Dr One') ->> 'person_kind') = 'profile' AND (pg_temp.tu_row(r, 'TU Dr One') ->> 'has_login')::boolean AND pg_temp.tu_row(r, 'TU Dr One') ->> 'access' = 'practitioner'
     AND pg_temp.tu_row(r, 'TU Dr One') ->> 'title' = 'Dentist' AND (pg_temp.tu_row(r, 'TU Dr One') ->> 'takes_bookings')::boolean AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'name' = 'TU Prac Login'),
     pg_temp.tu_row(r, 'TU Dr One')::text);
+  PERFORM pg_temp.tu_chk('a profile row carries gender, specialties and the joined date; a login row has no gender and no specialties',
+    pg_temp.tu_row(r, 'TU Dr One') ->> 'gender' = 'Male' AND jsonb_typeof(pg_temp.tu_row(r, 'TU Dr One') -> 'specialties') = 'array' AND (pg_temp.tu_row(r, 'TU Dr One') ->> 'joined') IS NOT NULL
+    AND pg_temp.tu_row(r, 'TU Manager 1') -> 'gender' = 'null'::jsonb AND pg_temp.tu_row(r, 'TU Manager 1') -> 'specialties' = '[]'::jsonb AND pg_temp.tu_row(r, 'TU Manager 1') ->> 'joined' IS NOT NULL, pg_temp.tu_row(r, 'TU Dr One')::text);
   PERFORM pg_temp.tu_chk('a person with no login: has_login false, no access, Support (takes_bookings false), active',
     NOT (pg_temp.tu_row(r, 'TU Assistant (no login)') ->> 'has_login')::boolean AND pg_temp.tu_row(r, 'TU Assistant (no login)') -> 'access' = 'null'::jsonb
     AND NOT (pg_temp.tu_row(r, 'TU Assistant (no login)') ->> 'takes_bookings')::boolean AND (pg_temp.tu_row(r, 'TU Assistant (no login)') ->> 'is_active')::boolean, pg_temp.tu_row(r, 'TU Assistant (no login)')::text);

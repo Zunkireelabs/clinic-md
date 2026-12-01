@@ -18,6 +18,7 @@ import { useBranch } from '../../../contexts/BranchContext';
 import TeamTabs from '../TeamTabs';
 import { EmptyCard, useAfter } from '../../home/components/SectionState';
 import { useLeaveSection } from '../leave/useLeaveData';
+import AddPersonDrawer from './AddPersonDrawer';
 import { getTeamPeople } from '../../../services/teamApi';
 import { ACCESS_OPTIONS, TODAY_OPTIONS, accessLabel, filterPeople, initials, loginChip, personKey, subLine, tiles, todayChip, toCsv } from './peopleCopy';
 import '../../home/home.css';
@@ -80,7 +81,7 @@ function download(name, text) {
   URL.revokeObjectURL(url);
 }
 
-function FrontDeskLink() {
+export function FrontDeskLink() {
   const { orgSlug } = useParams();
   const navigate = useNavigate();
   return (
@@ -103,6 +104,7 @@ function People() {
   const [today, setToday] = useState('all');
   const [showInactive, setShowInactive] = useState(false);
   const readOnly = profile?.role === 'admin_viewer';
+  const [adding, setAdding] = useState(false);
   const rows = section.data || [];
   const shown = useMemo(() => filterPeople(rows, { q, access, today, showInactive }), [rows, q, access, today, showInactive]);
   const t = useMemo(() => tiles(rows), [rows]);
@@ -122,7 +124,12 @@ function People() {
                 <Heading level={1}>Team</Heading>
                 <Text color="secondary">{sub}</Text>
               </VStack>
-              {!readOnly ? <Button label="Export" variant="secondary" isDisabled={!shown.length} onClick={() => download(`team-${where.toLowerCase().replace(/\W+/g, '-')}.csv`, toCsv(shown))} /> : null}
+              {!readOnly ? (
+                <HStack gap={2}>
+                  <Button label="Export" variant="secondary" isDisabled={!shown.length} onClick={() => download(`team-${where.toLowerCase().replace(/\W+/g, '-')}.csv`, toCsv(shown))} />
+                  <Button label="Add person" variant="primary" onClick={() => setAdding(true)} />
+                </HStack>
+              ) : null}
             </HStack>
             <TeamTabs canManage />
 
@@ -156,7 +163,7 @@ function People() {
                       </div>
                     ) : null}
                     {shown.length === 0 && filtered ? <EmptyCard icon="Search" tone="gray" title="No one matches" text="Clear the search or the filters to see everyone." actions={<Button label="Clear filters" variant="secondary" size="sm" onClick={() => { setQ(''); setAccess('all'); setToday('all'); }} />} /> : null}
-                    {active.length <= 1 && !filtered ? <EmptyCard icon="User" tone="gray" title={active.length ? 'Only you so far' : 'No one here yet'} text={`The people who work at ${where} will show here.`} /> : null}
+                    {active.length <= 1 && !filtered ? <EmptyCard icon="User" tone="gray" title={active.length ? 'Only you so far' : 'No one here yet'} text={`The people who work at ${where} will show here.`} actions={!readOnly ? <Button label="Add person" variant="primary" size="sm" onClick={() => setAdding(true)} /> : null} /> : null}
                     {shown.length > 0 ? <Text type="caption" color="secondary">{shown.length} {shown.length === 1 ? 'person' : 'people'} at {where}{showInactive ? '' : ' · deactivated people are hidden'}</Text> : null}
                   </>
                 )}
@@ -164,6 +171,7 @@ function People() {
             </Card>
           </VStack>
         </div>
+        {!readOnly ? <AddPersonDrawer isOpen={adding} onClose={() => setAdding(false)} onDone={section.retry} /> : null}
       </ToastViewport>
     </Theme>
   );

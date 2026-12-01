@@ -137,6 +137,20 @@ const ACTIONS = {
   'duplicates.merge': { rpc: 'act_duplicates_merge', args: ({ keepId, dropId }) => ({ p_keep: keepId, p_drop: dropId }) },
   'duplicates.dismiss': { rpc: 'act_duplicates_dismiss', args: ({ aId, bId }) => ({ p_a: aId, p_b: bId }) },
   'duplicates.link_family': { rpc: 'act_duplicates_link_family', args: ({ aId, bId }) => ({ p_a: aId, p_b: bId }) },
+  // ── Team people (migration-037, CMD-195). Owner-only rules (deactivate / reactivate) and "blocked while there are live bookings" (code HAS_BOOKINGS) are decided in the database. ──
+  // add_person makes a person with NO login (a practitioner or support profile). gender is 'Male' | 'Female' (the column requires it).
+  'team.add_person': {
+    rpc: 'act_team_add_person',
+    args: ({ name, branchId, title, gender, specialties, takesBookings }) => ({ p_name: name, p_branch_id: branchId, p_title: title ?? null, p_gender: gender, p_specialties: specialties ?? [], p_takes_bookings: takesBookings ?? false }),
+  },
+  // Give exactly one of userId (a login with no profile: name, phone) and dentistId (a profile). A field left out is left alone; title '' clears it.
+  'team.update_profile': {
+    rpc: 'act_team_update_profile',
+    args: ({ userId, dentistId, name, title, gender, specialties, phone, takesBookings }) => ({ p_user_id: userId ?? null, p_dentist_id: dentistId ?? null, p_name: name ?? null, p_title: title ?? null, p_gender: gender ?? null,
+      p_specialties: specialties ?? null, p_phone: phone ?? null, p_takes_bookings: takesBookings ?? null }),
+  },
+  'team.deactivate': { rpc: 'act_team_deactivate', args: ({ userId, dentistId }) => ({ p_user_id: userId ?? null, p_dentist_id: dentistId ?? null }) },
+  'team.reactivate': { rpc: 'act_team_reactivate', args: ({ userId, dentistId }) => ({ p_user_id: userId ?? null, p_dentist_id: dentistId ?? null }) },
   // Undo for the patient actions above (alert add / confirm / remove, family link / unlink), within 24 hours. Booking actions use `undo`.
   'patient.undo': { rpc: 'act_patient_undo', args: ({ actionId }) => ({ p_action_id: actionId }) },
 };

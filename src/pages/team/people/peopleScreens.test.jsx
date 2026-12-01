@@ -17,11 +17,12 @@ describe('Team People (first paint)', () => {
   it('manager: title, the branch, the tab strip with People, the search and the filters', () => {
     role = 'manager';
     const out = render();
-    for (const t of ['Team', 'Lalitpur', 'People', 'Schedule', 'Leave', 'Search name, phone or email', 'Show deactivated']) expect(out).toContain(t);
+    for (const t of ['Team', 'Lalitpur', 'People', 'Schedule', 'Leave', 'Search name, phone or email', 'Show deactivated', 'Export', 'Add person']) expect(out).toContain(t);
   });
-  it('the read-only viewer sees the list with "you can view" and no Export; nobody gets an Add button yet in this step', () => {
+  it('the read-only viewer has no Export and no Add person', () => {
     role = 'admin_viewer';
-    expect(render()).not.toContain('Export');
+    const out = render();
+    expect(out).not.toContain('Export'); expect(out).not.toContain('Add person');
   });
   it('staff and practitioner get the "Team is for managers and the owner" page and nothing of the list', () => {
     for (const r of ['staff', 'practitioner']) {

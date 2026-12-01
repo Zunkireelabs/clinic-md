@@ -77,7 +77,7 @@ $$;
 -- (NULL when the person has no shift, leave or check-in today). An inactive person is listed (is_active false): the screen hides them behind "Show deactivated".
 CREATE FUNCTION public.team_people(p_branch uuid DEFAULT NULL)
 RETURNS TABLE (person_kind text, user_id uuid, dentist_id uuid, name text, access text, title text, takes_bookings boolean, has_login boolean, branch_id uuid, branch_name text,
-               email text, phone text, is_active boolean, state text, shift_start time, shift_end time, leave_kind text, late_minutes integer)
+               email text, phone text, is_active boolean, gender text, specialties text[], joined date, state text, shift_start time, shift_end time, leave_kind text, late_minutes integer)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
 DECLARE
   v_role text := public.get_user_role()::text; v_org uuid := public.get_user_org_id(); v_scope uuid[];
@@ -92,16 +92,16 @@ BEGIN
       FROM public.team_day(p_branch) t ORDER BY COALESCE(t.user_id, t.dentist_id), (t.shift_start IS NULL), t.branch_id),
   ppl AS (
     SELECT 'profile'::text AS k, lg.id AS uid, d.id AS did, d.name AS nm, lg.role::text AS acc, d."position" AS ttl, COALESCE(d.is_treatment_staff, true) AS tb, (lg.id IS NOT NULL) AS hl,
-           d.branch_id AS bid, lg.email AS em, lg.phone AS ph, d.is_active AS act
+           d.branch_id AS bid, lg.email AS em, lg.phone AS ph, d.is_active AS act, d.gender AS gd, COALESCE(d.specialties, '{}') AS sp, d.created_at::date AS jn
       FROM public.dentists d LEFT JOIN LATERAL (SELECT x.id, x.role, x.email, x.phone FROM public.users x WHERE x.dentist_id = d.id AND x.org_id = v_org ORDER BY x.created_at LIMIT 1) lg ON true
      WHERE d.org_id = v_org AND d.branch_id = ANY (v_scope)
     UNION ALL
-    SELECT 'login', u.id, NULL::uuid, u.full_name, u.role::text, NULL::text, false, true, u.branch_id, u.email, u.phone, COALESCE(u.is_active, true)
+    SELECT 'login', u.id, NULL::uuid, u.full_name, u.role::text, NULL::text, false, true, u.branch_id, u.email, u.phone, COALESCE(u.is_active, true), NULL::text, '{}'::text[], u.created_at::date
       FROM public.users u
      WHERE u.org_id = v_org AND u.dentist_id IS NULL
        AND (u.role::text IN ('admin', 'admin_viewer') OR u.branch_id = ANY (v_scope)
             OR EXISTS (SELECT 1 FROM public.user_branches ub WHERE ub.user_id = u.id AND ub.branch_id = ANY (v_scope))))
-  SELECT p.k, p.uid, p.did, p.nm, p.acc, p.ttl, p.tb, p.hl, p.bid, b.name, p.em, p.ph, p.act, td.st, td.ss, td.se, td.lk, td.lm
+  SELECT p.k, p.uid, p.did, p.nm, p.acc, p.ttl, p.tb, p.hl, p.bid, b.name, p.em, p.ph, p.act, p.gd, p.sp, p.jn, td.st, td.ss, td.se, td.lk, td.lm
     FROM ppl p LEFT JOIN public.branches b ON b.id = p.bid
     LEFT JOIN td ON (p.k = 'login' AND td.tu = p.uid) OR (p.k = 'profile' AND td.tdn = p.did)
    ORDER BY b.name NULLS LAST, p.nm;

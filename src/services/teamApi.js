@@ -36,3 +36,18 @@ export async function getPersonBookings({ dentistId, userId }) {
     return { data: null, error: { code: 'TEAM_FAILED', message: e?.message || 'The bookings could not load.' } };
   }
 }
+
+/**
+ * Owner only (migration-022): a random temporary PIN for a colleague with a login. The PIN comes back ONCE in `pin`; nothing stores or logs it. Not through runAction:
+ * its result shape would drop the PIN. Returns `{ pin, error }`.
+ */
+export async function resetPin(userId) {
+  try {
+    const { data, error } = await supabase.rpc('admin_reset_pin', { p_user: userId });
+    if (error) return { pin: null, error: { code: error.code || 'PIN_FAILED', message: error.message || 'The PIN could not be reset.' } };
+    if (!data?.ok) return { pin: null, error: { code: data?.error?.code || 'PIN_FAILED', message: data?.error?.message || 'The PIN could not be reset.' } };
+    return { pin: data.temporary_pin ?? null, error: null };
+  } catch (e) {
+    return { pin: null, error: { code: 'PIN_FAILED', message: e?.message || 'The PIN could not be reset.' } };
+  }
+}

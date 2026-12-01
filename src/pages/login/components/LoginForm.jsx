@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import Icon from '../../../components/AppIcon';
-import { useAuth, getDashboardPath, getSafeRedirect } from '../../../contexts/AuthContext';
+import { useAuth, getDashboardPath, getSafeRedirect, takeAccessOff } from '../../../contexts/AuthContext';
 import { supabase } from '../../../lib/supabase';
 import AuthCard, { AuthError, AuthDivider, authInputClass, authButtonClass, authSecondaryButtonClass } from '../../../components/ui/AuthCard';
 
@@ -32,7 +32,7 @@ const LoginForm = ({ orgName, topRight }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [errors, setErrors] = useState({});
+  const [errors, setErrors] = useState(() => { const off = takeAccessOff(); return off ? { submit: off } : {}; }); // a deactivated login that was signed out shows why, once
   const [isLoading, setIsLoading] = useState(false);
   const [oauthLoading, setOauthLoading] = useState(null);
   const [savedEmails, setSavedEmails] = useState([]);
@@ -217,7 +217,7 @@ const LoginForm = ({ orgName, topRight }) => {
         return;
       }
       setErrors({
-        submit: 'Login succeeded but your staff profile was not found. Please contact an administrator.'
+        submit: takeAccessOff() || 'Login succeeded but your staff profile was not found. Please contact an administrator.'
       });
     } catch (error) {
       setErrors({
