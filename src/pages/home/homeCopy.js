@@ -1,3 +1,4 @@
+import { to12hShort } from '../../services/bookingTransformers';
 // Home copy that is built from data (CMD-76). Wording comes from the boards; nothing here is a number or a name of its own.
 export const homeRole = (role) => ({ staff: 'front_desk', manager: 'manager', practitioner: 'practitioner', admin: 'owner', admin_viewer: 'owner' }[role] || 'front_desk');
 
@@ -132,7 +133,7 @@ export const teamRowFor = (rows, m) => (Array.isArray(rows) ? rows.find((t) => (
 // Undone copy for hours / services / team is not on the board (it draws those three done): short plain lines, flagged to the lead.
 // shortcut: three board steps are NOT built because their features do not exist yet: "Pick a specialty pack", "Teach the clinic brain the basics", "Import patients".
 // home_setup() does not return them (CMD-150: hide what has no feature, no stubs). Add them back here, in board order, when packs, the brain and patient import ship.
-const range = (b) => `${b.name} · ${shortClock(b.open)} to ${shortClock(b.close)}`;
+const range = (b) => `${b.name} · ${to12hShort(b.open)} to ${to12hShort(b.close)}`;
 export function setupSteps(setup) {
   const by = Object.fromEntries((setup?.steps || []).map((s) => [s.key, s]));
   const rows = [];

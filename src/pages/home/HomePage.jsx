@@ -24,6 +24,7 @@ import AutonomyCard from './components/AutonomyCard';
 import { NeedsCard, WhoActed, SmallButton, MainButton, useRun, timeOf } from './components/cards';
 import './home.css';
 import { PAUSE, homeRole, notConfirmedSub, pausedAtLabel, tomorrowLine, greetingWord, greetingName, countLine, numberLabel, activitySentence, sinceLabel, shortClock, agentLabel, dayWord, reasonLabel, channelLabel, attendanceBadge, dueText, notCheckedIn, teamRowFor } from './homeCopy';
+import { to12hShort } from '../../services/bookingTransformers';
 
 
 // No Open/View conversation button yet: there is no Inbox route. It comes back with the Inbox (CMD-165).
@@ -121,7 +122,7 @@ function TodayManager({ d, team }) {
       <VStack gap={3}>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
           <Tile label="Bookings" value={t.bookings} sub={`${t.confirmed} confirmed`} />
-          {t.chairs_in_use_pct != null ? <Tile label="Chairs in use" value={`${t.chairs_in_use_pct}%`} sub={t.open_time ? `${t.chairs} chairs, ${shortClock(t.open_time)} to ${shortClock(t.close_time)}` : `${t.chairs} chairs`} /> : null}
+          {t.chairs_in_use_pct != null ? <Tile label="Chairs in use" value={`${t.chairs_in_use_pct}%`} sub={t.open_time ? `${t.chairs} chairs, ${to12hShort(t.open_time)} to ${to12hShort(t.close_time)}` : `${t.chairs} chairs`} /> : null}
           {t.collected != null ? <Tile label="Collected so far" value={npr(t.collected)} sub={`of ${npr(t.expected)} expected`} /> : null}
           <Tile label="Not confirmed" value={t.not_confirmed} sub={notConfirmedSub(t.not_confirmed)} />
         </div>

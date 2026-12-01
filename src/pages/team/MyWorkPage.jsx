@@ -20,7 +20,7 @@ import '../home/home.css';
 // My work -> Schedule (board TeamSchedMine): read only. "Ask for a change" is NOT here (needs a request table and a Home card: follow-up).
 // Below the week: the next 4 weeks' changes, then B's MyLeaveCard (CMD-191) when its file exists.
 const todayKathmandu = () => new Date(Date.now() + (5 * 60 + 45) * 60000).toISOString().slice(0, 10);
-const GRID = { display: 'grid', gridTemplateColumns: '200px repeat(7, minmax(72px, 1fr))', columnGap: 6, alignItems: 'center' };
+const GRID = { display: 'grid', gridTemplateColumns: '200px repeat(7, minmax(104px, 1fr))', columnGap: 6, alignItems: 'center' };
 
 export default function MyWorkPage() {
   const { profile } = useAuth();

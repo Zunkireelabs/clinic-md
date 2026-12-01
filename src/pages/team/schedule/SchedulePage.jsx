@@ -30,7 +30,7 @@ const TONES = {
   'off-changed': { background: 'transparent', border: '1px dashed var(--color-border)' },
   off: { background: 'transparent', border: '1px dashed var(--color-border)', color: 'var(--color-text-secondary)' },
 };
-const GRID = { display: 'grid', gridTemplateColumns: '200px repeat(7, minmax(72px, 1fr))', columnGap: 6, alignItems: 'center' };
+const GRID = { display: 'grid', gridTemplateColumns: '200px repeat(7, minmax(104px, 1fr))', columnGap: 6, alignItems: 'center' };
 
 export function PersonCell({ p, onClick }) {
   const inner = (
