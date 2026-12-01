@@ -43,11 +43,11 @@ export function PersonCell({ p, onClick }) {
   return onClick ? <button type="button" onClick={onClick} aria-label={`Weekly hours for ${p.name}`} style={{ ...base, border: 0, background: 'transparent', font: 'inherit', color: 'inherit', cursor: 'pointer' }}>{inner}</button> : <div style={base}>{inner}</div>;
 }
 
-export function Cell({ c, label, onClick }) {
+export function Cell({ c, label, onClick, past }) {
   const v = cellView(c);
   const style = { ...TONES[v.tone], padding: '6px 8px', borderRadius: 8, fontSize: 12, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', width: '100%', boxSizing: 'border-box', font: 'inherit', textAlign: 'left', color: v.tone === 'off' ? 'var(--color-text-secondary)' : 'inherit' };
   const body = <>{v.text}{v.sub ? <div style={{ fontSize: 11, opacity: 0.8 }}>{v.sub}</div> : null}</>;
-  return <div style={{ padding: '4px 0' }}>{onClick ? <button type="button" aria-label={label} onClick={onClick} style={{ ...style, cursor: 'pointer' }}>{body}</button> : <div style={style}>{body}</div>}</div>;
+  return <div style={{ padding: '4px 0', opacity: past ? 0.5 : 1 }}>{onClick ? <button type="button" aria-label={label} onClick={onClick} style={{ ...style, cursor: 'pointer' }}>{body}</button> : <div style={style}>{body}</div>}</div>;
 }
 
 export default function SchedulePage() {
@@ -133,7 +133,7 @@ export default function SchedulePage() {
                         <div role="row" key={p.key} style={GRID}>
                           <PersonCell p={p} onClick={canEdit ? () => setPattern(p) : undefined} />
                           {p.cells.map((c) => (
-                            <Cell key={c.day} c={c} label={`${p.name}, ${dayLabel(c.day)}: change`} onClick={canEdit && c.day >= today ? () => setDay({ person: p, day: c.day, cell: c }) : undefined} />
+                            <Cell key={c.day} c={c} past={c.day < today} label={`${p.name}, ${dayLabel(c.day)}: change`} onClick={canEdit && c.day >= today ? () => setDay({ person: p, day: c.day, cell: c }) : undefined} />
                           ))}
                         </div>
                       ))}
