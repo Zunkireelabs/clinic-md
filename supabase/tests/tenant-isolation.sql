@@ -5775,6 +5775,111 @@ BEGIN
           AND NOT has_function_privilege('anon', (SELECT oid FROM pg_proc WHERE proname = 'agent_activity' AND pronamespace = 'public'::regnamespace), 'EXECUTE') THEN 'PASS' ELSE 'FAIL' END, '');
 END $ny$;
 
+-- ───────────────────────────── 3u. RLS INITPLAN: SAME ACCESS (migration 039, CMD-200) ─────────────────────────────
+-- 039 wraps the session helpers in (SELECT ...) so they run once per query. Who sees / changes which row must not have changed. For every caller and every seeded table this
+-- takes a snapshot (which seeded rows are visible; what UPDATE and DELETE reach, then undone; what an INSERT of an own-org and of an other-org row ends in), FLIPS every public policy to the
+-- other form inside this transaction (wrapped -> unwrapped, or unwrapped -> wrapped when 039 is not applied), takes the snapshot again and compares. Rolled back with the script.
+-- (storage.objects policies are not flipped here: no seeds there; the text check below covers them.)
+CREATE FUNCTION pg_temp.wrap_policy_text(t text) RETURNS text LANGUAGE sql IMMUTABLE AS $f$ -- identical to migration-039
+  SELECT regexp_replace(
+    regexp_replace(t, 'ANY \(((?:public\.)?get_user_branch_ids\(\))\)', 'ANY ((SELECT \1)::uuid[])', 'g'),
+    '(?<!SELECT )\m((?:public\.)?(?:get_user_role|get_user_org_id|get_user_branch_ids|get_user_branch_id|get_user_dentist_id|can_read_money)\(\)|auth\.uid\(\))',
+    '(SELECT \1)', 'g')
+$f$;
+CREATE FUNCTION pg_temp.unwrap_policy_text(t text) RETURNS text LANGUAGE sql IMMUTABLE AS $f$
+  SELECT regexp_replace(t, '\(\s*SELECT\s+((?:public\.)?(?:get_user_role|get_user_org_id|get_user_branch_ids|get_user_branch_id|get_user_dentist_id|can_read_money)\(\)|auth\.uid\(\))(?:\s+AS\s+\w+)?\s*\)', '\1', 'g')
+$f$;
+CREATE TEMP TABLE w_snap (phase text, actor text, tbl text, k text, v text);
+GRANT ALL ON w_snap TO PUBLIC;
+CREATE FUNCTION pg_temp.w_take(p_phase text) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE a record; t record; claims text; v text; n bigint; state text; rj jsonb; has_id boolean; kind text;
+BEGIN
+  FOR a IN SELECT * FROM t_actor ORDER BY name LOOP
+    claims := CASE WHEN a.uid IS NULL THEN '{"role":"anon"}' ELSE json_build_object('sub', a.uid, 'role', 'authenticated')::text END;
+    FOR t IN SELECT DISTINCT tbl, pkcol FROM t_seed ORDER BY tbl LOOP
+      FOREACH kind IN ARRAY ARRAY['own', 'other'] LOOP -- a row to INSERT a copy of: one of the caller's org, one of the other org
+        EXECUTE 'RESET ROLE';
+        EXECUTE format('SELECT to_jsonb(x) FROM %I x JOIN t_seed s ON s.tbl = %L AND s.pk = x.%I::text AND (s.org = $1) = ($2 = ''own'') ORDER BY s.pk LIMIT 1', t.tbl, t.tbl, t.pkcol) INTO rj USING a.org, kind;
+        EXECUTE format('SET LOCAL ROLE %I', a.db_role);
+        PERFORM set_config('request.jwt.claims', claims, true);
+        IF kind = 'own' THEN
+          EXECUTE format('SELECT count(*) || '':'' || coalesce(md5(string_agg(x.%I::text, '','' ORDER BY x.%I::text)), '''') FROM %I x JOIN t_seed s ON s.tbl = %L AND s.pk = x.%I::text', t.pkcol, t.pkcol, t.tbl, t.tbl, t.pkcol) INTO v;
+          INSERT INTO w_snap VALUES (p_phase, a.name, t.tbl, 'visible', v);
+          n := -1; state := 'ok';
+          BEGIN
+            EXECUTE format('UPDATE %I x SET %I = x.%I WHERE x.%I::text IN (SELECT pk FROM t_seed WHERE tbl = %L)', t.tbl, t.pkcol, t.pkcol, t.pkcol, t.tbl);
+            GET DIAGNOSTICS n = ROW_COUNT; RAISE EXCEPTION 'rollback_test';
+          EXCEPTION WHEN OTHERS THEN IF SQLERRM <> 'rollback_test' THEN n := -2; state := SQLSTATE; END IF; END;
+          INSERT INTO w_snap VALUES (p_phase, a.name, t.tbl, 'update', n || ':' || state);
+          n := -1; state := 'ok';
+          BEGIN
+            EXECUTE format('DELETE FROM %I x WHERE x.%I::text IN (SELECT pk FROM t_seed WHERE tbl = %L)', t.tbl, t.pkcol, t.tbl);
+            GET DIAGNOSTICS n = ROW_COUNT; RAISE EXCEPTION 'rollback_test';
+          EXCEPTION WHEN OTHERS THEN IF SQLERRM <> 'rollback_test' THEN n := -2; state := SQLSTATE; END IF; END;
+          INSERT INTO w_snap VALUES (p_phase, a.name, t.tbl, 'delete', n || ':' || state);
+        END IF;
+        IF rj IS NOT NULL THEN
+          has_id := rj ? 'id'; state := 'inserted';
+          BEGIN
+            IF has_id THEN rj := jsonb_set(rj, '{id}', to_jsonb(gen_random_uuid())); END IF;
+            EXECUTE format('INSERT INTO %I SELECT * FROM jsonb_populate_record(NULL::%I, $1)', t.tbl, t.tbl) USING rj;
+            RAISE EXCEPTION 'rollback_test';
+          EXCEPTION WHEN OTHERS THEN IF SQLERRM <> 'rollback_test' THEN state := SQLSTATE; END IF; END;
+          INSERT INTO w_snap VALUES (p_phase, a.name, t.tbl, 'insert_' || kind, state);
+        END IF;
+      END LOOP;
+      EXECUTE 'RESET ROLE';
+    END LOOP;
+  END LOOP;
+  EXECUTE 'RESET ROLE';
+END $$;
+
+-- the text itself: every helper call on public policies is the (SELECT ...) form once 039 is applied; nothing is wrapped twice. The 8 storage.objects policies are NOT covered by 039
+-- (the postgres role does not own that table; follow-up): they are only counted here.
+DO $w2$
+DECLARE left_over int; dbl int; applied boolean;
+BEGIN
+  SELECT EXISTS (SELECT 1 FROM public.schema_migrations WHERE version = '039') INTO applied;
+  SELECT count(*) INTO left_over FROM pg_policies WHERE schemaname = 'public'
+     AND (pg_temp.wrap_policy_text(qual) IS DISTINCT FROM qual OR pg_temp.wrap_policy_text(with_check) IS DISTINCT FROM with_check);
+  SELECT count(*) INTO dbl FROM pg_policies WHERE schemaname = 'public' AND (coalesce(qual, '') || coalesce(with_check, '')) ~ 'SELECT\s+\(\s*SELECT';
+  -- WARN, not FAIL, while 039 is not applied to this database; FAIL once it is applied and a policy is still unwrapped
+  INSERT INTO t_res VALUES ('WRAP', '-', 'policy text: no session helper is called per row', CASE WHEN left_over = 0 THEN 'PASS' WHEN applied THEN 'FAIL' ELSE 'WARN' END,
+    format('%s policies still unwrapped (039 %s)', left_over, CASE WHEN applied THEN 'applied' ELSE 'not applied' END));
+  INSERT INTO t_res SELECT 'WRAP', '-', 'storage.objects policies not covered by 039 (follow-up)', 'INFO', count(*) || ' still call a helper per row' FROM pg_policies WHERE schemaname = 'storage'
+     AND (pg_temp.wrap_policy_text(qual) IS DISTINCT FROM qual OR pg_temp.wrap_policy_text(with_check) IS DISTINCT FROM with_check);
+  INSERT INTO t_res VALUES ('WRAP', '-', 'policy text: nothing is wrapped twice', CASE WHEN dbl = 0 THEN 'PASS' ELSE 'FAIL' END, dbl || ' policies with SELECT (SELECT');
+END $w2$;
+
+DO $w$
+DECLARE
+  pol record; already boolean; n_cells bigint; n_diff bigint; n_flip int := 0; d record;
+BEGIN
+  EXECUTE 'RESET ROLE';
+  -- is 039 applied? (no public policy would change when wrapped)
+  SELECT NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public'
+                      AND (pg_temp.wrap_policy_text(qual) IS DISTINCT FROM qual OR pg_temp.wrap_policy_text(with_check) IS DISTINCT FROM with_check)) INTO already;
+  PERFORM pg_temp.w_take('A');
+  FOR pol IN SELECT * FROM pg_policies WHERE schemaname = 'public' ORDER BY tablename, policyname LOOP
+    CONTINUE WHEN CASE WHEN already THEN pg_temp.unwrap_policy_text(pol.qual) IS NOT DISTINCT FROM pol.qual AND pg_temp.unwrap_policy_text(pol.with_check) IS NOT DISTINCT FROM pol.with_check
+                       ELSE pg_temp.wrap_policy_text(pol.qual) IS NOT DISTINCT FROM pol.qual AND pg_temp.wrap_policy_text(pol.with_check) IS NOT DISTINCT FROM pol.with_check END;
+    EXECUTE format('ALTER POLICY %I ON public.%I%s%s', pol.policyname, pol.tablename,
+      CASE WHEN pol.qual IS NOT NULL THEN ' USING (' || CASE WHEN already THEN pg_temp.unwrap_policy_text(pol.qual) ELSE pg_temp.wrap_policy_text(pol.qual) END || ')' ELSE '' END,
+      CASE WHEN pol.with_check IS NOT NULL THEN ' WITH CHECK (' || CASE WHEN already THEN pg_temp.unwrap_policy_text(pol.with_check) ELSE pg_temp.wrap_policy_text(pol.with_check) END || ')' ELSE '' END);
+    n_flip := n_flip + 1;
+  END LOOP;
+  PERFORM pg_temp.w_take('B');
+  SELECT count(*) INTO n_cells FROM w_snap WHERE phase = 'A';
+  SELECT count(*) INTO n_diff FROM w_snap a FULL JOIN w_snap b ON b.phase = 'B' AND b.actor = a.actor AND b.tbl = a.tbl AND b.k = a.k
+   WHERE (a.phase = 'A' OR a.phase IS NULL) AND (b.phase = 'B' OR b.phase IS NULL) AND a.v IS DISTINCT FROM b.v;
+  INSERT INTO t_res VALUES ('WRAP', '-', 'same access: every caller x seeded table x (visible, update, delete, insert own, insert other)', CASE WHEN n_diff = 0 AND n_cells > 300 AND n_flip > 100 THEN 'PASS' ELSE 'FAIL' END,
+    format('%s cells compared, %s differ, %s policies flipped (%s)', n_cells, n_diff, n_flip, CASE WHEN already THEN 'wrapped -> unwrapped' ELSE 'unwrapped -> wrapped' END));
+  FOR d IN SELECT a.actor, a.tbl, a.k, a.v AS before, b.v AS after FROM w_snap a JOIN w_snap b ON b.phase = 'B' AND b.actor = a.actor AND b.tbl = a.tbl AND b.k = a.k
+            WHERE a.phase = 'A' AND a.v IS DISTINCT FROM b.v LIMIT 20 LOOP
+    INSERT INTO t_res VALUES ('WRAP', d.actor, d.tbl || ' ' || d.k, 'FAIL', d.before || ' -> ' || d.after);
+  END LOOP;
+END $w$;
+
 -- ───────────────────────────── 4. REPORT ─────────────────────────────
 SELECT status || '|' || kind || '|' || caller || '|' || subject || '|' || detail
 FROM t_res WHERE kind <> 'OWN' AND NOT (kind = 'COVERAGE') AND NOT (status = 'PASS' AND :'verbose' = 'off') ORDER BY status, kind, caller, subject;
