@@ -21,13 +21,19 @@ Run `npx impeccable@4.12.1 telemetry off` once per machine (it is a per-user set
    **Never point it at app.clinicmd.pro.** Tell the lead session first: it switches branches on that preview.
 2. **Check source:** `npx impeccable@4.12.1 detect src/` (no browser needed).
 3. **Mockup match (comp-diff):**
-   render a fresh board `temp_ss/tools/render-board.sh <module> <Board> board.png` (1440 wide), capture the built
+   render a fresh board `tools/mockups/render-board.sh <module> <Board> board.png` (1440 wide), capture the built
    screen at the same width, then
    `npx impeccable@4.12.1 comp-diff --comp board.png --build build.png --threshold <N>`.
    **The pass mark is not calibrated for ClinicMD.** Upstream's 72% was set on its own AI comps. Treat the
    score as a similarity hint and read the side-by-side and heatmap; it does not name CSS differences.
 4. **In Claude Code:** `/impeccable critique`, `audit`, `polish` read `DESIGN.md`. Where they conflict with
    `docs/DESIGN-DIRECTION.md`, the direction file wins.
+
+## Reading the findings: legacy screens will light up
+`DESIGN.md` describes the target (Astryx) scale. Screens not yet moved to Astryx use the old scale, so a scan of
+`src/` reports hundreds of `design-system-font-size` and `design-system-color` advisories (first run: 516 and 51;
+the app mostly uses `text-[11px]`, `text-[13px]`, `text-[10px]` against the 12/14/17/20/24 ramp). That is
+migration debt, not a `DESIGN.md` error. Judge only screens that have moved to Astryx, or run with `--no-advisory`.
 
 ## Accepted risks (Sadin, 2026-12-01, pilot skipped)
 - The safety review was partial (README only; source and engine binary not audited).
