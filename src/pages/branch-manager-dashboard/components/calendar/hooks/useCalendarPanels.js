@@ -368,6 +368,7 @@ export function useCalendarPanels({ branchId, currentDate, calendarData, refresh
   // ── Rebook "pick and place" handlers ───────────────────────
 
   const handleRebookStart = useCallback((booking, mode = 'again') => {
+    setRebookFallback(false);
     setRebookSource({
       mode,
       booking,
@@ -403,6 +404,7 @@ export function useCalendarPanels({ branchId, currentDate, calendarData, refresh
   const openBookingPanel = useCallback(async (booking) => {
     const bookingId = booking.bookingId || booking.id;
     if (!bookingId) return;
+    setRebookFallback(false); // a form left over from an earlier Esc must not reopen on this booking
 
     // The panel opens instantly with the card's known data (skeleton for the rest); one panel at a time.
     closeBlockPanels();
