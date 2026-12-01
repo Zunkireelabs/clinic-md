@@ -255,7 +255,7 @@ const BookingsList = ({ bookings, dentists = [], onStatusUpdate, onAssignDentist
                       {(booking.dentists?.length > 0 || booking.dentist) ? (
                         <span>
                           {(booking.dentists?.length > 0 ? booking.dentists : [booking.dentist]).filter(Boolean).map(t => t.name).join(', ')}
-                          {booking.dentist?.chair && <span className="text-gray-400"> · Chair {booking.dentist.chair}</span>}
+                          {booking.dentist?.chair && <span className="text-gray-400"> · {booking.dentist.chair}</span>}
                         </span>
                       ) : (
                         <span className="text-amber-600 font-medium">Unassigned</span>
@@ -353,7 +353,7 @@ const BookingsList = ({ bookings, dentists = [], onStatusUpdate, onAssignDentist
                               {(booking.dentists?.length > 0 ? booking.dentists : [booking.dentist]).filter(Boolean).map(t => t.name).join(', ')}
                             </div>
                             <div className="text-xs text-gray-500">
-                              {booking.dentist?.chair ? `Chair ${booking.dentist.chair}` : ''}
+                              {booking.dentist?.chair || ''}
                             </div>
                           </div>
                         ) : (
