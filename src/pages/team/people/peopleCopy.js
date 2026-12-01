@@ -18,7 +18,7 @@ export const parsePersonKey = (key) => {
 const sentence = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 /** The line under a name: the profile's title (or the access level for a login), then "takes bookings". */
 export const subLine = (r) => {
-  const base = r.title ? sentence(r.title) : r.person_kind === 'login' ? accessLabel(r) : 'Support';
+  const base = r.title ? sentence(r.title) : r.person_kind === 'login' ? accessLabel(r) : r.takes_bookings ? 'Dentist' : 'Support';
   return r.person_kind === 'profile' && r.takes_bookings ? `${base} · takes bookings` : base;
 };
 
@@ -54,6 +54,8 @@ export function tiles(rows) {
     due: on.filter((r) => DUE.includes(r.state)).length,
     late: { n: late.length, names: list(late.map((r) => r.name)) },
     leave: { n: leave.length, names: list(leave.map((r) => r.name)) },
+    // shortcut: "free after 2 pm" = takes bookings and today's shift ends by 14:00 (no booking data in team_people); upgrade if the lead wants real open slots.
+    free: (() => { const f = on.filter((r) => r.takes_bookings && WORKING.includes(r.state) && r.shift_end && r.shift_end <= '14:00:00'); return { n: f.length, names: list(f.map((r) => r.name)) }; })(),
   };
 }
 

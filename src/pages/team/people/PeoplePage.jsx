@@ -24,7 +24,7 @@ import { ACCESS_OPTIONS, TODAY_OPTIONS, accessLabel, filterPeople, initials, log
 import '../../home/home.css';
 
 // Team > People (CMD-195; boards TeamPeopleManager, TeamPeopleOwnerAll, TeamPeopleReadOnly, TeamPeopleEmpty, TeamPeopleLoading, TeamPeopleError, TeamFrontDeskLink).
-// Cut on purpose (lead): the "free after 2 pm" tile, invites and "Invited" states, the branch column's several branches (the home branch shows), the Message button.
+// Cut on purpose (lead): invites and "Invited" states, the branch column's several branches (the home branch shows), the Message button.
 // The branch filter is the app's own branch switcher (useBranch), like Schedule and Leave.
 const dot = { width: 32, height: 32, borderRadius: 999, background: 'var(--color-background-muted)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 600, flex: 'none' };
 const th = { textAlign: 'left', padding: '8px 12px', fontSize: 12, fontWeight: 500, color: 'var(--color-text-secondary)', whiteSpace: 'nowrap' };
@@ -138,6 +138,7 @@ function People() {
                 <Tile label="Working now" value={t.working} sub={`of ${t.due} due in today`} />
                 <Tile label="Late" value={t.late.n} sub={t.late.names || 'No one'} />
                 <Tile label="On leave" value={t.leave.n} sub={t.leave.names || 'No one'} />
+                <Tile label="Practitioners free after 2 pm" value={t.free.n} sub={t.free.names || 'No one'} />
               </HStack>
             ) : null}
 

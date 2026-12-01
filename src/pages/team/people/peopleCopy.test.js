@@ -27,6 +27,8 @@ describe('people copy', () => {
   });
   it('writes the line under a name', () => {
     expect(subLine(rows[0])).toBe('Dentist · takes bookings');
+    expect(subLine(P({ title: null }))).toBe('Dentist · takes bookings');
+    expect(subLine(P({ title: null, takes_bookings: false }))).toBe('Support');
     expect(subLine(rows[3])).toBe('Dental assistant');
     expect(subLine(rows[4])).toBe('Manager');
   });
@@ -68,5 +70,9 @@ describe('people copy', () => {
     const [head, row] = csv.split('\n');
     expect(head).toBe('Name,Title,Access,Branch,Phone,Email,Login,Active');
     expect(row.startsWith('"\'=HYPERLINK(""x"")","a, b",Practitioner,Lalitpur')).toBe(true);
+  });
+  it('counts practitioners whose shift ends by 2 pm', () => {
+    const t = tiles([P({ shift_end: '13:00:00' }), P({ name: 'B', shift_end: '17:00:00' }), P({ name: 'C', shift_end: '12:00:00', takes_bookings: false }), P({ name: 'D', shift_end: '13:00:00', state: 'on_leave' })]);
+    expect(t.free).toEqual({ n: 1, names: 'Dr. Ritu Joshi' });
   });
 });
