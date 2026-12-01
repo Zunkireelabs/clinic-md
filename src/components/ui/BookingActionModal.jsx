@@ -885,7 +885,7 @@ const BookingActionModal = ({
   const panelFooter = panelConfirm ? (
     <div key="confirm" role="alertdialog" aria-label="Unsaved changes" className="flex items-center gap-3">
       <p className="flex-1 min-w-0 text-[13px] text-text-primary">Discard unsaved changes?</p>
-      <button type="button" onClick={() => setPanelConfirm(null)} className="h-9 px-3 text-[13px] font-body font-body-medium border border-border rounded-spa hover:bg-background spa-transition-fast whitespace-nowrap">Keep editing</button>
+      <button type="button" onClick={() => setPanelConfirm(null)} className="h-9 px-3 text-[13px] font-body font-body-medium bg-black/[0.06] rounded-spa hover:bg-black/10 spa-transition-fast whitespace-nowrap">Keep editing</button>
       <button
         type="button"
         onClick={() => { const c = panelConfirm; setPanelConfirm(null); if (c.type === 'switch') c.action?.(); else onClose?.(); }}
@@ -906,14 +906,14 @@ const BookingActionModal = ({
     </div>
   ) : isPanel && activeTab === 'history' ? (
     <div key="history-actions" className="flex items-center gap-2">
-      <button type="button" onClick={requestPanelClose} className="h-9 px-3 shrink-0 text-[13px] font-body font-body-medium text-text-primary border border-border rounded-spa hover:bg-background spa-transition-fast whitespace-nowrap">Close</button>
+      <button type="button" onClick={requestPanelClose} className="h-9 px-3 shrink-0 text-[13px] font-body font-body-medium text-text-primary bg-black/[0.06] rounded-spa hover:bg-black/10 spa-transition-fast whitespace-nowrap">Close</button>
     </div>
   ) : isPanel && activeTab === 'discount' ? (
     <div key="discount-actions" className="flex items-center gap-2 flex-nowrap whitespace-nowrap">
       {(() => {
         const { view } = getDiscountView(booking, relatedBookings);
         const plainBtn = 'h-9 px-3 shrink-0 text-[13px] font-body font-body-medium text-text-primary rounded-spa hover:bg-background spa-transition-fast whitespace-nowrap';
-        const neutralBtn = 'h-9 px-3 shrink-0 text-[13px] font-body font-body-medium text-text-primary border border-border rounded-spa hover:bg-background spa-transition-fast whitespace-nowrap';
+        const neutralBtn = 'h-9 px-3 shrink-0 text-[13px] font-body font-body-medium text-text-primary bg-black/[0.06] rounded-spa hover:bg-black/10 spa-transition-fast whitespace-nowrap';
         if (view === 'closed' || discountReadOnly) return <button type="button" onClick={requestPanelClose} className={neutralBtn}>Close</button>;
         const applyDisabled = isLoading || checkedRowIds.length === 0 || checkedRowIds.some((id) => !(resolveRowDiscount(id).value > 0)) || !discountReason.trim()
           || discountExceedsCap || (discountExceedsLimit && !selectedApprover);
@@ -945,7 +945,7 @@ const BookingActionModal = ({
               key={it.key}
               type="button"
               onClick={it.run}
-              className="h-9 px-3 flex items-center gap-1.5 text-[13px] font-body font-body-medium text-text-primary border border-border rounded-spa hover:bg-background spa-transition-fast shrink-0 whitespace-nowrap"
+              className="h-9 px-3 flex items-center gap-1.5 text-[13px] font-body font-body-medium text-text-primary bg-black/[0.06] rounded-spa hover:bg-black/10 spa-transition-fast shrink-0 whitespace-nowrap"
             >
               {it.label}
             </button>
@@ -959,7 +959,7 @@ const BookingActionModal = ({
               aria-expanded={moreOpen}
               onClick={() => setMoreOpen((v) => !v)}
               disabled={overflowItems.length === 0}
-              className="h-9 w-9 flex items-center justify-center border border-border rounded-spa text-text-secondary hover:bg-background spa-transition-fast disabled:opacity-40"
+              className="h-9 w-9 flex items-center justify-center rounded-spa text-text-secondary hover:bg-black/[0.06] spa-transition-fast disabled:opacity-40"
             >
               <Icon name="MoreHorizontal" size={16} />
             </button>
