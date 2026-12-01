@@ -244,7 +244,7 @@ const CalendarToolbar = ({
               }`}
             >
               <Icon name="Filter" size={14} />
-              <span className="hidden sm:inline">{selectedPositions.length === 0 ? 'All Positions' : `${selectedPositions.length} selected`}</span>
+              <span className="hidden sm:inline">{selectedPositions.length === 0 ? 'All positions' : `${selectedPositions.length} selected`}</span>
               <Icon name="ChevronDown" size={14} className={`spa-transition-fast ${positionDropdownOpen ? 'rotate-180' : ''}`} />
             </button>
             {positionDropdownOpen && (
