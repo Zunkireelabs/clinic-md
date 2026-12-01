@@ -43,4 +43,9 @@ describe('Patients list row', () => {
     const out = row({ id: 'c2', patient_no: 5, full_name: 'Anjali Karki', alerts: [], unconfirmed_alerts: 0 }, true);
     expect(out).toContain('Anjali Karki'); expect(out).not.toContain('Today'); expect(out).toContain('—');
   });
+  it('a selected row is marked selected (the preview panel is open for it)', () => {
+    const out = renderToStaticMarkup(<MemoryRouter><table><tbody><Row r={suman} orgSlug="bright-smile" money selected onSelect={() => {}} /></tbody></table></MemoryRouter>);
+    expect(out).toContain('aria-selected="true"');
+    expect(row(suman, true)).not.toContain('aria-selected');
+  });
 });

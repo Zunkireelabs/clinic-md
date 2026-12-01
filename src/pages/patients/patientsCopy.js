@@ -133,3 +133,10 @@ export function previewNext(b, today) {
   return { today: b.date === today, when: b.date === today ? t : `${attentionNext(b.date, today)}${t ? `, ${t}` : ''}`, what: b.treatment_name_snapshot || 'Visit', who: [b.dentists?.name, b.chair_name_snapshot].filter(Boolean).join(' · ') };
 }
 export const previewVisit = (b) => ({ id: b.id, date: shortDate(b.date), what: b.treatment_name_snapshot || 'Visit', where: [b.dentists?.name, b.branches?.name].filter(Boolean).join(' · ') });
+
+// ---- Practitioner "My patients today" (practitioner_today rows)
+const FORM = { done: { text: 'Forms done', tone: 'green' }, not_signed: { text: 'Consent not signed', tone: 'yellow' }, due: { text: 'Forms due', tone: 'yellow' } };
+export function todayRow(r) {
+  const note = r.last_note_excerpt ? `Last note ${shortDate(r.last_note_on)}: ${r.last_note_excerpt}` : '';
+  return { time: clock(r.start_time), what: r.treatment_name || 'Visit', inChair: !!r.in_chair, alerts: r.alerts || [], form: FORM[r.form_state] || FORM.due, note };
+}

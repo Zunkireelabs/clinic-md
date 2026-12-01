@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { viewsFor, defaultView, pno, subLine, ageOn, nextVisit, dueChip, alertChips, sortOptionsFor, rangeText, headerSub, emptyKind, toApiQuery, shortDate, PAGE_SIZE, attentionItem, sortAttention, attentionNext, formStates, previewNext, previewVisit } from './patientsCopy';
+import { viewsFor, defaultView, pno, subLine, ageOn, nextVisit, dueChip, alertChips, sortOptionsFor, rangeText, headerSub, emptyKind, toApiQuery, shortDate, PAGE_SIZE, attentionItem, sortAttention, attentionNext, formStates, previewNext, previewVisit, todayRow } from './patientsCopy';
 
 const counts = { all: 1016, today: 18, upcoming: 64, attention: 7, owes: 23, lapsed: 212, new: 31, mine: 342, alerts_to_confirm: 3 };
 
@@ -87,5 +87,11 @@ describe('patients list copy', () => {
     expect(previewNext({ ...b, date: '2026-12-04' }, '2026-12-01').when).toBe('Fri 4 Dec, 12:15 pm');
     expect(previewNext(null, '2026-12-01')).toBeNull();
     expect(previewVisit({ ...b, date: '2026-11-03' })).toEqual({ id: 'x', date: '3 Nov', what: 'Extraction', where: 'Dr. Ritu Joshi · Lalitpur' });
+  });
+  it('practitioner today row: time, treatment, in chair, form state, last note line only when the database sent one', () => {
+    const r = { start_time: '12:15:00', treatment_name: 'Extraction', in_chair: false, alerts: [{ text: 'Allergy', severity: 'danger' }], form_state: 'not_signed', last_note_on: '2026-11-03', last_note_excerpt: 'partly erupted 18' };
+    expect(todayRow(r)).toEqual({ time: '12:15 pm', what: 'Extraction', inChair: false, alerts: [{ text: 'Allergy', severity: 'danger' }], form: { text: 'Consent not signed', tone: 'yellow' }, note: 'Last note 3 Nov: partly erupted 18' });
+    expect(todayRow({ start_time: '09:00:00', form_state: 'done', last_note_excerpt: null }).note).toBe('');
+    expect(todayRow({ start_time: '09:00:00', form_state: 'weird' }).form.text).toBe('Forms due');
   });
 });
