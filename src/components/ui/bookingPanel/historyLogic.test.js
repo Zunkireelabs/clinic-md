@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { describeHistoryEvent, historyActor, undoActionFor } from './historyLogic';
+import { describeHistoryEvent, historyActor, undoActionFor, undoRowId } from './historyLogic';
 
 describe('History rows', () => {
   it('words each logged action from what it stored', () => {
@@ -19,5 +19,15 @@ describe('History rows', () => {
   it('check in is undone by its own action, everything else by undo with the action id', () => {
     expect(undoActionFor({ id: 'a1', action: 'booking.check_in', bookingId: 'b1' })).toEqual({ name: 'booking.check_in_undo', inputs: { bookingId: 'b1' } });
     expect(undoActionFor({ id: 'a2', action: 'booking.reschedule' })).toEqual({ name: 'undo', inputs: { actionId: 'a2' } });
+  });
+  it('one Undo: the newest undoable row only, and none for a read-only role', () => {
+    const rows = [{ id: 'a', undoable: false }, { id: 'b', undoable: true, action: 'booking.check_in' }, { id: 'c', undoable: true, action: 'booking.check_in' }];
+    expect(undoRowId(rows, 'staff')).toBe('b');
+    expect(undoRowId(rows, 'admin_viewer')).toBeNull();
+    expect(undoRowId([], 'staff')).toBeNull();
+  });
+  it('a practitioner may only undo a status change', () => {
+    expect(undoRowId([{ id: 'a', undoable: true, action: 'booking.reschedule' }], 'practitioner')).toBeNull();
+    expect(undoRowId([{ id: 'a', undoable: true, action: 'booking.set_status' }], 'practitioner')).toBe('a');
   });
 });

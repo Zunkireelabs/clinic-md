@@ -1,15 +1,16 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { fetchBookingHistory, undoBookingEvent } from '../../../services/api';
-import { describeHistoryEvent, historyActor, historyWhen } from './historyLogic';
+import { describeHistoryEvent, historyActor, historyWhen, undoRowId } from './historyLogic';
 
 // History tab (board CalFrontDeskHistory): who did what and when, newest first, with Undo where the database says it can still be undone.
 // `ctx` is the modal's scope.
 const HistoryTab = ({ ctx }) => {
-  const { booking, onRefreshBooking, setHistoryMissing } = ctx;
+  const { booking, onRefreshBooking, setHistoryMissing, userRole } = ctx;
   const bookingId = booking?.bookingId;
   const [rows, setRows] = useState(null);   // null = loading
   const [error, setError] = useState(null);
   const [busyId, setBusyId] = useState(null);
+  const [noUndo, setNoUndo] = useState(false); // the database refused an undo as stale / expired / not possible: stop offering it
 
   const load = useCallback(async () => {
     const res = await fetchBookingHistory(bookingId);
@@ -18,16 +19,18 @@ const HistoryTab = ({ ctx }) => {
     setError(null); setRows(res.data);
   }, [bookingId, setHistoryMissing]);
 
-  useEffect(() => { setRows(null); setError(null); if (bookingId) load(); }, [bookingId, load]);
+  useEffect(() => { setRows(null); setError(null); setNoUndo(false); if (bookingId) load(); }, [bookingId, load]);
 
   const undo = async (row) => {
     setBusyId(row.id); setError(null);
     const { error: err } = await undoBookingEvent({ row, bookingId });
     setBusyId(null);
+    if (err && /^(UNDO_STALE|UNDO_EXPIRED|UNDO_NOT_POSSIBLE|UNDO_ALREADY|FORBIDDEN|DAY_LOCKED)$/.test(err.code)) { setNoUndo(true); await load(); return; }
     if (err) { setError(err.message || 'Couldn’t undo that.'); return; }
     await Promise.all([load(), onRefreshBooking?.(bookingId)]);
   };
 
+  const undoId = noUndo ? null : undoRowId(rows, userRole);
   if (rows === null) return <p className="text-[13px] text-text-secondary">Loading…</p>;
   return (
     <div>
@@ -42,7 +45,7 @@ const HistoryTab = ({ ctx }) => {
               <span className={who.agent ? 'self-start px-2 rounded-full bg-[var(--agent-muted,#efe9ff)] text-[12px]' : 'text-[13px] font-medium'}>{who.text}</span>
               <span className={`text-[14px] ${row.undone ? 'line-through text-text-secondary' : ''}`}>{describeHistoryEvent(row)}{row.undone && <span className="no-underline ml-2 text-[12px]">Undone</span>}</span>
             </span>
-            {row.undoable && (
+            {row.id === undoId && (
               <button type="button" disabled={busyId === row.id} onClick={() => undo(row)} className="self-start text-[13px] font-medium underline disabled:opacity-50">Undo</button>
             )}
           </div>

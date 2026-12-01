@@ -29,3 +29,12 @@ export const historyWhen = (row) => formatWhen(row?.at);
 
 // Check in is undone with its own action; everything else with the generic undo (by the logged action id).
 export const undoActionFor = (row) => (row.action === 'booking.check_in' ? { name: 'booking.check_in_undo', inputs: { bookingId: row.bookingId } } : { name: 'undo', inputs: { actionId: row.id } });
+
+// Only ONE Undo shows: the newest row the database still calls undoable (older ones are stale once a later change exists, and two links confuse the desk).
+// admin_viewer is read-only; a practitioner may only undo a status change (the database also checks it is their own).
+export function undoRowId(rows, role) {
+  const first = (rows || []).find((r) => r.undoable);
+  if (!first || role === 'admin_viewer') return null;
+  if (role === 'practitioner' && first.action !== 'booking.set_status') return null;
+  return first.id;
+}
