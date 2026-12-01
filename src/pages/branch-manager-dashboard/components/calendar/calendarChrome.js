@@ -43,3 +43,17 @@ export function alertChip(alerts, max = 18) {
   const text = String(top.text).trim();
   return { label: text.length > max ? `${text.slice(0, max - 1)}…` : text, full: text, tone: top.severity === 'note' ? 'neutral' : 'red', more: alerts.length - 1 };
 }
+
+// Which screen the calendar shows. 'empty' still renders the grid (drag-to-create must keep working) with a slim note above it.
+export function calendarViewState({ error, calendarData }) {
+  if (error && !calendarData) return 'error';
+  if (!calendarData) return 'loading';
+  return (calendarData.bookings || []).length === 0 ? 'empty' : 'ready';
+}
+
+// "13:00:00" -> "1:00 pm"
+export function time12(t) {
+  if (!t) return '';
+  const [h, m] = t.split(':').map(Number);
+  return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${h >= 12 ? 'pm' : 'am'}`;
+}

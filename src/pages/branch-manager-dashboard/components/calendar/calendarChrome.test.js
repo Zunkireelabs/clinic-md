@@ -47,3 +47,19 @@ describe('alertChip', () => {
   });
   it('a note alone is neutral', () => { expect(alertChip([{ text: 'x', severity: 'note' }]).tone).toBe('neutral'); });
 });
+
+import { calendarViewState, time12 } from './calendarChrome';
+describe('calendarViewState', () => {
+  it('error only when there is no data to show', () => {
+    expect(calendarViewState({ error: 'boom', calendarData: null })).toBe('error');
+    expect(calendarViewState({ error: 'boom', calendarData: { bookings: [{}] } })).toBe('ready');
+  });
+  it('loading without data, empty with no bookings, ready otherwise', () => {
+    expect(calendarViewState({ error: null, calendarData: null })).toBe('loading');
+    expect(calendarViewState({ error: null, calendarData: { bookings: [] } })).toBe('empty');
+    expect(calendarViewState({ error: null, calendarData: { bookings: [{ id: 1 }] } })).toBe('ready');
+  });
+});
+describe('time12', () => {
+  it('formats', () => { expect(time12('13:00:00')).toBe('1:00 pm'); expect(time12('00:05')).toBe('12:05 am'); expect(time12(null)).toBe(''); });
+});
