@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { viewsFor, defaultView, pno, subLine, ageOn, nextVisit, dueChip, alertChips, sortOptionsFor, rangeText, headerSub, emptyKind, toApiQuery, shortDate, PAGE_SIZE, attentionItem, sortAttention, attentionNext, formStates, previewNext, previewVisit, todayRow, pairSide, defaultKeep, mergeRows, picksOf, movesText, refusalText, formatPhone, orgSubtitle, reasonText, pairMeta, parseColumns, columnsFor, longDate, patientsCsv } from './patientsCopy';
+import { viewsFor, defaultView, pno, subLine, ageOn, nextVisit, dueChip, alertChips, sortOptionsFor, rangeText, headerSub, emptyKind, toApiQuery, shortDate, PAGE_SIZE, attentionItem, sortAttention, attentionNext, formStates, previewNext, previewVisit, todayRow, pairSide, defaultKeep, mergeRows, picksOf, movesText, refusalText, formatPhone, orgSubtitle, reasonText, pairMeta, parseColumns, columnsFor, longDate, patientsCsv, nearMatchLine } from './patientsCopy';
 
 const counts = { all: 1016, today: 18, upcoming: 64, attention: 7, owes: 23, lapsed: 212, new: 31, mine: 342, alerts_to_confirm: 3 };
 
@@ -167,5 +167,9 @@ describe('patients list copy', () => {
     expect(attentionNext('2026-12-01', '2026-12-01', '12:15:00')).toBe('Today 12:15 pm');
     expect(attentionNext('2026-12-03', '2026-12-01', '12:15:00')).toBe('Thu 3 Dec');
     expect(mergeRows({ fields: [{ field: 'date_of_birth', keep: '1971-01-01', drop: null, differs: true }] })[0]).toMatchObject({ keep: '1 Jan 1971', drop: '—', pick: 'keep' });
+  });
+  it('near match line', () => {
+    expect(nearMatchLine({ patient_no: 761, date_of_birth: '1990-01-01', gender: 'female', last_visit: '2026-09-09', branch_name: 'Baneshwor' })).toMatch(/^P-00761 · \d+ · F · last visit 9 Sep at Baneshwor$/);
+    expect(nearMatchLine({ patient_no: 5, branch_name: 'Baneshwor' })).toBe('P-00005 · at Baneshwor');
   });
 });

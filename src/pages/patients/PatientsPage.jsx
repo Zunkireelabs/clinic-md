@@ -20,6 +20,8 @@ import { usePatientsData, useDebounced } from './usePatientsData';
 import AttentionList from './AttentionList';
 import DuplicatesList from './DuplicatesList';
 import PreviewPanel from './PreviewPanel';
+import NearMatch from './NearMatch';
+import PractitionerPhone from './PractitionerPhone';
 import TodayCard from './TodayCard';
 import {
   LAST_VISIT_OPTIONS, PAGE_SIZE, alertChips, columnsFor, defaultView, dueChip, emptyKind, fmtCount, formatPhone, headerSub, initials, nextVisit, orgSubtitle,
@@ -184,7 +186,8 @@ export default function PatientsPage() {
   const navigate = useNavigate();
   const { profile } = useAuth();
   const { branchId: ctxBranchId, branchName, branches = [], isOverall, switchBranch } = useBranch();
-  const branchId = isOverall || ctxBranchId === OVERALL_BRANCH_ID ? null : ctxBranchId; // "Overall" is not a branch: ask for every branch
+  const [allBranches, setAllBranches] = useState(false); // "Search all branches" on the No results card, for a role that cannot switch the app's branch
+  const branchId = allBranches || isOverall || ctxBranchId === OVERALL_BRANCH_ID ? null : ctxBranchId; // "Overall" is not a branch: ask for every branch
   const role = profile?.role;
   const [view, setView] = useState(() => defaultView(role));
   const [text, setText] = useState('');
@@ -197,6 +200,9 @@ export default function PatientsPage() {
   const [cursorId, setCursorId] = useState(null);
   const q = useDebounced(text);
   const [selectedId, setSelectedId] = useState(null);
+  const [nearBranch, setNearBranch] = useState(null);
+  const [seg, setSeg] = useState('today'); // practitioner on a phone: Today | Mine | All
+  useEffect(() => { setAllBranches(false); }, [ctxBranchId]);
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kathmandu' });
   useEffect(() => { setPage(0); }, [view, q, sort, lastVisit, practitioner, treatment, branchId]);
   useEffect(() => { if (role) setView(defaultView(role)); }, [role]);
@@ -217,7 +223,7 @@ export default function PatientsPage() {
     treatmentId: treatment === 'any' ? '' : treatment, page, withOrgTotal: !isOverall && branches.length > 1,
   });
   const money = showBalance(role);
-  const where = branchName || 'All branches';
+  const where = allBranches ? 'All branches' : (branchName || 'All branches');
   const late = useAfter(300, d.loading && !d.rows.length);
   const filtered = lastVisit !== 'any' || practitioner !== 'any' || treatment !== 'any';
   const kind = d.loading || d.error ? null : emptyKind({ total: d.total, q: q.trim(), view, filtered });
@@ -233,6 +239,8 @@ export default function PatientsPage() {
     const n = Math.min(Math.max(i + delta, 0), d.rows.length - 1);
     return d.rows[n]?.id ?? cur;
   }), [d.rows]);
+  const phoneOnly = role === 'practitioner'; // on a phone the practitioner gets the board's Today / Mine / All screen; wider screens get the list
+  const newClinic = !d.loading && !d.error && d.counts?.all === 0 && !q.trim() && !filtered && !allBranches && view === defaultView(role);
   const attention = view === 'attention' && role !== 'practitioner';
   const duplicates = view === 'duplicates' && d.counts?.duplicates != null;
 
@@ -283,8 +291,32 @@ export default function PatientsPage() {
                 <Heading level={1}>Patients</Heading>
                 <Text color="secondary">{sub}</Text>
               </VStack>
-              {manage ? <Button label="Export" variant="secondary" isDisabled={!d.total} onClick={exportCsv} /> : null}
+              <HStack gap={2}>
+                {manage ? <Button label="Export" variant="secondary" isDisabled={!d.total} onClick={exportCsv} /> : null}
+                {role !== 'admin_viewer' ? <span title="Opens a new booking: patients are added when someone books"><Button label="New patient" variant="primary" onClick={() => navigate(`/${orgSlug}/dashboard?view=calendar&newBooking=1`)} /></span> : null}
+              </HStack>
             </HStack>
+            {newClinic ? (
+              <Card padding={6}><EmptyCard icon="Users" tone="gray" title="No patients yet" text="Patients are added when someone books, online or at the desk. If you have a list from your old system or a spreadsheet, import it once and we match it to new bookings."
+                actions={role !== 'admin_viewer' ? <Button label="New patient" variant="primary" onClick={() => navigate(`/${orgSlug}/dashboard?view=calendar&newBooking=1`)} /> : null} /></Card>
+            ) : (
+            <>
+            {phoneOnly ? (
+              <div className="sm:hidden">
+                <VStack gap={3}>
+                  <TextInput label="Search patients" isLabelHidden placeholder="Search name, phone or P-number" value={text} onChange={setText} />
+                  <div role="tablist" style={{ display: 'flex', gap: 2, padding: 2, borderRadius: 10, background: 'var(--color-background-muted)' }}>
+                    {[['today', 'Today'], ['mine', 'Mine'], ['all', 'All']].map(([k, l]) => (
+                      <button key={k} type="button" role="tab" aria-selected={seg === k} onClick={() => { setSeg(k); if (k !== 'today') setView(k); }}
+                        style={{ flex: '1 1 0', height: 40, borderRadius: 8, border: 0, font: 'inherit', fontWeight: 500, cursor: 'pointer', background: seg === k ? '#fff' : 'transparent', boxShadow: seg === k ? '0 1px 2px rgba(0,0,0,0.12)' : 'none', color: 'inherit' }}>{l}</button>
+                    ))}
+                  </div>
+                  {seg === 'today' && !text.trim() ? <PractitionerPhone /> : <div>{d.rows.map((r) => <PhoneRow key={r.id} r={r} orgSlug={orgSlug} selected={r.id === selectedId} onSelect={setSelectedId} />)}</div>}
+                </VStack>
+              </div>
+            ) : null}
+            <div className={phoneOnly ? 'hidden sm:block' : undefined}>
+            <VStack gap={6}>
             {role === 'practitioner' && view === 'mine' ? <TodayCard /> : null}
             <Card padding={4}>
               <VStack gap={3}>
@@ -309,9 +341,12 @@ export default function PatientsPage() {
                   <EmptyCard icon="CircleAlert" tone="error" title="The patient list did not load"
                     text="Nothing has changed. You can still open a patient from the calendar or the inbox. Try again in a moment." actions={<Button label="Try again" variant="secondary" onClick={d.retry} />} />
                 ) : kind === 'no-match' ? (
-                  <EmptyCard icon="Search" tone="gray" title={q.trim() ? `No patient called “${q.trim()}” at ${where}` : 'No patient matches'}
-                    text={branchId ? 'Search every branch, or check the spelling.' : 'Check the spelling, or clear the search and filters.'}
-                    actions={<HStack gap={2}>{branchId && branches.length > 1 && role === 'admin' ? <Button label="Search all branches" variant="secondary" onClick={() => { switchBranch?.(OVERALL_BRANCH_ID); }} /> : null}<Button label="Clear search and filters" variant="secondary" onClick={clear} /></HStack>} />
+                  <>
+                    <EmptyCard icon="Search" tone="gray" title={q.trim() ? `No patient called “${q.trim()}” at ${where}` : 'No patient matches'}
+                      text={branchId ? `${nearBranch ? `There is one at ${nearBranch}. ` : ''}Search every branch, or check the spelling.` : 'Check the spelling, or clear the search and filters.'}
+                      actions={<HStack gap={2}>{branchId ? <Button label="Search all branches" variant="secondary" onClick={() => setAllBranches(true)} /> : <Button label="Clear search and filters" variant="secondary" onClick={clear} />}{role !== 'admin_viewer' ? <Button label="New patient" variant="tertiary" onClick={() => navigate(`/${orgSlug}/dashboard?view=calendar&newBooking=1`)} /> : null}</HStack>} />
+                    {branchId && q.trim() ? <NearMatch q={q.trim()} onFound={(r) => setNearBranch(r?.branch_name || null)} /> : null}
+                  </>
                 ) : kind === 'new-clinic' ? (
                   <EmptyCard icon="Users" tone="gray" title="No patients yet" text="Patients are added when someone books, online or at the desk." />
                 ) : kind === 'empty-view' ? (
@@ -344,6 +379,10 @@ export default function PatientsPage() {
                 )}
               </VStack>
             </Card>
+            </VStack>
+            </div>
+            </>
+            )}
           </VStack>
         </div>
         <PreviewPanel row={selectedIdx >= 0 ? d.rows[selectedIdx] : null} today={today} onClose={() => setSelectedId(null)} onStep={step} onOpen={(id) => navigate(`/${orgSlug}/patients/${id}`)} />

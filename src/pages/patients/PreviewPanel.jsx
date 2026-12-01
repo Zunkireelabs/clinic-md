@@ -19,8 +19,8 @@ const SEX = { male: 'Male', female: 'Female', other: 'Other' };
 
 // The list's preview panel (board "Preview panel"): header with ↑ ↓ and close, Collect, alerts, next visit, forms, recent visits, Open record.
 // ↑ / ↓ move through the list while it is open (onStep) and Enter opens the record (onOpen); Esc and the close button close it. No notes (clinical text) are read here.
-// Not built, and why: New booking (the calendar's quick-booking panel cannot be opened for a given patient yet), Message (there is no Inbox page in the app yet),
-// Sign at the desk (the tablet signing screen does not exist yet: only the database action does).
+// New booking opens the calendar's quick-booking panel (it cannot take a patient yet, so the patient is picked there). Message and Sign at the desk are shown as on the
+// board but disabled: there is no Inbox page and no tablet signing screen yet (only the database action).
 export default function PreviewPanel({ row, today, onClose, onStep, onOpen }) {
   const { orgSlug } = useParams();
   const { profile } = useAuth();
@@ -68,11 +68,11 @@ export default function PreviewPanel({ row, today, onClose, onStep, onOpen }) {
               <IconButton label="Next patient" variant="ghost" icon={<Icon d="M6 9l6 6 6-6" />} onClick={() => onStep(1)} />
               <IconButton label="Close" variant="ghost" icon={<Icon d="M6 6l12 12M18 6L6 18" />} onClick={onClose} />
             </HStack>
-            {due ? (
-              <HStack gap={2} wrap="wrap" style={{ padding: '0 24px 16px' }}>
-                <Button label={`Collect NPR ${Number(row.balance).toLocaleString('en-US')}`} variant="secondary" size="sm" onClick={() => startCollect(null, id)} />
-              </HStack>
-            ) : null}
+            <HStack gap={2} wrap="wrap" style={{ padding: '0 24px 16px' }}>
+              {profile?.role !== 'admin_viewer' ? <Link to={`/${orgSlug}/dashboard?view=calendar&newBooking=1`} title="Opens a new booking (the patient is picked there)"><Button label="New booking" variant="primary" size="sm" /></Link> : null}
+              <span title="Coming with the Inbox"><Button label="Message" variant="secondary" size="sm" isDisabled /></span>
+              {due ? <Button label={`Collect NPR ${Number(row.balance).toLocaleString('en-US')}`} variant="secondary" size="sm" onClick={() => startCollect(null, id)} /> : null}
+            </HStack>
             {collectError ? <Text color="critical" role="alert" style={{ padding: '0 24px 12px' }}>{collectError}</Text> : null}
             <VStack gap={5} style={{ flex: '1 1 auto', overflow: 'auto', padding: '16px 24px', borderTop: '1px solid var(--color-border)' }}>
               {s.loading ? <VStack gap={3} aria-busy="true" aria-label="Loading"><Skeleton height={20} index={0} /><Skeleton height={20} index={1} /><Skeleton height={20} index={2} /></VStack> : s.error ? (
@@ -98,6 +98,7 @@ export default function PreviewPanel({ row, today, onClose, onStep, onOpen }) {
                   </VStack>
                   <VStack gap={2}><H>{nx?.today ? 'Forms for today' : 'Forms'}</H>
                     {forms.length ? forms.map((f) => <HStack key={f.id} gap={2} align="center"><span style={{ flex: '1 1 auto' }}>{f.title}</span><Badge variant={f.tone} label={f.text} /></HStack>) : <Text color="secondary">No required forms</Text>}
+                    {forms.some((f) => f.state !== 'done') ? <span title="Coming with desk signing" style={{ alignSelf: 'flex-start' }}><Button label="Sign at the desk" variant="secondary" size="sm" isDisabled /></span> : null}
                   </VStack>
                   <VStack gap={2}><H extra={d.visitCount ? `${d.visitCount} in all` : null}>Recent visits</H>
                     {d.visits.length ? d.visits.map((b) => { const v = previewVisit(b); return (

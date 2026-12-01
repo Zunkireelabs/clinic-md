@@ -243,3 +243,6 @@ export function patientsCsv(rows, money) {
   const body = rows.map((r) => [pno(r.patient_no), r.full_name, r.phone, r.email, r.gender, r.date_of_birth, r.branch_name, r.last_visit, r.next_visit, r.practitioner_name, ...(money ? [r.balance] : [])].map(cell).join(','));
   return [head.join(','), ...body].join('\n');
 }
+
+/** The near-match card's line: "P-00761 · 36 · F · last visit 9 Sep at Baneshwor". */
+export const nearMatchLine = (r) => [subLine({ ...r, family_label: null }), r.last_visit ? `last visit ${shortDate(r.last_visit)}${r.branch_name ? ` at ${r.branch_name}` : ''}` : (r.branch_name ? `at ${r.branch_name}` : null)].filter(Boolean).join(' · ');
