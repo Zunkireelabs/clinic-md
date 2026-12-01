@@ -440,10 +440,12 @@ export function useCalendarPanels({ branchId, currentDate, calendarData, refresh
 
   // Clicking a card: same booking → no-op; otherwise switch (through the open panel's dirty guard).
   const handleBookingClick = useCallback((booking) => {
+    // Pick mode: a card is an occupied time, not a target. Say so and stay in the mode.
+    if (rebookSource) { showToast('That time is taken. Click a free time, or press Esc for the form.', 'error'); return; }
     const bookingId = booking.bookingId || booking.id;
     if (modalOpenRef.current && previewBookingRef.current && (previewBookingRef.current.bookingId || previewBookingRef.current.id) === bookingId) return;
     runThroughPanelGuard(() => openBookingPanel(booking));
-  }, [openBookingPanel]);
+  }, [openBookingPanel, rebookSource, showToast]);
 
   // Re-fetch the open booking after an in-place panel action (status change).
   const refreshOpenBooking = useCallback(async (bookingId) => {

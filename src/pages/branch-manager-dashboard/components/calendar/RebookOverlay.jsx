@@ -25,8 +25,12 @@ export default function RebookOverlay({ source, gridRef, onCancel }) {
       if (r) setBar({ left: Math.max(8, r.left), right: Math.max(8, window.innerWidth - r.right), top: Math.max(8, r.top - 76) });
     };
     place();
+    // The panel closing reflows the grid after this mounts, so re-measure when the grid resizes and once after the close animation.
+    const ro = typeof ResizeObserver !== 'undefined' && gridRef?.current ? new ResizeObserver(place) : null;
+    ro?.observe(gridRef.current);
+    const t = setTimeout(place, 350);
     window.addEventListener('resize', place);
-    return () => window.removeEventListener('resize', place);
+    return () => { ro?.disconnect(); clearTimeout(t); window.removeEventListener('resize', place); };
   }, [gridRef]);
 
   useEffect(() => {
@@ -35,7 +39,7 @@ export default function RebookOverlay({ source, gridRef, onCancel }) {
       const grid = gridRef?.current;
       const r = grid?.getBoundingClientRect();
       const over = !!r && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
-      if (card) { card.style.left = `${e.clientX + 24}px`; card.style.top = `${e.clientY + 24}px`; card.style.opacity = over ? '0.95' : '0.5'; }
+      if (card) { card.style.left = `${Math.min(e.clientX + 24, window.innerWidth - 232)}px`; card.style.top = `${e.clientY + 24}px`; card.style.opacity = over ? '0.95' : '0.5'; }
       const col = over ? document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-cal-column]') : null;
       if (!col || !grid) { setGhost(null); return; }
       const hourHeight = parseFloat(grid.dataset.hourHeight);

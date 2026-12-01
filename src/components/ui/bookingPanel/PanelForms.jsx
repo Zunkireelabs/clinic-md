@@ -110,7 +110,7 @@ export function BookingFormBody({ ctx }) {
       </div>
 
       {newBookingBlockMsg && <Note tone="yellow" title="That time is blocked"><span>{newBookingBlockMsg}</span></Note>}
-      {newBookingError && <Note tone="red" title={add ? 'Couldn’t add the treatment' : mode === 'reschedule' ? 'Couldn’t move the booking' : 'Couldn’t book again'}><span>{newBookingError} Nothing was saved.</span></Note>}
+      {newBookingError && <Note tone="red" title={add ? 'Couldn’t add the treatment' : mode === 'reschedule' ? 'Couldn’t move the booking' : 'Couldn’t book again'}><span>{/[.!?]$/.test(newBookingError) ? newBookingError : `${newBookingError}.`} Nothing was saved.</span></Note>}
       <p className="text-[12px] text-text-secondary">{hint}</p>
     </div>
   );
