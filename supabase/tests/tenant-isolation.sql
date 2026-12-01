@@ -4578,8 +4578,8 @@ BEGIN
     r := pg_temp.act_run('h_staff', $q$SELECT public.agent_activity(NULL, 'nonsense')$q$, 0);
     PERFORM pg_temp.h_chk('activity: an unknown filter is refused (22023)', pg_temp.act_code(r) = 'raised:22023', r::text);
     PERFORM pg_temp.h_chk('activity: agent_activity is not executable by anon or PUBLIC',
-      NOT has_function_privilege('anon', 'public.agent_activity(uuid, text, text, text, timestamptz, uuid, int)'::regprocedure, 'EXECUTE')
-      AND NOT EXISTS (SELECT 1 FROM aclexplode(COALESCE((SELECT proacl FROM pg_proc WHERE oid = 'public.agent_activity(uuid, text, text, text, timestamptz, uuid, int)'::regprocedure), acldefault('f', 'postgres'::regrole))) a WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE'), 'x');
+      NOT has_function_privilege('anon', 'public.agent_activity(uuid, text, text, text, timestamptz, uuid, int, timestamptz, timestamptz)'::regprocedure, 'EXECUTE')
+      AND NOT EXISTS (SELECT 1 FROM aclexplode(COALESCE((SELECT proacl FROM pg_proc WHERE oid = 'public.agent_activity(uuid, text, text, text, timestamptz, uuid, int, timestamptz, timestamptz)'::regprocedure), acldefault('f', 'postgres'::regrole))) a WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE'), 'x');
   END;
   PERFORM pg_temp.h_chk('the Home functions wrote nothing to action_log (UI state and reads are not actions)', NOT EXISTS (SELECT 1 FROM public.action_log WHERE action LIKE 'home%'), NULL);
   PERFORM pg_temp.h_chk('no Home function is executable by anon or PUBLIC',
@@ -5172,6 +5172,77 @@ BEGIN
     CASE WHEN (SELECT pg_get_expr(polqual, polrelid) FROM pg_policy WHERE polname = 'action_log_read' AND polrelid = 'public.action_log'::regclass) ~* 'SELECT get_user_branch_ids' THEN 'PASS' ELSE 'FAIL' END,
     'policy text should wrap get_user_branch_ids() in a subselect');
 END $alp$;
+
+-- ───────────────────────────── 3y. AGENT ACTIVITY v2 (migration-036, CMD-187) ─────────────────────────────
+-- Needs a look = not undone AND (action failed OR its message failed OR conversation handed to a person after the row and not handed back). Replied = an inbound message after the row's message.
+-- Seeds 6 agent rows in the staff's branch (each in its own conversation where it has a message), then reads them through agent_activity() as staff, manager, admin and another org's admin.
+DO $ny$
+DECLARE
+  oa uuid; ob uuid; sa uuid; z text := gen_random_uuid()::text; v text; k int; conv uuid; aid uuid; t0 timestamptz := now() - interval '20 minutes';
+  q text := 'SELECT count(*)::text FROM jsonb_array_elements(public.agent_activity(NULL, %L, NULL, NULL, NULL, NULL, 100) -> ''rows'') r WHERE r -> ''inputs'' ->> ''ny'' = %L';
+  who text[] := ARRAY['staff', 'manager_2_branches', 'admin', 'admin_of_OTHER_org', 'practitioner'];
+BEGIN
+  SELECT org, uid INTO oa, aid FROM t_actor WHERE name = 'staff';
+  SELECT branch_id INTO sa FROM public.users WHERE id = aid;
+  SELECT org INTO ob FROM t_actor WHERE name = 'admin_of_OTHER_org';
+  -- 1 delivered then the patient replied
+  INSERT INTO conversations (org_id, branch_id, channel, address, state) VALUES (oa, sa, 'sms', '+97798030' || substr(z, 1, 5), 'agent') RETURNING id INTO conv;
+  INSERT INTO action_log (org_id, branch_id, action, actor_kind, actor_agent, inputs, ok, created_at) VALUES (oa, sa, 'message.send', 'agent', 'follow_up', jsonb_build_object('ny', z, 'n', 1), true, t0) RETURNING id INTO aid;
+  INSERT INTO messages (org_id, conversation_id, direction, kind, body, author_kind, status, action_id, sent_at, created_at) VALUES (oa, conv, 'out', 'message', 'hi', 'agent', 'delivered', aid, t0, t0);
+  INSERT INTO messages (org_id, conversation_id, direction, kind, body, author_kind, status, created_at) VALUES (oa, conv, 'in', 'message', 'ok thanks', 'patient', 'delivered', t0 + interval '5 minutes');
+  -- 2 message failed
+  INSERT INTO conversations (org_id, branch_id, channel, address, state) VALUES (oa, sa, 'sms', '+97798031' || substr(z, 1, 5), 'agent') RETURNING id INTO conv;
+  INSERT INTO action_log (org_id, branch_id, action, actor_kind, actor_agent, inputs, ok, created_at) VALUES (oa, sa, 'message.send', 'agent', 'follow_up', jsonb_build_object('ny', z, 'n', 2), true, t0) RETURNING id INTO aid;
+  INSERT INTO messages (org_id, conversation_id, direction, kind, body, author_kind, status, action_id, created_at) VALUES (oa, conv, 'out', 'message', 'hi', 'agent', 'failed', aid, t0);
+  -- 3 action failed
+  INSERT INTO action_log (org_id, branch_id, action, actor_kind, actor_agent, inputs, ok, error_code, created_at) VALUES (oa, sa, 'message.send', 'agent', 'follow_up', jsonb_build_object('ny', z, 'n', 3), false, 'NO_CONSENT', t0);
+  -- 4 sent, then handed to a person (still open)
+  INSERT INTO conversations (org_id, branch_id, channel, address, state) VALUES (oa, sa, 'sms', '+97798032' || substr(z, 1, 5), 'agent') RETURNING id INTO conv;
+  INSERT INTO action_log (org_id, branch_id, action, actor_kind, actor_agent, inputs, ok, created_at) VALUES (oa, sa, 'message.send', 'agent', 'follow_up', jsonb_build_object('ny', z, 'n', 4), true, t0) RETURNING id INTO aid;
+  INSERT INTO messages (org_id, conversation_id, direction, kind, body, author_kind, status, action_id, sent_at, created_at) VALUES (oa, conv, 'out', 'message', 'hi', 'agent', 'sent', aid, t0, t0);
+  INSERT INTO messages (org_id, conversation_id, direction, kind, event_type, body, author_kind, status, created_at) VALUES (oa, conv, 'out', 'event', 'handoff', 'handed to a person', 'system', 'delivered', t0 + interval '5 minutes');
+  -- 5 sent, handed to a person, handed back: not a look
+  INSERT INTO conversations (org_id, branch_id, channel, address, state) VALUES (oa, sa, 'sms', '+97798033' || substr(z, 1, 5), 'agent') RETURNING id INTO conv;
+  INSERT INTO action_log (org_id, branch_id, action, actor_kind, actor_agent, inputs, ok, created_at) VALUES (oa, sa, 'message.send', 'agent', 'follow_up', jsonb_build_object('ny', z, 'n', 5), true, t0) RETURNING id INTO aid;
+  INSERT INTO messages (org_id, conversation_id, direction, kind, body, author_kind, status, action_id, sent_at, created_at) VALUES (oa, conv, 'out', 'message', 'hi', 'agent', 'sent', aid, t0, t0);
+  INSERT INTO messages (org_id, conversation_id, direction, kind, event_type, body, author_kind, status, created_at) VALUES (oa, conv, 'out', 'event', 'handoff', 'handed to a person', 'system', 'delivered', t0 + interval '5 minutes');
+  INSERT INTO messages (org_id, conversation_id, direction, kind, event_type, body, author_kind, status, created_at) VALUES (oa, conv, 'out', 'event', 'handed_back', 'handed back', 'system', 'delivered', t0 + interval '6 minutes');
+  -- 6 plain success, no message
+  INSERT INTO action_log (org_id, branch_id, action, actor_kind, actor_agent, inputs, ok, created_at) VALUES (oa, sa, 'booking.confirm', 'agent', 'front_desk', jsonb_build_object('ny', z, 'n', 6), true, t0);
+  -- 7 failed action of org B (never visible to org A's people)
+  INSERT INTO action_log (org_id, branch_id, action, actor_kind, inputs, ok, created_at) VALUES (ob, (SELECT id FROM branches WHERE org_id = ob LIMIT 1), 'message.send', 'agent', jsonb_build_object('ny', z, 'n', 7), false, t0);
+
+  FOR k IN 1..4 LOOP  -- seen of 6 (all) and of the needs-a-look rows (2, 3, 4)
+    v := pg_temp.m_val(who[k], format(q, 'all', z));
+    INSERT INTO t_res VALUES ('ACTIVITY', who[k], 'agent_activity all: seeded rows seen', CASE WHEN v = (ARRAY['ok:6', 'ok:6', 'ok:6', 'ok:1'])[k] THEN 'PASS' ELSE 'FAIL' END, 'expected ' || (ARRAY['ok:6', 'ok:6', 'ok:6', 'ok:1'])[k] || ', got ' || v);
+    v := pg_temp.m_val(who[k], format(q, 'needs_look', z));
+    INSERT INTO t_res VALUES ('ACTIVITY', who[k], 'agent_activity needs_look: rows 2 (message failed), 3 (action failed), 4 (handed to a person)', CASE WHEN v = (ARRAY['ok:3', 'ok:3', 'ok:3', 'ok:1'])[k] THEN 'PASS' ELSE 'FAIL' END, 'expected ' || (ARRAY['ok:3', 'ok:3', 'ok:3', 'ok:1'])[k] || ', got ' || v);
+  END LOOP;
+  FOR k IN 1..4 LOOP  -- Failed = failed action OR failed message: rows 2 (message failed) and 3 (action failed) of the seeded ones
+    v := pg_temp.m_val(who[k], format(q, 'failed', z));
+    INSERT INTO t_res VALUES ('ACTIVITY', who[k], 'agent_activity failed filter: a failed message counts as failed, like a failed action', CASE WHEN v = (ARRAY['ok:2', 'ok:2', 'ok:2', 'ok:1'])[k] THEN 'PASS' ELSE 'FAIL' END, 'expected ' || (ARRAY['ok:2', 'ok:2', 'ok:2', 'ok:1'])[k] || ', got ' || v);
+  END LOOP;
+  v := pg_temp.m_val('staff', 'SELECT ((public.agent_activity() -> ''counts'' ->> ''failed'')::int >= 2) AND ((public.agent_activity() -> ''counts'' ->> ''failed'')::int + (public.agent_activity() -> ''counts'' ->> ''went_through'')::int = (public.agent_activity() -> ''counts'' ->> ''actions'')::int) AND ((public.agent_activity() -> ''today'' ->> ''failed'')::int + (public.agent_activity() -> ''today'' ->> ''went_through'')::int = (public.agent_activity() -> ''today'' ->> ''actions'')::int)');
+  INSERT INTO t_res VALUES ('ACTIVITY', 'staff', 'agent_activity: failed + went_through = actions, in counts and in today, and failed counts the failed message', CASE WHEN v = 'ok:true' THEN 'PASS' ELSE 'FAIL' END, v);
+  v := pg_temp.m_val('staff', format('SELECT string_agg((r ->> ''needs_look'') || ''/'' || coalesce(r ->> ''replied_at'' IS NOT NULL, false)::text || ''/'' || coalesce(r ->> ''handed_to_person'', ''-''), '','' ORDER BY (r -> ''inputs'' ->> ''n'')::int) FROM jsonb_array_elements(public.agent_activity(NULL, ''all'', NULL, NULL, NULL, NULL, 100) -> ''rows'') r WHERE r -> ''inputs'' ->> ''ny'' = %L', z));
+  INSERT INTO t_res VALUES ('ACTIVITY', 'staff', 'agent_activity row flags: needs_look / replied / handed_to_person for rows 1 to 6',
+    CASE WHEN v = 'ok:false/true/false,true/false/false,true/false/false,true/false/true,false/false/false,false/false/false' THEN 'PASS' ELSE 'FAIL' END, 'got ' || v);
+  v := pg_temp.m_val('staff', 'SELECT (public.agent_activity() -> ''counts'' ->> ''needs_look'')::int >= 3 AND (public.agent_activity() -> ''counts'' ->> ''needs_look'')::int <= (public.agent_activity() -> ''counts'' ->> ''actions'')::int');
+  INSERT INTO t_res VALUES ('ACTIVITY', 'staff', 'agent_activity counts.needs_look is at least 3 and at most counts.actions', CASE WHEN v = 'ok:true' THEN 'PASS' ELSE 'FAIL' END, v);
+  v := pg_temp.m_val('staff', 'SELECT public.agent_activity(NULL, ''nonsense'')::text');
+  INSERT INTO t_res VALUES ('ACTIVITY', 'staff', 'agent_activity: an unknown filter raises 22023', CASE WHEN v = 'raised:22023' THEN 'PASS' ELSE 'FAIL' END, v);
+  v := pg_temp.m_val('staff', 'SELECT public.agent_activity(NULL, ''all'', NULL, NULL, NULL, NULL, 50, now() - interval ''90 days'', now())::text');
+  INSERT INTO t_res VALUES ('ACTIVITY', 'staff', 'agent_activity: a range wider than 62 days raises 22023', CASE WHEN v = 'raised:22023' THEN 'PASS' ELSE 'FAIL' END, v);
+  v := pg_temp.m_val('staff', format('SELECT count(*)::text FROM jsonb_array_elements(public.agent_activity(NULL, ''all'', NULL, NULL, NULL, NULL, 100, now() - interval ''5 minutes'', now()) -> ''rows'') r WHERE r -> ''inputs'' ->> ''ny'' = %L', z));
+  INSERT INTO t_res VALUES ('ACTIVITY', 'staff', 'agent_activity: p_from after the seeded rows (they are 20 minutes old) shows none of them', CASE WHEN v = 'ok:0' THEN 'PASS' ELSE 'FAIL' END, v);
+  v := pg_temp.m_val('practitioner', 'SELECT public.agent_activity()::text');
+  INSERT INTO t_res VALUES ('ACTIVITY', 'practitioner', 'agent_activity: not available for a practitioner', CASE WHEN v = 'denied' THEN 'PASS' ELSE 'FAIL' END, v);
+  v := pg_temp.m_val('anon', 'SELECT public.agent_activity()::text');
+  INSERT INTO t_res VALUES ('ACTIVITY', 'anon', 'agent_activity: anon is denied', CASE WHEN v = 'denied' THEN 'PASS' ELSE 'FAIL' END, v);
+  INSERT INTO t_res VALUES ('ACTIVITY', '-', 'agent_activity: only the 9-argument overload exists, anon cannot execute it',
+    CASE WHEN (SELECT count(*) FROM pg_proc WHERE proname = 'agent_activity' AND pronamespace = 'public'::regnamespace) = 1
+          AND NOT has_function_privilege('anon', (SELECT oid FROM pg_proc WHERE proname = 'agent_activity' AND pronamespace = 'public'::regnamespace), 'EXECUTE') THEN 'PASS' ELSE 'FAIL' END, '');
+END $ny$;
 
 -- ───────────────────────────── 4. REPORT ─────────────────────────────
 SELECT status || '|' || kind || '|' || caller || '|' || subject || '|' || detail
