@@ -255,7 +255,7 @@ const OperationalCalendar = ({ branchId }) => {
                   onBookingClick={handleBookingClick}
                   onBookingResize={handleBookingResize}
                   onMultiDrag={(getter) => { getSelectedBookingsRef.current = getter; }}
-                  onEmptySlotClick={handleEmptySlotClick}
+                  onEmptySlotClick={canCreate ? handleEmptySlotClick : undefined}
                   currentDate={currentDate}
                   viewMode={viewMode}
                   columnMode={columnMode}
@@ -267,7 +267,7 @@ const OperationalCalendar = ({ branchId }) => {
                   onChairReorder={canReorderDentists ? handleChairReorder : undefined}
                   blockOccurrences={calendarData.blockOccurrences}
                   overlapOccurrences={overlapOccurrences}
-                  onDragCreate={handleDragCreate}
+                  onDragCreate={canCreate ? handleDragCreate : undefined}
                   onDeleteManualBlock={setBlockDeleteRequest}
                   onResizeManualBlock={handleResizeManualBlock}
                   draftGhost={(quickCreateSlot || blockPanelOpen) && !draftGhost?.hidden ? draftGhost : null}
