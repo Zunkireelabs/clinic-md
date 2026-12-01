@@ -24,8 +24,8 @@ import { PANEL_WIDTH } from '../../../../components/ui/SidePanel';
 import { findBlockOverlap, formatBlockRange } from '../../../../utils/blockOverlap';
 
 // Export these constants for time calculation in parent
-export const SLOT_HEIGHT = 36; // px per 30-min slot (72px per hour) - for visual grid lines
-export const HOUR_HEIGHT = SLOT_HEIGHT * 2; // 72px per hour
+export const SLOT_HEIGHT = 44; // px per 30-min slot (88px per hour, the board's scale) - for visual grid lines
+export const HOUR_HEIGHT = SLOT_HEIGHT * 2; // 88px per hour
 const TIME_COL_WIDTH = 64;
 const UNASSIGNED_WIDTH = 132; // board: the Unassigned column is a fixed 132px
 const PINNED_SHADOW = '6px 0 8px -6px rgba(14,13,12,0.16)'; // right shadow on the pinned Unassigned column while the grid is scrolled
@@ -1358,8 +1358,9 @@ const CalendarGrid = ({
                 booking={booking}
                 columnMode={columnMode}
                 style={{
-                  top: timeToTop(booking.startTime) - clusterTop,
-                  height: timeToHeight(booking.startTime, booking.endTime),
+                  // board inset: 2px below the start line, 4px shorter, so back-to-back cards never touch
+                  top: timeToTop(booking.startTime) - clusterTop + 2,
+                  height: timeToHeight(booking.startTime, booking.endTime) - 4,
                   ...(pos ? { left: pos.left, width: pos.width, right: 'auto' } : {}),
                 }}
                 onClick={onBookingClick}

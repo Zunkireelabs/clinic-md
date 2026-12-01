@@ -100,7 +100,7 @@ export function useCalendarDnd({ calendarData, setCalendarData, columnMode, refr
       if (blk?.fromTime && gridRef.current) {
         const gridRect = gridRef.current.getBoundingClientRect();
         const openHour = parseInt(gridRef.current.dataset?.openHour || '9', 10);
-        const hourHeight = parseFloat(gridRef.current.dataset?.hourHeight || '72');
+        const hourHeight = parseFloat(gridRef.current.dataset?.hourHeight) || HOUR_HEIGHT;
         const [bh, bm] = blk.fromTime.split(':').map(Number);
         const expectedTop = gridRect.top + (((bh - openHour) * 60 + bm) / 60) * hourHeight;
         setDragGrabOffset((activatorEvent?.clientY ?? expectedTop) - expectedTop);
