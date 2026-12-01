@@ -5,18 +5,19 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useBranch } from '../../contexts/BranchContext';
 import { NEW_AREAS, getVisibleTabs } from '../branch-manager-dashboard/components/Area/areaTabsRegistry';
 
-// shortcut: these three open the old dashboard pages until their replacements ship: Practitioners -> CMD-195, Attendance -> CMD-196, Payroll -> CMD-197. Delete each entry with its ticket.
-const OLD_LABELS = { dentists: 'Practitioners', attendance: 'Attendance', payroll: 'Payroll' };
+// shortcut: these two open the old dashboard pages until their replacements ship: Attendance -> CMD-196, Payroll -> CMD-197. Delete each entry with its ticket.
+const OLD_LABELS = { attendance: 'Attendance', payroll: 'Payroll' };
 
 /**
  * The Team tab strip (boards: People | Schedule | Leave | Attendance). A tab whose screen does not exist yet is hidden, not a dead link:
- * People and Attendance have no screen, Leave appears once pages/team/leave/LeavePage.jsx exists (CMD-191).
+ * People (CMD-195) replaces the old Practitioners page, so that old entry is dropped; Attendance has no screen yet, Leave appears once pages/team/leave/LeavePage.jsx exists (CMD-191).
  */
 // oldViews: the dashboard `?view=` pages this role can open today (same role/branch gates as the old Team area).
 export const teamTabs = ({ canManage, oldViews = [] }) => [
+  { key: 'people', label: 'People', path: 'people', visible: canManage },
   { key: 'schedule', label: 'Schedule', path: 'schedule', visible: canManage },
   { key: 'leave', label: 'Leave', path: 'leave', visible: canManage && !!LeavePage },
-  ...oldViews.map((v) => ({ key: v, label: OLD_LABELS[v] || v, path: `../dashboard?view=${v}`, visible: canManage })),
+  ...oldViews.filter((v) => v !== 'dentists').map((v) => ({ key: v, label: OLD_LABELS[v] || v, path: `../dashboard?view=${v}`, visible: canManage })),
 ];
 
 export default function TeamTabs({ canManage }) {
