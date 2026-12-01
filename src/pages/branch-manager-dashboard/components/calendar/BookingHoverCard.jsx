@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import Icon from '../../../../components/AppIcon';
 import { getBookingStatusColors } from '../../../../utils/bookingStatusColors';
 
@@ -175,6 +176,10 @@ export function BookingHoverContent({ booking, draggable }) {
   const pill = isPaid ? { label: 'Paid', fill: '#EAF6F0', text: '#125E41' } : { label: isPartial ? 'Partially paid' : 'Unpaid', fill: AMBER.fill, text: AMBER.text };
   const prev = booking.previousDue;
   const touch = typeof window !== 'undefined' && window.matchMedia && !window.matchMedia('(hover: hover)').matches;
+  const { orgSlug } = useParams();
+  const navigate = useNavigate();
+  // Same rule and route as the booking panel's "Open chart" (BookingActionModal): needs the patient and the org slug.
+  const openChart = booking.customerId && orgSlug ? () => navigate(`/${orgSlug}/patients/${booking.customerId}`) : null;
   return (
     <div className="p-4 space-y-2 text-[13px] text-text-primary">
       <div className="flex items-center gap-2 min-w-0">
@@ -190,6 +195,20 @@ export function BookingHoverContent({ booking, draggable }) {
         </div>
       )}
 
+      {booking.patientAlerts?.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 mt-3!" aria-label="Alerts on the patient's record">
+          {booking.patientAlerts.map((a, i) => (
+            <span
+              key={i}
+              title={a.text}
+              className="inline-flex items-center h-[22px] px-2 rounded-full text-[12px] font-semibold max-w-full truncate"
+              style={a.severity === 'note' ? { background: '#e2e2e2', color: '#1b1b1b' } : { background: '#ffc4be', color: '#76000c' }}
+            >
+              {a.text}
+            </span>
+          ))}
+        </div>
+      )}
       <AlertsBlock patientNotes={booking.patientNotes} specialRequests={booking.specialRequests} className="mt-3!" />
       {booking.referredBy && <div className="text-xs text-text-secondary">Referred by {booking.referredBy}</div>}
 
@@ -199,6 +218,7 @@ export function BookingHoverContent({ booking, draggable }) {
           <span className="px-2 py-0.5 rounded-full text-[11px] font-medium" style={{ backgroundColor: pill.fill, color: pill.text }}>{pill.label}</span>
           {booking.discountAmount > 0 && <span className="text-xs text-text-tertiary tabular-nums">−{npr(booking.discountAmount)} discount</span>}
           {prev?.amount > 0 && <span className="text-xs tabular-nums" style={{ color: AMBER.text }}>· Prev. due {npr(prev.amount)}</span>}
+          {openChart && <button type="button" onClick={openChart} className="ml-auto text-[13px] font-medium text-primary hover:underline">Open chart</button>}
         </div>
         {phone && (
           <div className="group flex items-center gap-2">
@@ -216,7 +236,7 @@ export function BookingHoverContent({ booking, draggable }) {
             <CopyButton value={String(booking.bookingNumber)} label="Copy booking number" />
           </>
         )}
-        {!touch && <span>· {draggable ? 'Drag to reschedule' : 'Click for details'}</span>}
+        {!touch && <span>· {draggable ? 'Drag to move · Click for details' : 'Click for details'}</span>}
       </div>
     </div>
   );
