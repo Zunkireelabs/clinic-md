@@ -1,0 +1,103 @@
+// Pure status + money rules of the booking panel, moved verbatim out of BookingActionModal.jsx
+// (CMD-154 split, no behaviour change). Pinned by panelLogic.test.js.
+
+export function getNepalNow() {
+  return new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kathmandu' }));
+}
+
+// "No Show" only becomes selectable once the booking's scheduled start time
+// has passed — otherwise staff could mark a client a no-show before they were
+// even due.
+export function hasBookingStarted(booking, now = getNepalNow()) {
+  if (!booking?.date || !booking?.startTime) return false;
+  const start = new Date(`${booking.date}T${booking.startTime}`);
+  return now >= start;
+}
+
+// Valid next-status transitions (lowercase UI values)
+export function getNextStatuses(currentStatus) {
+  const transitions = {
+    'pending': ['confirmed', 'cancelled', 'no show'],
+    'confirmed': ['in-progress', 'cancelled', 'no show'],
+    'in-progress': ['completed'],
+  };
+  return transitions[currentStatus] || [];
+}
+
+// What each status / lock / payment state allows. Same expressions the panel used inline.
+export function getBookingFlags(booking) {
+  const isTerminal = ['completed', 'cancelled', 'no show'].includes(booking.status);
+  const isLocked = booking.isLocked || false;
+  const isSettled = booking.paymentStatus === 'paid';
+  const isTreatmentStarted = booking.status === 'in-progress';
+  return {
+    isTerminal,
+    isLocked,
+    isSettled,
+    isTreatmentStarted,
+    // Clicking Start locks everything except Discount/Payment; being paid locks those too.
+    isMutationBlocked: isTerminal || isLocked || isTreatmentStarted || isSettled,
+    // Dentist/chair lock once treatment starts (or terminal/day-closed), NOT merely because paid.
+    isAssignmentBlocked: isTerminal || isLocked || isTreatmentStarted,
+    rebookLabel: isTerminal ? 'Rebook' : 'Reschedule',
+    nextStatuses: getNextStatuses(booking.status),
+    // Payment also allowed on Completed; only day-lock and already-paid block it.
+    canPay: ['confirmed', 'in-progress', 'completed'].includes(booking.status) && booking.paymentStatus !== 'paid' && !isLocked,
+    // 'partial' stays discountable; paid is locked.
+    canDiscount: booking.paymentStatus !== 'paid' && !isLocked && !['cancelled', 'no show'].includes(booking.status),
+    // The status the footer's primary button moves to (null when none).
+    primaryStatusTarget: booking.status === 'pending' ? 'confirmed' : booking.status === 'confirmed' ? 'in-progress' : booking.status === 'in-progress' ? 'completed' : null,
+  };
+}
+
+// TEMPORARY (2026-08-31): staff direct-apply limit raised from 15% to 50%; see DISCOUNT_LIMITS in services/api.js.
+export function getDiscountLimits(userRole) {
+  return {
+    limitLabel: userRole === 'admin' ? '100%' : userRole === 'manager' ? '100%' : '50%',
+    hardCap: userRole === 'staff' ? 50 : 100,
+    maxPercent: userRole === 'admin' ? 100 : userRole === 'manager' ? 100 : 50,
+  };
+}
+
+// Per-row discount resolution. Every checked booking resolves from its own override, or from the
+// shared type/value (a fixed NPR amount is prorated over the non-overridden "pool").
+// `rowBases` = { [bookingId]: base amount }, `checkedRowIds` = ids selected, in order.
+export function resolveDiscountRows({ checkedRowIds, rowBases, overrides, discountType, discountValue }) {
+  const overriddenRowIds = checkedRowIds.filter((id) => overrides[id] !== undefined && overrides[id] !== '');
+  const pooledBase = checkedRowIds
+    .filter((id) => !overriddenRowIds.includes(id))
+    .reduce((s, id) => s + (rowBases[id] || 0), 0);
+  const resolveRow = (id) => {
+    const rowBase = rowBases[id] || 0;
+    const hasOverride = overriddenRowIds.includes(id);
+    const value = Number(hasOverride ? overrides[id] : discountValue) || 0;
+    let amount;
+    if (discountType === 'percentage') {
+      amount = Math.round(rowBase * value / 100 * 100) / 100;
+    } else if (hasOverride) {
+      amount = value;
+    } else {
+      const pct = pooledBase > 0 ? value / pooledBase : 0;
+      amount = Math.round(rowBase * pct * 100) / 100;
+    }
+    const effPercent = rowBase > 0 ? (amount / rowBase) * 100 : 0;
+    return { value, amount, base: rowBase, effPercent, hasOverride };
+  };
+  return { overriddenRowIds, pooledBase, resolveRow };
+}
+
+// Cap / limit flags shown under the discount form.
+export function getDiscountSummary({ checkedRowIds, resolveRow, limits }) {
+  const rows = checkedRowIds.map((id) => resolveRow(id));
+  const effPercent = rows.length > 0 ? Math.max(...rows.map((r) => r.effPercent)) : 0;
+  const hasInput = rows.some((r) => r.value > 0);
+  const exceedsCap = hasInput && effPercent > limits.hardCap;
+  return {
+    effPercent,
+    hasInput,
+    exceedsCap,
+    // Routable request range only — above the hard cap it's blocked, not requestable.
+    exceedsLimit: hasInput && effPercent > limits.maxPercent && !exceedsCap,
+    previewAmount: rows.reduce((s, r) => s + r.amount, 0),
+  };
+}

@@ -6,64 +6,23 @@ import CustomSelect from './CustomSelect';
 import PaymentModal from './PaymentModal';
 import ConfirmDialog from './ConfirmDialog';
 import Icon from '../AppIcon';
-import MembershipWalletCard from './MembershipWalletCard';
 import { fetchRelatedUnpaidBookings, fetchBookingCreator, fetchDiscountApprovers, fetchDueHolderNames, getCustomerOutstandingBalance, fetchMembershipForBooking, fetchCustomerReferralForBooking, resolveCustomerReferralReward } from '../../services/api';
 import { excludeRelatedFromPreviousDue } from '../../services/bookingTransformers';
 import { useBranch } from '../../contexts/BranchContext';
 import { useAiConsultationEnabled } from '../../hooks/useAiConsultationEnabled';
 import { getExtendOptions } from '../../utils/treatmentVariants';
 import { canOpenConsultation } from '../../utils/consultationLoadError';
-import BlockOverlapWarning from './BlockOverlapWarning';
 import SidePanel from './SidePanel';
-import { AlertsBlock } from '../../pages/branch-manager-dashboard/components/calendar/BookingHoverCard';
 import { getBookingStatusColors } from '../../utils/bookingStatusColors';
 import { useBlockOverlap } from '../../hooks/useBlockOverlap';
 
-function getNepalNow() {
-  return new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kathmandu' }));
-}
-
-// "No Show" only becomes selectable once the booking's scheduled start time
-// has passed — otherwise staff could mark a client a no-show before they were
-// even due.
-function hasBookingStarted(booking) {
-  if (!booking?.date || !booking?.startTime) return false;
-  const start = new Date(`${booking.date}T${booking.startTime}`);
-  return getNepalNow() >= start;
-}
-
-// Convert "HH:MM" or "HH:MM:SS" to 12h format
-function to12h(timeStr) {
-  if (!timeStr) return '';
-  const [h, m] = timeStr.split(':').map(Number);
-  const period = h >= 12 ? 'pm' : 'am';
-  const h12 = h === 0 ? 12 : h > 12 ? h - 12 : h;
-  return `${h12}:${String(m).padStart(2, '0')} ${period}`;
-}
-
-// Format an ISO timestamp as "5 Jun 2026, 2:14 pm"
-function formatCreatedAt(iso) {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleString('en-GB', {
-    day: 'numeric', month: 'short', year: 'numeric',
-    hour: 'numeric', minute: '2-digit', hour12: true,
-  });
-}
-
-// Status badge styles
-// Booking details panel width: 560 on wide screens, shrinking (never below 420) so the calendar isn't starved.
-const BOOKING_PANEL_WIDTH = 'min(560px, max(420px, 100vw - 720px))';
-
-const STATUS_STYLES = {
-  pending: 'bg-warning/10 text-warning',
-  confirmed: 'bg-success/10 text-success',
-  'in-progress': 'bg-primary/10 text-primary',
-  completed: 'bg-gray-100 text-gray-500',
-  cancelled: 'bg-error/10 text-error',
-  'no show': 'bg-gray-100 text-gray-500',
-};
+import DetailsTab from './bookingPanel/DetailsTab';
+import AssignTab from './bookingPanel/AssignTab';
+import DiscountTab from './bookingPanel/DiscountTab';
+import PaymentTab from './bookingPanel/PaymentTab';
+import ExtendAndNewBookingPanels from './bookingPanel/ExtendAndNewBookingPanels';
+import { BOOKING_PANEL_WIDTH } from './bookingPanel/panelFormat';
+import { hasBookingStarted, getBookingFlags, getDiscountLimits, resolveDiscountRows, getDiscountSummary } from './bookingPanel/panelLogic';
 
 const BookingActionModal = ({
   isOpen = false,
@@ -308,16 +267,6 @@ const BookingActionModal = ({
     { id: 'discount', label: 'Discount', labelFull: 'Discount', icon: 'Percent' },
     { id: 'payment', label: 'Payment', labelFull: 'Payment', icon: 'CreditCard' }
   ];
-
-  // Valid next-status transitions (lowercase UI values)
-  const getNextStatuses = (currentStatus) => {
-    const transitions = {
-      'pending': ['confirmed', 'cancelled', 'no show'],
-      'confirmed': ['in-progress', 'cancelled', 'no show'],
-      'in-progress': ['completed'],
-    };
-    return transitions[currentStatus] || [];
-  };
 
   // Treatment preview when editing
   const selectedTreatment = useMemo(() => {
@@ -683,47 +632,17 @@ const BookingActionModal = ({
     );
   }
 
-  const isTerminal = ['completed', 'cancelled', 'no show'].includes(booking.status);
-  const isLocked = booking.isLocked || false;
-  const isSettled = booking.paymentStatus === 'paid';
-  const isTreatmentStarted = booking.status === 'in-progress';
-  // Clicking Start locks everything except Discount/Payment (still needed to
-  // settle the bill); being paid locks Discount/Payment too (via canDiscount/
-  // canPay below). Day-close and terminal status always lock everything.
-  const isMutationBlocked = isTerminal || isLocked || isTreatmentStarted || isSettled;
-  // Assignment (dentist/chair) locks once the treatment has started (or is
-  // terminal/day-closed) — NOT merely because it's been paid. A booking can be
-  // paid before it starts (pay-after-treatment isn't mandatory) and reassignment
-  // should still be possible right up until the treatment actually begins.
-  const isAssignmentBlocked = isTerminal || isLocked || isTreatmentStarted;
-  // "Rebook" reads as booking-again-after on terminal states; on active bookings "Reschedule" is clearer
-  const rebookLabel = isTerminal ? 'Rebook' : 'Reschedule';
+  const {
+    isTerminal, isLocked, isSettled, isTreatmentStarted, isMutationBlocked, isAssignmentBlocked,
+    rebookLabel, nextStatuses, canPay, canDiscount, primaryStatusTarget,
+  } = getBookingFlags(booking);
 
   // Self-service chairs (Jacuzzi/Sauna/Steam) don't need a dentist to start — driven by
   // chairs.requires_dentist, not a hardcoded chair/branch list.
   const selectedChairObj = chairs.find(r => r.id === selectedChair);
   const isDentistOptional = selectedChairObj?.requires_dentist === false;
 
-  const nextStatuses = getNextStatuses(booking.status);
-  // Payment is allowed on Completed bookings (pay-after-treatment is standard cash-spa flow).
-  // Only day-lock and already-paid block it — not terminal status.
-  const canPay = ['confirmed', 'in-progress', 'completed'].includes(booking.status) && booking.paymentStatus !== 'paid' && !isLocked;
-  // Allow discounts on completed-but-unpaid bookings (standard cash-spa flow: treatment done → apply discount → pay).
-  // Once the booking is fully paid, the price is locked — the discount can no longer move retroactively
-  // against money already collected. 'partial' stays discountable so a discount can still be applied
-  // against the still-owed remainder (e.g. after extending a booking that already had a payment).
-  const canDiscount = booking.paymentStatus !== 'paid' && !isLocked
-    && !['cancelled', 'no show'].includes(booking.status);
-  // TEMPORARY (2026-08-31): staff direct-apply limit raised from 15% to 50% to
-  // match the hard cap below — see DISCOUNT_LIMITS in services/api.js for the
-  // revert note.
-  const discountLimitLabel = userRole === 'admin' ? '100%' : userRole === 'manager' ? '100%' : '50%';
-
-  // Request-mode derivations: a discount over the user's role limit must be
-  // routed to a chosen approver instead of being applied directly.
-  // Staff request ceiling stays at 50%; manager/admin direct-apply ceiling is 100%.
-  const DISCOUNT_HARD_CAP = userRole === 'staff' ? 50 : 100;
-  const discountMaxPercent = userRole === 'admin' ? 100 : userRole === 'manager' ? 100 : 50;
+  const { limitLabel: discountLimitLabel, hardCap: DISCOUNT_HARD_CAP, maxPercent: discountMaxPercent } = getDiscountLimits(userRole);
 
   // --- Discount tab: per-row resolution ---
   // Every checked booking (current + related) resolves to a discount either from its own
@@ -732,30 +651,12 @@ const BookingActionModal = ({
   // (non-overridden) checked bookings for a fixed NPR amount so the pool's total discount
   // equals discountValue exactly. Percentage needs no pooling: the same % applied to each
   // booking's own base already sums to that % of the combined total.
-  const discountRowBase = (id) => id === booking.bookingId
-    ? (booking.baseAmount || 0)
-    : Number(relatedBookings.find(rb => rb.id === id)?.base_amount || 0);
   const checkedRowIds = [booking.bookingId, ...relatedBookings.map(rb => rb.id)].filter(id => selectedDiscountIds.has(id));
-  const overriddenRowIds = checkedRowIds.filter(id => rowDiscountOverrides[id] !== undefined && rowDiscountOverrides[id] !== '');
-  const pooledBase = checkedRowIds
-    .filter(id => !overriddenRowIds.includes(id))
-    .reduce((s, id) => s + discountRowBase(id), 0);
-  const resolveRowDiscount = (id) => {
-    const rowBase = discountRowBase(id);
-    const hasOverride = overriddenRowIds.includes(id);
-    const value = Number(hasOverride ? rowDiscountOverrides[id] : discountValue) || 0;
-    let amount;
-    if (discountType === 'percentage') {
-      amount = Math.round(rowBase * value / 100 * 100) / 100;
-    } else if (hasOverride) {
-      amount = value;
-    } else {
-      const pct = pooledBase > 0 ? value / pooledBase : 0;
-      amount = Math.round(rowBase * pct * 100) / 100;
-    }
-    const effPercent = rowBase > 0 ? (amount / rowBase) * 100 : 0;
-    return { value, amount, base: rowBase, effPercent, hasOverride };
-  };
+  const rowBases = { [booking.bookingId]: booking.baseAmount || 0 };
+  relatedBookings.forEach(rb => { rowBases[rb.id] = Number(rb.base_amount || 0); });
+  const { overriddenRowIds, pooledBase, resolveRow: resolveRowDiscount } = resolveDiscountRows({
+    checkedRowIds, rowBases, overrides: rowDiscountOverrides, discountType, discountValue,
+  });
   const setRowOverride = (id, val) => setRowDiscountOverrides(prev => ({ ...prev, [id]: val }));
   const clearRowOverride = (id) => setRowDiscountOverrides(prev => {
     const next = { ...prev };
@@ -783,7 +684,7 @@ const BookingActionModal = ({
     }
 
     // Hard ceiling: staff requests capped at 50%, manager/admin can apply up to 100%.
-    const hardCeiling = userRole === 'staff' ? 50 : 100;
+    const hardCeiling = DISCOUNT_HARD_CAP;
     const maxRowEffPercent = Math.max(...rowPlans.map(r => r.effPercent));
     if (maxRowEffPercent > hardCeiling) {
       setDiscountError(`Discount cannot exceed ${hardCeiling}%.`);
@@ -792,7 +693,7 @@ const BookingActionModal = ({
 
     // If ANY row exceeds the role's direct-apply limit, the whole batch routes to one approver.
     // TEMPORARY: staff limit raised 15% -> 50%, see the discountMaxPercent note above.
-    const maxPercent = userRole === 'admin' ? 100 : userRole === 'manager' ? 100 : 50;
+    const maxPercent = discountMaxPercent;
     const exceedsLimit = maxRowEffPercent > maxPercent;
 
     if (exceedsLimit && !selectedApprover) {
@@ -837,14 +738,10 @@ const BookingActionModal = ({
     }
   };
 
-  const discountEffPercent = checkedRowIds.length > 0
-    ? Math.max(...checkedRowIds.map(id => resolveRowDiscount(id).effPercent))
-    : 0;
-  const discountHasInput = checkedRowIds.some(id => resolveRowDiscount(id).value > 0);
-  const discountExceedsCap = discountHasInput && discountEffPercent > DISCOUNT_HARD_CAP;
-  // Routable request range only — above the hard cap it's blocked, not requestable.
-  const discountExceedsLimit = discountHasInput && discountEffPercent > discountMaxPercent && !discountExceedsCap;
-  const previewDiscountAmount = checkedRowIds.reduce((s, id) => s + resolveRowDiscount(id).amount, 0);
+  const {
+    effPercent: discountEffPercent, hasInput: discountHasInput, exceedsCap: discountExceedsCap,
+    exceedsLimit: discountExceedsLimit, previewAmount: previewDiscountAmount,
+  } = getDiscountSummary({ checkedRowIds, resolveRow: resolveRowDiscount, limits: { hardCap: DISCOUNT_HARD_CAP, maxPercent: discountMaxPercent } });
   const selectedApproverName = approvers.find(a => a.id === selectedApprover)?.fullName || '';
 
   const inputClasses = 'w-full px-3 py-2 border border-border rounded-spa bg-surface text-text-primary text-sm focus:ring-2 focus:ring-primary focus:border-primary spa-transition-fast';
@@ -863,7 +760,6 @@ const BookingActionModal = ({
   );
 
   // Primary next action for the booking's status; everything else lives in the "⋯" overflow.
-  const primaryStatusTarget = booking.status === 'pending' ? 'confirmed' : booking.status === 'confirmed' ? 'in-progress' : booking.status === 'in-progress' ? 'completed' : null;
   const primaryAction = (() => {
     if (isLocked) return null;
     if (booking.status === 'pending') return { key: 'confirm', label: 'Confirm', run: () => handleStatusUpdate('confirmed') };
@@ -1038,1465 +934,136 @@ const BookingActionModal = ({
     </>
   );
 
+  const ctx = {
+    DISCOUNT_HARD_CAP,
+    actionError,
+    aiConsultationOn,
+    approvers,
+    booking,
+    canDiscount,
+    canPay,
+    chairs,
+    checkedRowIds,
+    clearRowOverride,
+    creator,
+    customerReferral,
+    dentistSearch,
+    dentists,
+    discountEffPercent,
+    discountError,
+    discountExceedsCap,
+    discountExceedsLimit,
+    discountLimitLabel,
+    discountMaxPercent,
+    discountReason,
+    discountSuccess,
+    discountType,
+    discountValue,
+    editBlockMsg,
+    editError,
+    editForm,
+    extendError,
+    extendOptions,
+    extendPanelRef,
+    extendSubmitting,
+    format12h,
+    handleApplyDiscount,
+    handleExtendTreatment,
+    handleNewBookingSubmit,
+    handleResolveReferralReward,
+    handleStatusUpdate,
+    inputClasses,
+    isAssignmentBlocked,
+    isDentistOptional,
+    isEditing,
+    isLoading,
+    isLocked,
+    isMutationBlocked,
+    isPanel,
+    isSettled,
+    isTerminal,
+    isTreatmentStarted,
+    membership,
+    navigate,
+    newBookingBlockMsg,
+    newBookingError,
+    newBookingForm,
+    newBookingMode,
+    newBookingPanelRef,
+    newBookingSubmitting,
+    nextStatuses,
+    noShowGated,
+    notes,
+    onApplyDiscount,
+    onEditBooking,
+    orgSlug,
+    previewBooking,
+    previewDiscountAmount,
+    previousDueBookings,
+    rebookLabel,
+    referredByOpen,
+    relatedBookings,
+    resolveRowDiscount,
+    rewardAmount,
+    rewardError,
+    rewardSubmitting,
+    rowDiscountOverrides,
+    selectedApprover,
+    selectedChair,
+    selectedChairObj,
+    selectedDentists,
+    selectedDiscountIds,
+    selectedPreviousDueIds,
+    selectedTreatment,
+    setActiveTab,
+    setDentistSearch,
+    setDiscountError,
+    setDiscountReason,
+    setDiscountSuccess,
+    setDiscountType,
+    setDiscountValue,
+    setEditForm,
+    setIsLoading,
+    setNewBookingForm,
+    setNewBookingMode,
+    setNotes,
+    setPendingStatus,
+    setReferredByOpen,
+    setRewardAmount,
+    setRowOverride,
+    setSelectedApprover,
+    setSelectedChair,
+    setSelectedDentists,
+    setSelectedDiscountIds,
+    setSelectedPreviousDueIds,
+    setShowExtendPanel,
+    setShowPaymentModal,
+    showExtendPanel,
+    startEditing,
+    timeOptions,
+    treatments,
+    userRole,
+    variant,
+    wideBody,
+  };
+
   const contentNode = (
     <>
           {/* Content - Scrollable area takes remaining space, extra bottom padding on mobile for bottom nav */}
           <div ref={bodyRef} className={isPanel ? 'p-5' : 'p-4 sm:p-6 pb-24 sm:pb-6 overflow-y-auto flex-1'}>
             {/* Details Tab */}
-            {activeTab === 'details' && (
-              <div className={isPanel ? 'space-y-5' : 'space-y-4 sm:space-y-6'}>
-                {/* Lock / Immutability Banner — payment-aware on Completed so it complements the Record Payment button */}
-                {isMutationBlocked && (() => {
-                  const banner = isLocked
-                    ? { bg: 'bg-amber-50', border: 'border-amber-200', iconColor: 'text-amber-600', textColor: 'text-amber-700', icon: 'Lock', label: 'Day Closed — Locked' }
-                    : booking.status === 'completed'
-                      ? booking.paymentStatus === 'paid'
-                        ? { bg: 'bg-success/5', border: 'border-success/20', iconColor: 'text-success', textColor: 'text-success', icon: 'ShieldCheck', label: 'Completed — Settled' }
-                        : { bg: 'bg-warning/5', border: 'border-warning/20', iconColor: 'text-warning', textColor: 'text-warning', icon: 'Clock', label: 'Treatment Completed — Payment Pending' }
-                      : isTerminal
-                        ? { bg: 'bg-gray-50', border: 'border-gray-200', iconColor: 'text-gray-500', textColor: 'text-gray-600', icon: 'ShieldCheck', label: booking.status === 'cancelled' ? 'Cancelled — Immutable' : 'No Show — Immutable' }
-                        : isSettled
-                          ? { bg: 'bg-success/5', border: 'border-success/20', iconColor: 'text-success', textColor: 'text-success', icon: 'CheckCircle', label: 'Paid — Settled' }
-                          : isTreatmentStarted
-                            ? { bg: 'bg-gray-50', border: 'border-gray-200', iconColor: 'text-gray-500', textColor: 'text-gray-600', icon: 'Lock', label: 'Treatment Started — Locked (Discount/Payment still open)' }
-                            : { bg: 'bg-gray-50', border: 'border-gray-200', iconColor: 'text-gray-500', textColor: 'text-gray-600', icon: 'Lock', label: 'Booking Locked' };
-                  const tone = isPanel
-                    ? { bg: 'bg-background', border: 'border-border', iconColor: 'text-text-tertiary', textColor: 'text-text-secondary' }
-                    : banner;
-                  return (
-                    <div className={`flex items-center space-x-2 px-3 py-2.5 rounded-spa ${tone.bg} border ${tone.border}`}>
-                      <Icon name={banner.icon} size={16} className={tone.iconColor} />
-                      <span className={`font-body font-body-medium text-xs ${tone.textColor}`}>
-                        {banner.label}
-                      </span>
-                    </div>
-                  );
-                })()}
-
-                {/* Status and Actions - Stack on mobile (modal only: the panel shows status as the header pill and moves transitions to the footer) */}
-                {!isPanel && (
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                  <div className="flex items-center space-x-2">
-                    <span className="font-body font-body-medium text-sm text-text-primary">Status:</span>
-                    <span className={`inline-flex items-center px-2 py-1 rounded-sm text-xs font-caption font-caption-normal capitalize ${STATUS_STYLES[booking.status] || 'bg-gray-100 text-gray-500'}`}>
-                      {booking.status.replace('-', ' ')}
-                    </span>
-                  </div>
-                  {(aiConsultationOn && booking.status === 'in-progress' && canOpenConsultation(userRole) && orgSlug)
-                    || (!isTerminal && !isLocked && nextStatuses.length > 0) ? (
-                    <div className="flex flex-wrap gap-2">
-                      {aiConsultationOn && booking.status === 'in-progress' && canOpenConsultation(userRole) && orgSlug && (
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          iconName="Mic"
-                          iconPosition="left"
-                          className="min-h-[40px] sm:min-h-0 sm:h-auto"
-                          onClick={() => navigate(`/${orgSlug}/bookings/${booking.bookingId}/consultation`)}
-                        >
-                          Start Consultation
-                        </Button>
-                      )}
-                      {!isTerminal && !isLocked && nextStatuses.map((status) => {
-                        const needsConfirm = status === 'cancelled' || status === 'no show';
-                        const noShowGated = status === 'no show' && !hasBookingStarted(booking);
-                        return (
-                          <Button
-                            key={status}
-                            variant={needsConfirm ? 'outline-solid' : 'primary'}
-                            size="sm"
-                            className="min-h-[40px] sm:min-h-0 sm:h-auto"
-                            onClick={() => needsConfirm ? setPendingStatus(status) : handleStatusUpdate(status)}
-                            loading={isLoading}
-                            disabled={noShowGated}
-                            title={noShowGated ? "Available after the booking's scheduled time" : undefined}
-                          >
-                            {status === 'in-progress' ? 'Start' : status === 'no show' ? 'No Show' : status.charAt(0).toUpperCase() + status.slice(1)}
-                          </Button>
-                        );
-                      })}
-                    </div>
-                  ) : null}
-                </div>
-                )}
-
-                {isPanel && !isEditing && (() => {
-                  // Alerts / previous due come from the calendar card's data (the panel's own fetch doesn't carry them).
-                  const extras = previewBooking && (previewBooking.bookingId || previewBooking.id) === booking.bookingId ? previewBooking : null;
-                  const dlist = (booking.dentists?.length > 0 ? booking.dentists : [booking.dentist]).filter(Boolean);
-                  const mins = parseInt(booking.duration, 10) || 0;
-                  const [sh, sm] = (booking.time || booking.startTime || '').slice(0, 5).split(':').map(Number);
-                  const startM = Number.isFinite(sh) ? sh * 60 + (sm || 0) : null;
-                  const fmt = (m) => `${(Math.floor(m / 60) % 12) || 12}:${String(m % 60).padStart(2, '0')}`;
-                  const ap = (m) => (Math.floor(m / 60) % 24 >= 12 ? 'pm' : 'am');
-                  let range = '';
-                  if (startM !== null) {
-                    const endM = startM + mins;
-                    range = !mins ? `${fmt(startM)}${ap(startM)}`
-                      : ap(startM) === ap(endM) ? `${fmt(startM)}–${fmt(endM)}${ap(endM)}`
-                      : `${fmt(startM)}${ap(startM)}–${fmt(endM)}${ap(endM)}`;
-                  }
-                  const dObj = booking.date ? new Date(`${booking.date}T00:00:00`) : null;
-                  const dateLabel = dObj && !Number.isNaN(dObj.getTime())
-                    ? dObj.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '')
-                    : (booking.date || '');
-                  const pay = booking.paymentStatus === 'paid' ? { label: 'Paid', cls: 'bg-success/10 text-success' }
-                    : booking.paymentStatus === 'partial' ? { label: 'Partially paid', cls: 'bg-warning/10 text-warning' }
-                    : { label: 'Unpaid', cls: 'bg-warning/10 text-warning' };
-                  const npr = (n) => `NPR ${Number(n || 0).toLocaleString('en-IN')}`;
-                  const phone = booking.customerPhone ? String(booking.customerPhone).replace(/^(\+?977)?[-\s]?(\d{10})$/, '+977 $2') : '';
-                  const copy = (v) => { try { navigator.clipboard?.writeText(v); } catch (_) { /* clipboard unavailable */ } };
-                  const copyBtn = (value, label) => (
-                    <button type="button" onClick={() => copy(value)} aria-label={label} title={label}
-                      className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded-spa text-text-tertiary hover:text-primary hover:bg-background spa-transition-fast">
-                      <Icon name="Copy" size={12} />
-                    </button>
-                  );
-                  const sectionHead = 'font-body font-medium text-xs uppercase tracking-wider text-text-tertiary whitespace-nowrap';
-                  return (
-                    <>
-                      <div className="space-y-2" data-booking-summary>
-                        <p className="font-body text-[15px] font-semibold text-text-primary">{dateLabel}{range ? ` · ${range}` : ''}</p>
-                        <p className="font-body text-[13px] text-text-secondary">{booking.treatment}{mins ? ` · ${mins} min` : ''}</p>
-                        {(dlist.length > 0 || booking.chairName) && (
-                          <div className="flex items-center gap-2 text-[13px] text-text-primary min-w-0">
-                            {dlist.length > 0 && (
-                              <span className="flex -space-x-1.5 shrink-0">
-                                {dlist.map((t) => (
-                                  <span key={t.id} className="w-5 h-5 rounded-full bg-gray-100 text-gray-700 ring-2 ring-surface flex items-center justify-center text-[9px] font-medium">
-                                    {String(t.name || '').split(/\s+/).filter((w) => w && !/^dr\.?$/i.test(w)).slice(0, 2).map((w) => w[0]).join('').toUpperCase()}
-                                  </span>
-                                ))}
-                              </span>
-                            )}
-                            <span className="truncate">{dlist.map((t) => t.name).join(', ')}{booking.chairName ? `${dlist.length ? ' · ' : ''}${booking.chairName}` : ''}</span>
-                          </div>
-                        )}
-                        <div className="flex items-center flex-wrap gap-x-2 gap-y-1">
-                          <span className="font-body text-[13px] font-medium text-text-primary tabular-nums">{npr(booking.finalAmount ?? booking.baseAmount)}</span>
-                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${pay.cls}`}>{pay.label}</span>
-                          {booking.paymentStatus !== 'paid' && (
-                            <button type="button" onClick={() => setActiveTab('payment')} className="text-[13px] text-primary hover:underline">Collect payment →</button>
-                          )}
-                          {booking.discountAmount > 0 && <span className="text-xs text-text-tertiary tabular-nums">−{npr(booking.discountAmount)} discount</span>}
-                          {extras?.previousDue?.amount > 0 && <span className="text-xs tabular-nums" style={{ color: '#7A5408' }}>· Prev. due {npr(extras.previousDue.amount)}</span>}
-                        </div>
-                      </div>
-
-                      <AlertsBlock patientNotes={extras?.patientNotes} specialRequests={booking.specialRequests} />
-
-                      <div className="border-t border-border pt-5 space-y-2">
-                        <div className="flex items-center justify-between">
-                          <h3 className={sectionHead}>Patient</h3>
-                          {!isMutationBlocked && onEditBooking && (
-                            <button onClick={startEditing} className="p-1.5 -mr-1.5 rounded-spa hover:bg-background spa-transition-fast text-text-secondary hover:text-primary" title="Edit booking details" aria-label="Edit booking details">
-                              <Icon name="Pencil" size={14} />
-                            </button>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <p className="font-body text-sm font-medium text-text-primary">{booking.customerName}</p>
-                          {booking.isNewCustomer && <span className="px-1.5 py-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-medium">New</span>}
-                        </div>
-                        {phone && (
-                          <div className="group flex items-center gap-2 text-[13px] text-text-primary">
-                            <Icon name="Phone" size={14} className="text-text-tertiary shrink-0" />
-                            <a href={`tel:${String(booking.customerPhone).replace(/\s/g, '')}`} className="hover:underline tabular-nums">{phone}</a>
-                            {copyBtn(phone, 'Copy phone')}
-                          </div>
-                        )}
-                        {booking.customerEmail && (
-                          <div className="group flex items-center gap-2 text-[13px] text-text-primary min-w-0">
-                            <Icon name="Mail" size={14} className="text-text-tertiary shrink-0" />
-                            <span className="break-all">{booking.customerEmail}</span>
-                            {copyBtn(booking.customerEmail, 'Copy email')}
-                          </div>
-                        )}
-                      </div>
-
-                      {booking.referredBy && (
-                        <div className="border-t border-border pt-5 space-y-2">
-                          <h3 className={sectionHead}>Referral</h3>
-                          <p className="text-[13px] text-text-primary"><span className="text-text-secondary">Referred by:</span> {booking.referredBy}</p>
-                        </div>
-                      )}
-                    </>
-                  );
-                })()}
-
-                {!(isPanel && !isEditing) && (
-                <>
-                {/* Customer & Treatment Information - Responsive grid */}
-                <div className={isPanel ? `grid gap-6 ${wideBody ? 'grid-cols-2' : 'grid-cols-1'}` : 'grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6'}>
-                  <div className="space-y-3 sm:space-y-4">
-                    <div className="flex items-center justify-between">
-                      <h3 className={isPanel ? 'font-body font-medium text-xs uppercase tracking-wider text-text-tertiary whitespace-nowrap' : 'font-heading font-heading-medium text-sm sm:text-base text-text-primary'}>
-                        {isPanel ? 'Customer' : 'Customer Information'}
-                      </h3>
-                      {!isMutationBlocked && !isEditing && onEditBooking && (
-                        <button
-                          onClick={startEditing}
-                          className="p-1.5 rounded-spa hover:bg-background spa-transition-fast text-text-secondary hover:text-primary"
-                          title="Edit booking details"
-                        >
-                          <Icon name="Pencil" size={14} />
-                        </button>
-                      )}
-                    </div>
-                    <div className="space-y-2.5 sm:space-y-3">
-                      <div>
-                        <label className="font-body font-body-medium text-xs sm:text-sm text-text-secondary">Name</label>
-                        {isEditing ? (
-                          <input
-                            type="text"
-                            value={editForm.customerName}
-                            onChange={(e) => setEditForm(f => ({ ...f, customerName: e.target.value }))}
-                            className={inputClasses}
-                          />
-                        ) : (
-                          <p className="font-body font-body-normal text-sm text-text-primary">{booking.customerName}</p>
-                        )}
-                      </div>
-                      {(booking.customerEmail && !isEditing) && (
-                        <div>
-                          <label className="font-body font-body-medium text-xs sm:text-sm text-text-secondary">Email</label>
-                          <p className="font-body font-body-normal text-sm text-text-primary break-all">{booking.customerEmail}</p>
-                        </div>
-                      )}
-                      <div>
-                        <label className="font-body font-body-medium text-xs sm:text-sm text-text-secondary">Phone</label>
-                        {isEditing ? (
-                          <input
-                            type="tel"
-                            value={editForm.customerPhone}
-                            onChange={(e) => setEditForm(f => ({ ...f, customerPhone: e.target.value }))}
-                            className={inputClasses}
-                            placeholder="Phone number"
-                          />
-                        ) : (
-                          booking.customerPhone ? (
-                            <p className="font-body font-body-normal text-sm text-text-primary">{booking.customerPhone}</p>
-                          ) : (
-                            <p className="font-body font-body-normal text-sm text-text-secondary italic">Not provided</p>
-                          )
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="space-y-3 sm:space-y-4">
-                    <h3 className={isPanel ? 'font-body font-medium text-xs uppercase tracking-wider text-text-tertiary whitespace-nowrap' : 'font-heading font-heading-medium text-sm sm:text-base text-text-primary'}>
-                      {isPanel ? 'Treatment' : 'Treatment Details'}
-                    </h3>
-                    <div className="space-y-2.5 sm:space-y-3">
-                      <div>
-                        <label className="font-body font-body-medium text-xs sm:text-sm text-text-secondary">Treatment</label>
-                        {isEditing && treatments?.length > 0 ? (
-                          <>
-                            <CustomSelect
-                              value={editForm.treatmentId}
-                              onChange={(val) => setEditForm(f => ({ ...f, treatmentId: val }))}
-                              options={treatments.map(s => ({ value: s.id, label: s.name }))}
-                              placeholder="Select treatment"
-                              searchable
-                              size="sm"
-                            />
-                            {selectedTreatment && (
-                              <p className="font-caption text-xs text-text-secondary mt-1">
-                                {selectedTreatment.duration_minutes} min — NPR {selectedTreatment.price_npr?.toLocaleString('en-IN')}
-                              </p>
-                            )}
-                          </>
-                        ) : (
-                          <p className="font-body font-body-normal text-sm text-text-primary">{booking.treatment}</p>
-                        )}
-                      </div>
-                      {!isEditing && (
-                        <div className="flex gap-4">
-                          <div>
-                            <label className="font-body font-body-medium text-xs sm:text-sm text-text-secondary">Duration</label>
-                            <p className="font-body font-body-normal text-sm text-text-primary">{booking.duration}</p>
-                          </div>
-                          <div>
-                            <label className="font-body font-body-medium text-xs sm:text-sm text-text-secondary">Price</label>
-                            <p className="font-body font-body-normal text-sm text-text-primary">{booking.price}</p>
-                          </div>
-                        </div>
-                      )}
-                      <div>
-                        <label className="font-body font-body-medium text-xs sm:text-sm text-text-secondary">Date & Time</label>
-                        {isEditing ? (
-                          <div className="flex gap-2">
-                            <input
-                              type="date"
-                              value={editForm.date}
-                              onChange={(e) => setEditForm(f => ({ ...f, date: e.target.value }))}
-                              className={inputClasses}
-                            />
-                            <input
-                              type="time"
-                              value={editForm.startTime}
-                              onChange={(e) => setEditForm(f => ({ ...f, startTime: e.target.value }))}
-                              className={inputClasses}
-                            />
-                          </div>
-                        ) : null}
-                        {isEditing ? (
-                          <BlockOverlapWarning message={editBlockMsg} className="mt-2" />
-                        ) : (
-                          <p className="font-body font-body-normal text-sm text-text-primary">{booking.date} at {to12h(booking.time || booking.startTime)}</p>
-                        )}
-                      </div>
-                      <div>
-                        <label className="font-body font-body-medium text-xs sm:text-sm text-text-secondary">Payment</label>
-                        <p className={`font-body font-body-medium text-sm ${booking.paymentStatus === 'paid' ? 'text-success' : 'text-warning'}`}>
-                          {booking.paymentStatus === 'paid' ? 'Paid' : booking.paymentStatus === 'partial' ? 'Partial' : 'Unpaid'}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Dentist(s) */}
-                {(booking.dentists?.length > 0 || booking.dentist) && !isEditing && (
-                  <div className="space-y-1.5 sm:space-y-2">
-                    <label className="inline-block font-body font-body-medium text-xs sm:text-sm text-text-secondary">
-                      Assigned Dentist{(booking.dentists?.length || 0) > 1 ? 's' : ''}
-                    </label>
-                    <div className="font-body font-body-normal text-sm text-text-primary">
-                      {(booking.dentists?.length > 0 ? booking.dentists : [booking.dentist]).filter(Boolean).map((t, i) => (
-                        <span key={t.id}>
-                          {i > 0 && ', '}
-                          {t.name}{t.gender ? ` (${t.gender})` : ''}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Special Requests */}
-                <div className="space-y-1.5 sm:space-y-2">
-                  <label className="inline-block font-body font-body-medium text-xs sm:text-sm text-text-secondary">Special Requests</label>
-                  {isEditing ? (
-                    <textarea
-                      value={editForm.specialRequests}
-                      onChange={(e) => setEditForm(f => ({ ...f, specialRequests: e.target.value }))}
-                      rows={2}
-                      placeholder="Any special requests or notes..."
-                      className={`${inputClasses} resize-none`}
-                    />
-                  ) : booking.specialRequests ? (
-                    <div className="p-2.5 sm:p-3 bg-background rounded-spa">
-                      <p className="font-body font-body-normal text-sm text-text-primary">{booking.specialRequests}</p>
-                    </div>
-                  ) : (
-                    <p className="font-body font-body-normal text-sm text-text-secondary italic">None</p>
-                  )}
-                </div>
-
-                {/* Referred by — type freely or pick an existing dentist */}
-                <div className="space-y-1.5 sm:space-y-2">
-                  <label className="inline-block font-body font-body-medium text-xs sm:text-sm text-text-secondary">Referred by</label>
-                  {isEditing ? (
-                    <div className="relative">
-                      <input
-                        type="text"
-                        value={editForm.referredBy || ''}
-                        onChange={(e) => { setEditForm(f => ({ ...f, referredBy: e.target.value })); setReferredByOpen(true); }}
-                        onFocus={() => setReferredByOpen(true)}
-                        onBlur={() => setTimeout(() => setReferredByOpen(false), 150)}
-                        placeholder="Type a name or pick a dentist…"
-                        className={inputClasses}
-                      />
-                      {referredByOpen && (() => {
-                        const q = (editForm.referredBy || '').toLowerCase().trim();
-                        const matches = dentists.filter(t => !q || t.name.toLowerCase().includes(q));
-                        if (matches.length === 0) return null;
-                        return (
-                          <div className="absolute z-dropdown mt-1 w-full bg-surface border border-border rounded-spa shadow-spa-elevated max-h-[180px] overflow-y-auto">
-                            {matches.map(t => (
-                              <button
-                                key={t.id}
-                                type="button"
-                                onMouseDown={() => { setEditForm(f => ({ ...f, referredBy: t.name })); setReferredByOpen(false); }}
-                                className="w-full text-left px-3 py-2 text-sm text-text-primary hover:bg-background spa-transition-fast"
-                              >
-                                {t.name}
-                              </button>
-                            ))}
-                          </div>
-                        );
-                      })()}
-                    </div>
-                  ) : booking.referredBy ? (
-                    <div className="p-2.5 sm:p-3 bg-background rounded-spa">
-                      <p className="font-body font-body-normal text-sm text-text-primary">{booking.referredBy}</p>
-                    </div>
-                  ) : (
-                    <p className="font-body font-body-normal text-sm text-text-secondary italic">None</p>
-                  )}
-                </div>
-                </>
-                )}
-
-                {/* Customer-to-customer referral reward — separate from the legacy
-                    staff/dentist referredBy field above. Only present when this
-                    booking was the referred customer's first booking. */}
-                {customerReferral && (
-                  <div className="space-y-1.5 sm:space-y-2">
-                    <label className="inline-block font-body font-body-medium text-xs sm:text-sm text-text-secondary">Referred by (customer)</label>
-                    <div className="p-2.5 sm:p-3 bg-background rounded-spa flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="font-body font-body-normal text-sm text-text-primary truncate">
-                          {customerReferral.referrerName}
-                          {customerReferral.referrerPhone ? ` · ${customerReferral.referrerPhone}` : ''}
-                        </p>
-                        <p className="font-caption text-xs text-text-tertiary">
-                          {customerReferral.rewardType === 'voucher'
-                            ? (customerReferral.rewardLabel || 'Gift Voucher')
-                            : 'Wallet credit'}
-                          {customerReferral.rewardAmount > 0 ? ` — NPR ${customerReferral.rewardAmount.toLocaleString('en-IN')}` : ''}
-                        </p>
-                      </div>
-                      <span className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-caption font-caption-medium ${
-                        customerReferral.rewardStatus === 'credited' ? 'bg-success/10 text-success' : 'bg-amber-100 text-amber-800'
-                      }`}>
-                        {customerReferral.rewardStatus === 'credited' ? 'Credited' : 'Pending'}
-                      </span>
-                    </div>
-
-                    {customerReferral.rewardStatus === 'pending' && customerReferral.requiresManualReward && ['manager', 'admin'].includes(userRole) && (
-                      <div className="p-2.5 sm:p-3 bg-background rounded-spa space-y-2">
-                        <p className="font-body font-body-medium text-xs sm:text-sm text-text-primary">Wallet credit amount</p>
-                        <input
-                          type="number"
-                          min="0"
-                          value={rewardAmount}
-                          onWheel={(e) => e.target.blur()}
-                          onChange={(e) => setRewardAmount(e.target.value)}
-                          placeholder="e.g. 500 (leave blank for the org default)"
-                          className="w-full h-10 px-3 rounded-md border border-gray-200 bg-white text-sm text-gray-900 placeholder:text-gray-400 focus:outline-hidden focus:ring-1 focus:ring-primary focus:border-primary"
-                        />
-                        {rewardError && (
-                          <p className="font-caption text-xs text-error">{rewardError}</p>
-                        )}
-                        <Button
-                          type="button"
-                          size="sm"
-                          onClick={handleResolveReferralReward}
-                          loading={rewardSubmitting}
-                          disabled={rewardSubmitting}
-                        >
-                          Issue Reward
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Created-by audit line — only when a staff creator was recorded */}
-                {!isPanel && !isEditing && creator?.createdByName && (
-                  <div className="pt-3 border-t border-border">
-                    <p className="font-caption text-xs text-text-tertiary">
-                      <Icon name="UserPlus" size={12} className="inline-block mr-1 -mt-0.5" />
-                      Created by{' '}
-                      <span className="text-text-secondary">{creator.createdByName}</span>
-                      {creator.createdAt ? ` · ${formatCreatedAt(creator.createdAt)}` : ''}
-                    </p>
-                  </div>
-                )}
-
-                {/* Panel meta line: booking number + created-by audit */}
-                {isPanel && !isEditing && (
-                  <div className="border-t border-border pt-4 group flex items-center flex-wrap gap-x-1 text-xs text-text-tertiary">
-                    <span className="tabular-nums">{booking.id}</span>
-                    {booking.id && (
-                      <button type="button" onClick={() => { try { navigator.clipboard?.writeText(String(booking.id)); } catch (_) { /* clipboard unavailable */ } }}
-                        aria-label="Copy booking number" title="Copy booking number"
-                        className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded-spa hover:text-primary hover:bg-background spa-transition-fast">
-                        <Icon name="Copy" size={12} />
-                      </button>
-                    )}
-                    {creator?.createdByName && <span>· Created by {creator.createdByName}{creator.createdAt ? ` · ${formatCreatedAt(creator.createdAt)}` : ''}</span>}
-                  </div>
-                )}
-
-                {/* Action error (status update failures) */}
-                {actionError && !editError && (
-                  <div className="flex items-center space-x-2 px-3 py-2.5 rounded-spa bg-error/10 border border-error/20">
-                    <Icon name="AlertTriangle" size={14} className="text-error shrink-0" />
-                    <span className="font-body font-body-normal text-xs text-error">{actionError}</span>
-                  </div>
-                )}
-
-                {/* Edit error */}
-                {editError && (
-                  <div className="flex items-center space-x-2 px-3 py-2.5 rounded-spa bg-error/10 border border-error/20">
-                    <Icon name="AlertTriangle" size={14} className="text-error shrink-0" />
-                    <span className="font-body font-body-normal text-xs text-error">{editError}</span>
-                  </div>
-                )}
-              </div>
-            )}
+            {activeTab === 'details' && <DetailsTab ctx={ctx} />}
 
             {/* Assigned Tab */}
-            {activeTab === 'assign' && (
-              <div className="space-y-4 sm:space-y-6">
-                {isAssignmentBlocked && (
-                  <div className={`flex items-center space-x-2 px-3 py-2.5 rounded-spa ${isLocked ? 'bg-amber-50 border border-amber-200' : 'bg-gray-50 border border-gray-200'}`}>
-                    <Icon name="Lock" size={16} className={isLocked ? 'text-amber-600' : 'text-gray-500'} />
-                    <span className={`font-body font-body-medium text-xs ${isLocked ? 'text-amber-700' : 'text-gray-600'}`}>
-                      Assignment is disabled — {isLocked ? 'day is closed' : isTerminal ? 'booking is immutable' : 'booking has started'}
-                    </span>
-                  </div>
-                )}
-
-                {/* Section 1: Dentist */}
-                <div className="space-y-3">
-                  <h3 className="font-heading font-heading-medium text-sm sm:text-base text-text-primary">
-                    Dentist
-                  </h3>
-                  {isDentistOptional && (
-                    <p className="font-caption font-caption-normal text-xs text-text-secondary">
-                      Optional for {selectedChairObj?.name} — self-service chair, no dentist required.
-                    </p>
-                  )}
-                  {dentists.length === 0 ? (
-                    <p className="font-body font-body-normal text-sm text-text-secondary">No dentists available.</p>
-                  ) : (
-                    <div>
-                      <div className="relative mb-2">
-                        <Icon name="Search" size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary" />
-                        <input
-                          type="text"
-                          value={dentistSearch}
-                          onChange={(e) => setDentistSearch(e.target.value)}
-                          placeholder="Search dentists..."
-                          className="w-full pl-8 pr-3 py-2 bg-background border border-border rounded-spa text-sm focus:outline-hidden focus:ring-1 focus:ring-primary focus:border-primary"
-                        />
-                      </div>
-                    <div className="space-y-2 max-h-[200px] overflow-y-auto">
-                      {dentists
-                        .filter(t => !dentistSearch.trim() || t.name.toLowerCase().includes(dentistSearch.toLowerCase()))
-                        .map((dentist) => {
-                        const isSelected = selectedDentists.includes(dentist.id);
-                        const isCurrentlyAssigned = booking?.dentists?.some(t => t.id === dentist.id)
-                          || booking?.dentist?.id === dentist.id;
-                        return (
-                          <label
-                            key={dentist.id}
-                            className={`flex items-center space-x-3 sm:space-x-4 p-3 rounded-spa border-2 spa-transition-fast min-h-[52px] ${
-                              isAssignmentBlocked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
-                            } ${
-                              isSelected
-                                ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/50'
-                            }`}
-                          >
-                            <input
-                              type="checkbox"
-                              value={dentist.id}
-                              checked={isSelected}
-                              disabled={isAssignmentBlocked}
-                              onChange={(e) => {
-                                if (e.target.checked) {
-                                  setSelectedDentists(prev => [...prev, dentist.id]);
-                                } else {
-                                  setSelectedDentists(prev => prev.filter(id => id !== dentist.id));
-                                }
-                              }}
-                              className="text-primary focus:ring-primary w-4 h-4 rounded-sm disabled:cursor-not-allowed"
-                            />
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="font-body font-body-medium text-sm text-text-primary truncate">
-                                  {dentist.name}
-                                  {isCurrentlyAssigned && (
-                                    <span className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded-sm text-[10px] font-bold uppercase bg-success/10 text-success">Assigned</span>
-                                  )}
-                                </span>
-                                <span className="text-xs font-caption font-caption-normal text-text-secondary capitalize shrink-0">
-                                  {dentist.gender}
-                                </span>
-                              </div>
-                              {dentist.specialties && dentist.specialties.length > 0 && (
-                                <div className="flex flex-wrap gap-1 mt-1">
-                                  {dentist.specialties.map((specialty) => (
-                                    <span
-                                      key={specialty}
-                                      className="inline-flex items-center px-2 py-0.5 rounded-sm text-xs font-caption font-caption-normal bg-accent/10 text-accent"
-                                    >
-                                      {specialty}
-                                    </span>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          </label>
-                        );
-                      })}
-                    </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Section 2: Chair */}
-                {chairs.length > 0 && (
-                  <div className="space-y-3">
-                    <h3 className="font-heading font-heading-medium text-sm sm:text-base text-text-primary">
-                      Chair
-                    </h3>
-                    <div className="space-y-2 max-h-[200px] overflow-y-auto">
-                      {/* Unassign chair option */}
-                      <label
-                        className={`flex items-center space-x-3 sm:space-x-4 p-3 rounded-spa border-2 spa-transition-fast min-h-touch ${
-                          isAssignmentBlocked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
-                        } ${
-                          selectedChair === ''
-                            ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/50'
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="chair"
-                          value=""
-                          checked={selectedChair === ''}
-                          disabled={isAssignmentBlocked}
-                          onChange={() => setSelectedChair('')}
-                          className="text-primary focus:ring-primary w-4 h-4 disabled:cursor-not-allowed"
-                        />
-                        <span className="font-body font-body-normal text-sm text-text-secondary italic">No chair assigned</span>
-                      </label>
-                      {chairs.map((chair) => (
-                        <label
-                          key={chair.id}
-                          className={`flex items-center space-x-3 sm:space-x-4 p-3 rounded-spa border-2 spa-transition-fast min-h-touch ${
-                            isAssignmentBlocked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
-                          } ${
-                            selectedChair === chair.id
-                              ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/50'
-                          }`}
-                        >
-                          <input
-                            type="radio"
-                            name="chair"
-                            value={chair.id}
-                            checked={selectedChair === chair.id}
-                            disabled={isAssignmentBlocked}
-                            onChange={(e) => setSelectedChair(e.target.value)}
-                            className="text-primary focus:ring-primary w-4 h-4 disabled:cursor-not-allowed"
-                          />
-                          <div className="flex items-center gap-2">
-                            <Icon name="DoorOpen" size={14} className="text-text-secondary" />
-                            <span className="font-body font-body-medium text-sm text-text-primary">
-                              {chair.name}
-                              {booking?.chairId === chair.id && (
-                                <span className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded-sm text-[10px] font-bold uppercase bg-primary/10 text-primary">Allocated</span>
-                              )}
-                            </span>
-                          </div>
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                <div className="space-y-1.5 sm:space-y-2">
-                  <label className="inline-block font-body font-body-medium text-xs sm:text-sm text-text-primary">
-                    Assignment Notes
-                  </label>
-                  <textarea
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    placeholder="Add any special instructions for the dentist..."
-                    rows={3}
-                    disabled={isAssignmentBlocked}
-                    className="w-full px-3 py-2.5 border border-border rounded-spa bg-surface text-text-primary text-sm focus:ring-2 focus:ring-primary focus:border-primary spa-transition-fast resize-none disabled:opacity-60 disabled:cursor-not-allowed"
-                  />
-                </div>
-
-                {actionError && (
-                  <div className="flex items-center space-x-2 px-3 py-2.5 rounded-spa bg-error/10 border border-error/20">
-                    <Icon name="AlertTriangle" size={14} className="text-error shrink-0" />
-                    <span className="font-body font-body-normal text-xs text-error">{actionError}</span>
-                  </div>
-                )}
-              </div>
-            )}
+            {activeTab === 'assign' && <AssignTab ctx={ctx} />}
 
             {/* Discount Tab */}
-            {activeTab === 'discount' && (
-              <div className="space-y-4 sm:space-y-6">
-                <h3 className="font-heading font-heading-medium text-sm sm:text-base text-text-primary">
-                  Apply Discount
-                </h3>
-
-                {!canDiscount ? (
-                  <div className="flex items-center space-x-2 px-3 py-2.5 rounded-spa bg-gray-50 border border-gray-200">
-                    <Icon name="Lock" size={16} className="text-gray-500 shrink-0" />
-                    <span className="font-body font-body-medium text-xs text-gray-600">
-                      {booking.paymentStatus === 'paid'
-                        ? 'Cannot modify discount on a paid booking.'
-                        : booking.paymentStatus === 'partial'
-                          ? 'Cannot modify discount — a payment has already been recorded.'
-                          : 'Discount changes are not allowed for this booking state.'}
-                    </span>
-                  </div>
-                ) : (
-                  <>
-                    {/* All bookings pricing summary */}
-                    <div className="bg-background rounded-spa p-3 sm:p-4 space-y-2">
-                      {(() => {
-                        const base = booking.baseAmount || 0;
-                        const multiRow = relatedBookings.length > 0;
-                        const primaryChecked = selectedDiscountIds.has(booking.bookingId);
-                        const primaryPlan = resolveRowDiscount(booking.bookingId);
-                        const primaryLive = primaryChecked && primaryPlan.value > 0;
-
-                        let previewDiscountAmt = booking.discountAmount || 0;
-                        let previewDiscountPct = base > 0 ? Math.round((previewDiscountAmt / base) * 100) : 0;
-                        if (primaryLive) {
-                          previewDiscountAmt = primaryPlan.amount;
-                          previewDiscountPct = Math.round(primaryPlan.effPercent * 10) / 10;
-                        }
-                        const previewFinal = Math.max(base - previewDiscountAmt, 0);
-                        const hasExistingDiscount = booking.discountAmount > 0;
-                        const showDiscount = primaryLive || hasExistingDiscount;
-
-                        // Per-row override input, reused for the primary booking and every related row —
-                        // lets each checked treatment get its own rate instead of the shared value above.
-                        const renderOverrideInput = (id) => (
-                          <div className="pl-5 mt-1 flex items-center gap-1.5">
-                            <input
-                              type="number"
-                              min="0"
-                              value={rowDiscountOverrides[id] ?? ''}
-                              onWheel={(e) => e.target.blur()}
-                              onChange={(e) => setRowOverride(id, e.target.value)}
-                              placeholder={discountType === 'percentage' ? 'Same %' : 'Same NPR'}
-                              title={discountType === 'percentage' ? 'Same as shared %' : 'Same as shared NPR'}
-                              className="w-20 px-2 py-1 border border-border rounded-spa bg-surface text-text-primary text-xs focus:ring-2 focus:ring-primary focus:border-primary spa-transition-fast"
-                            />
-                            <span className="font-caption text-[10px] text-text-secondary">
-                              {discountType === 'percentage' ? '% for just this treatment' : 'NPR for just this treatment'}
-                            </span>
-                          </div>
-                        );
-
-                        return (
-                          <>
-                            {/* Current booking — checkbox + override only when multiple treatments */}
-                            {multiRow ? (
-                              <div className="mb-1">
-                                <label className="flex items-start gap-2 cursor-pointer">
-                                  <input
-                                    type="checkbox"
-                                    checked={primaryChecked}
-                                    onChange={(e) => {
-                                      setSelectedDiscountIds(prev => {
-                                        const next = new Set(prev);
-                                        if (e.target.checked) next.add(booking.bookingId);
-                                        else next.delete(booking.bookingId);
-                                        return next;
-                                      });
-                                      if (!e.target.checked) clearRowOverride(booking.bookingId);
-                                    }}
-                                    className="text-primary focus:ring-primary w-3.5 h-3.5 rounded-sm mt-0.5"
-                                  />
-                                  <div className="flex-1 min-w-0">
-                                    <span className="font-body font-body-medium text-xs text-text-primary">{booking.treatment}</span>
-                                    <div className="font-caption text-[10px] text-text-secondary flex flex-wrap gap-x-2">
-                                      {booking.time && <span>{to12h(booking.startTime || booking.time)}{booking.startTime && booking.startTime !== booking.time ? '' : ''}</span>}
-                                      {booking.dentist?.name && <span>· {booking.dentist.name}</span>}
-                                      {booking.chairName && <span>· {booking.chairName}</span>}
-                                    </div>
-                                  </div>
-                                </label>
-                                {primaryChecked && renderOverrideInput(booking.bookingId)}
-                              </div>
-                            ) : null}
-                            <div className="flex items-center justify-between">
-                              <span className="font-body font-body-normal text-xs text-text-secondary">Base Amount</span>
-                              <span className="font-data text-sm text-text-primary">NPR {base.toLocaleString('en-IN')}</span>
-                            </div>
-                            {showDiscount && (
-                              <div className="flex items-center justify-between">
-                                <span className="font-body font-body-normal text-xs text-text-secondary">
-                                  {primaryLive ? 'Discount Preview' : 'Discount Applied'}
-                                </span>
-                                <span className={`font-data text-sm ${primaryLive ? 'text-warning' : 'text-error'}`}>
-                                  - NPR {previewDiscountAmt.toLocaleString('en-IN')} ({previewDiscountPct}%)
-                                </span>
-                              </div>
-                            )}
-                            <div className="flex items-center justify-between">
-                              <span className="font-body font-body-normal text-xs text-text-secondary">Subtotal</span>
-                              <span className={`font-data text-sm ${primaryLive ? 'text-warning' : 'text-text-primary'}`}>
-                                NPR {previewFinal.toLocaleString('en-IN')}
-                              </span>
-                            </div>
-                            {booking.paymentStatus === 'partial' && (
-                              <>
-                                <div className="flex items-center justify-between">
-                                  <span className="font-body font-body-normal text-xs text-text-secondary">Paid Amount</span>
-                                  <span className="font-data text-sm text-text-primary tabular-nums">- NPR {Number(booking.amountPaid || 0).toLocaleString('en-IN')}</span>
-                                </div>
-                                <div className="flex items-center justify-between border-t border-border pt-2">
-                                  <span className="font-body font-body-medium text-xs text-text-primary">Final Amount</span>
-                                  <span className="font-data font-data-medium text-sm text-text-primary">
-                                    NPR {Math.max(previewFinal - Number(booking.amountPaid || 0), 0).toLocaleString('en-IN')}
-                                  </span>
-                                </div>
-                              </>
-                            )}
-
-                            {/* Related bookings */}
-                            {multiRow && (
-                              <>
-                                <div className="border-t border-border my-2" />
-                                {relatedBookings.map(rb => {
-                                  const rbBase = Number(rb.base_amount || 0);
-                                  const rbExistingDiscount = Number(rb.discount_amount || 0);
-                                  const rbChecked = selectedDiscountIds.has(rb.id);
-                                  const rbPlan = resolveRowDiscount(rb.id);
-                                  const rbHasPreview = rbChecked && rbPlan.value > 0;
-                                  const rbPreviewDiscount = rbHasPreview ? rbPlan.amount : rbExistingDiscount;
-                                  const rbPreviewFinal = Math.max(rbBase - rbPreviewDiscount, 0);
-                                  return (
-                                    <div key={rb.id} className="space-y-1">
-                                      <label className="flex items-start gap-2 cursor-pointer">
-                                        <input
-                                          type="checkbox"
-                                          checked={rbChecked}
-                                          onChange={(e) => {
-                                            setSelectedDiscountIds(prev => {
-                                              const next = new Set(prev);
-                                              if (e.target.checked) next.add(rb.id);
-                                              else next.delete(rb.id);
-                                              return next;
-                                            });
-                                            if (!e.target.checked) clearRowOverride(rb.id);
-                                          }}
-                                          className="text-primary focus:ring-primary w-3.5 h-3.5 rounded-sm mt-0.5"
-                                        />
-                                        <div className="flex-1 min-w-0">
-                                          <div className="flex items-center justify-between">
-                                            <span className="font-body text-xs text-text-primary font-medium">{rb.treatment?.name || 'Treatment'}</span>
-                                            <span className="font-caption text-[10px] text-text-secondary">{rb.booking_number}</span>
-                                          </div>
-                                          <div className="font-caption text-[10px] text-text-secondary flex flex-wrap gap-x-2">
-                                            {rb.start_time && <span>{to12h(rb.start_time)}{rb.end_time ? ` – ${to12h(rb.end_time)}` : ''}</span>}
-                                            {rb.dentist?.name && <span>· {rb.dentist.name}</span>}
-                                            {rb.chair?.name && <span>· {rb.chair.name}</span>}
-                                          </div>
-                                        </div>
-                                      </label>
-                                      {rbChecked && renderOverrideInput(rb.id)}
-                                      <div className="flex items-center justify-between pl-5">
-                                        <span className="font-body font-body-normal text-xs text-text-secondary">Base</span>
-                                        <span className="font-data text-sm text-text-primary">NPR {rbBase.toLocaleString('en-IN')}</span>
-                                      </div>
-                                      {(rbHasPreview || rbExistingDiscount > 0) && (
-                                        <div className="flex items-center justify-between pl-5">
-                                          <span className="font-body font-body-normal text-xs text-text-secondary">
-                                            {rbHasPreview ? 'Discount Preview' : 'Discount'}
-                                          </span>
-                                          <span className={`font-data text-sm ${rbHasPreview ? 'text-warning' : 'text-error'}`}>
-                                            - NPR {rbPreviewDiscount.toLocaleString('en-IN')} ({rbBase > 0 ? Math.round(rbPreviewDiscount / rbBase * 100) : 0}%)
-                                          </span>
-                                        </div>
-                                      )}
-                                      <div className="flex items-center justify-between pl-5">
-                                        <span className="font-body font-body-normal text-xs text-text-secondary">Subtotal</span>
-                                        <span className={`font-data text-sm ${rbHasPreview ? 'text-warning' : 'text-text-primary'}`}>
-                                          NPR {rbPreviewFinal.toLocaleString('en-IN')}
-                                        </span>
-                                      </div>
-                                    </div>
-                                  );
-                                })}
-                              </>
-                            )}
-
-                            {/* Overall total — reuses resolveRowDiscount so this can never disagree
-                                with each related row's own displayed Subtotal above. Skipped when
-                                partial-payment already showed its own Final Amount (balance due) above. */}
-                            {booking.paymentStatus !== 'partial' && (() => {
-                              let total = primaryLive ? previewFinal : (booking.finalAmount || base);
-                              let anyLive = primaryLive;
-                              relatedBookings.forEach(rb => {
-                                const rbChecked = selectedDiscountIds.has(rb.id);
-                                const rbPlan = resolveRowDiscount(rb.id);
-                                const rbLive = rbChecked && rbPlan.value > 0;
-                                anyLive = anyLive || rbLive;
-                                total += rbLive ? Math.max(rbPlan.base - rbPlan.amount, 0) : Number(rb.final_amount || rb.base_amount || 0);
-                              });
-                              return (
-                                <div className="flex items-center justify-between border-t border-border pt-2 mt-1">
-                                  <span className="font-body font-body-medium text-xs text-text-primary">
-                                    {multiRow ? 'Overall Total' : 'Final Amount'}
-                                  </span>
-                                  <span className={`font-data font-data-medium text-sm ${anyLive ? 'text-warning' : 'text-primary'}`}>
-                                    NPR {total.toLocaleString('en-IN')}
-                                  </span>
-                                </div>
-                              );
-                            })()}
-                          </>
-                        );
-                      })()}
-                      {booking.discountAmount > 0 && (
-                        <button
-                          onClick={async () => {
-                            if (!onApplyDiscount) return;
-                            setIsLoading(true);
-                            setDiscountError(null);
-                            const result = await onApplyDiscount(booking.bookingId, {
-                              discountType: 'fixed',
-                              discountValue: 0,
-                              discountReason: 'Discount cancelled',
-                            });
-                            if (result?.error) {
-                              setDiscountError(result.error.message || 'Failed to cancel discount.');
-                            } else {
-                              setDiscountSuccess('removed');
-                            }
-                            setIsLoading(false);
-                          }}
-                          disabled={isLoading}
-                          className="w-full text-center py-2 text-xs font-body font-body-medium text-error border border-error/30 rounded-spa hover:bg-error/5 spa-transition-fast"
-                        >
-                          Cancel Discount
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Role limit info */}
-                    <div className="flex items-center space-x-2 px-3 py-2.5 rounded-spa bg-accent/5 border border-accent/20">
-                      <Icon name="Info" size={14} className="text-accent shrink-0" />
-                      <span className="font-caption font-caption-normal text-xs text-accent">
-                        Your role ({userRole}) allows up to {discountLimitLabel} discount.
-                      </span>
-                    </div>
-
-                    {/* Discount type */}
-                    <div className="grid grid-cols-2 gap-2 sm:gap-3">
-                      {['percentage', 'fixed'].map(type => (
-                        <label
-                          key={type}
-                          className={`flex items-center space-x-2 p-2.5 sm:p-3 rounded-spa border-2 cursor-pointer spa-transition-fast min-h-[48px] ${
-                            discountType === type ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/50'
-                          }`}
-                        >
-                          <input
-                            type="radio"
-                            name="discountType"
-                            value={type}
-                            checked={discountType === type}
-                            onChange={() => setDiscountType(type)}
-                            className="text-primary focus:ring-primary w-4 h-4"
-                          />
-                          <span className="font-body font-body-medium text-xs sm:text-sm text-text-primary">
-                            {type === 'percentage' ? '% Percent' : 'NPR Fixed'}
-                          </span>
-                        </label>
-                      ))}
-                    </div>
-
-                    {/* Discount value */}
-                    <div className="space-y-1.5 sm:space-y-2">
-                      <label className="inline-block font-body font-body-medium text-xs sm:text-sm text-text-primary">
-                        {discountType === 'percentage' ? 'Discount Percentage' : 'Discount Amount (NPR)'}
-                        {relatedBookings.length > 0 && (
-                          <span className="font-body font-body-normal text-text-secondary"> (shared default — override any treatment above for its own rate)</span>
-                        )}
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        max={
-                          discountType === 'percentage'
-                            ? Math.min(100, Math.floor(((booking.baseAmount - (booking.amountPaid || 0)) / booking.baseAmount) * 100))
-                            : Math.floor((booking.baseAmount || 0) - (booking.amountPaid || 0))
-                        }
-                        step={discountType === 'percentage' ? 1 : 10}
-                        value={discountValue}
-                        onWheel={(e) => e.target.blur()}
-                        onChange={(e) => { setDiscountValue(e.target.value); setDiscountError(null); }}
-                        placeholder={discountType === 'percentage' ? `Max ${discountLimitLabel}` : `Max NPR ${Math.floor((booking.baseAmount || 0) * (userRole === 'admin' ? 1.00 : userRole === 'manager' ? 1.00 : 0.50))}`}
-                        className={`w-full px-3 py-2.5 border rounded-spa bg-surface text-text-primary text-sm focus:ring-2 focus:ring-primary focus:border-primary spa-transition-fast ${
-                          discountExceedsCap ? 'border-error' : 'border-border'
-                        }`}
-                      />
-                      {discountExceedsCap && (
-                        <p className="text-xs text-error mt-1 flex items-center gap-1">
-                          <Icon name="AlertTriangle" size={12} />
-                          Discount cannot exceed {DISCOUNT_HARD_CAP}%.
-                        </p>
-                      )}
-                      {discountExceedsLimit && (
-                        <p className="text-xs text-amber-700 mt-1 flex items-center gap-1">
-                          <Icon name="AlertTriangle" size={12} />
-                          Exceeds your {discountMaxPercent}% limit — send a request to an approver below.
-                        </p>
-                      )}
-                    </div>
-
-                    {/* Reason / Remarks */}
-                    <div className="space-y-1.5 sm:space-y-2">
-                      <label className="inline-block font-body font-body-medium text-xs sm:text-sm text-text-primary">
-                        {discountExceedsLimit ? 'Remarks' : 'Reason'} <span className="text-error">*</span>
-                      </label>
-                      <textarea
-                        value={discountReason}
-                        onChange={(e) => setDiscountReason(e.target.value)}
-                        placeholder={discountExceedsLimit ? 'Add remarks for the approver…' : 'Why is this discount being applied?'}
-                        rows={2}
-                        className="w-full px-3 py-2.5 border border-border rounded-spa bg-surface text-text-primary text-sm focus:ring-2 focus:ring-primary focus:border-primary spa-transition-fast resize-none"
-                      />
-                    </div>
-
-                    {/* Request routing — only when discount exceeds the user's limit */}
-                    {discountExceedsLimit && (
-                      <div className="space-y-3 p-3 rounded-spa bg-amber-50 border border-amber-200">
-                        <div className="flex items-center gap-2">
-                          <Icon name="Send" size={14} className="text-amber-600" />
-                          <span className="font-body font-body-medium text-xs sm:text-sm text-amber-800">
-                            Send discount request for approval
-                          </span>
-                        </div>
-
-                        {/* Request summary */}
-                        <div className="space-y-1 text-xs">
-                          <div className="flex items-center justify-between">
-                            <span className="text-text-secondary">Client</span>
-                            <span className="font-body-medium text-text-primary">{booking.customerName || '—'}</span>
-                          </div>
-                          <div className="flex items-center justify-between">
-                            <span className="text-text-secondary">Package</span>
-                            <span className="font-body-medium text-text-primary text-right">{booking.treatment || '—'}</span>
-                          </div>
-                          <div className="flex items-center justify-between">
-                            <span className="text-text-secondary">Discount</span>
-                            <span className="font-data text-error">
-                              {Math.round(discountEffPercent)}% · NPR {previewDiscountAmount.toLocaleString('en-IN')}
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* Approver picker */}
-                        <div className="space-y-1.5">
-                          <label className="inline-block font-body font-body-medium text-xs text-text-primary">
-                            Send request to <span className="text-error">*</span>
-                          </label>
-                          {approvers.length === 0 ? (
-                            <p className="text-xs text-text-tertiary">No managers or admins available to approve.</p>
-                          ) : (
-                            <CustomSelect
-                              value={selectedApprover}
-                              onChange={(val) => { setSelectedApprover(val); setDiscountError(null); }}
-                              options={approvers.map(a => ({
-                                value: a.id,
-                                label: `${a.fullName} (${a.role === 'admin' ? 'Admin' : 'Branch Manager'})`,
-                              }))}
-                              placeholder="Select an approver…"
-                              size="md"
-                            />
-                          )}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Error / Success */}
-                    {discountError && (
-                      <div className="flex items-center space-x-2 px-3 py-2.5 rounded-spa bg-error/10 border border-error/20">
-                        <Icon name="AlertTriangle" size={14} className="text-error shrink-0" />
-                        <span className="font-body font-body-normal text-xs text-error">{discountError}</span>
-                      </div>
-                    )}
-                    {discountSuccess === 'approved' && (
-                      <div className="flex items-center space-x-2 px-3 py-2.5 rounded-spa bg-success/10 border border-success/20">
-                        <Icon name="CheckCircle" size={14} className="text-success shrink-0" />
-                        <span className="font-body font-body-normal text-xs text-success">Discount applied successfully.</span>
-                      </div>
-                    )}
-                    {discountSuccess === 'removed' && (
-                      <div className="flex items-center space-x-2 px-3 py-2.5 rounded-spa bg-success/10 border border-success/20">
-                        <Icon name="CheckCircle" size={14} className="text-success shrink-0" />
-                        <span className="font-body font-body-normal text-xs text-success">Discount removed successfully.</span>
-                      </div>
-                    )}
-                    {discountSuccess === 'pending' && (
-                      <div className="flex items-center space-x-2 px-3 py-2.5 rounded-spa bg-amber-50 border border-amber-200">
-                        <Icon name="Clock" size={14} className="text-amber-600 shrink-0" />
-                        <span className="font-body font-body-normal text-xs text-amber-700">Discount request sent for approval.</span>
-                      </div>
-                    )}
-
-                    <Button
-                      variant="primary"
-                      onClick={handleApplyDiscount}
-                      loading={isLoading}
-                      disabled={
-                        checkedRowIds.length === 0 ||
-                        checkedRowIds.some(id => !(resolveRowDiscount(id).value > 0)) ||
-                        !discountReason.trim() ||
-                        discountExceedsCap ||
-                        (discountExceedsLimit && !selectedApprover)
-                      }
-                      iconName={discountExceedsLimit ? 'Send' : 'Percent'}
-                      iconPosition="left"
-                      className="w-full sm:w-auto min-h-touch"
-                    >
-                      {discountExceedsLimit
-                        ? 'Send Discount Request'
-                        : (checkedRowIds.length > 1 ? `Apply Discount to ${checkedRowIds.length} Treatments` : 'Apply Discount')}
-                    </Button>
-                  </>
-                )}
-              </div>
-            )}
+            {activeTab === 'discount' && <DiscountTab ctx={ctx} />}
 
             {/* Payment Tab */}
-            {activeTab === 'payment' && (() => {
-              const selectedPreviousDue = previousDueBookings.filter(pb => selectedPreviousDueIds.has(pb.bookingId));
-              const previousDueTotal = selectedPreviousDue.reduce((sum, pb) => sum + Number(pb.amountDue || 0), 0);
-              // Related same-session treatments (discounted together via the Discount tab)
-              // are bundled into payment automatically — no opt-in checkboxes, since they
-              // were already grouped as one action.
-              const relatedRemaining = (rb) => Math.max(Number(rb.base_amount || 0) - Number(rb.discount_amount || 0), 0);
-              const relatedBookingsTotal = relatedBookings.reduce((sum, rb) => sum + relatedRemaining(rb), 0);
-              const combinedTotal = (booking.finalAmount || 0) + relatedBookingsTotal + previousDueTotal;
-              const selectedCount = relatedBookings.length + selectedPreviousDueIds.size;
-              const paidThisVisit = (booking.payments || [])
-                .filter(p => p.paymentMode === 'Membership')
-                .reduce((s, p) => s + p.amount, 0);
+            {activeTab === 'payment' && <PaymentTab ctx={ctx} />}
 
-              return (
-              <div className="space-y-4 sm:space-y-6">
-                <h3 className="font-heading font-heading-medium text-sm sm:text-base text-text-primary">
-                  Payment Status
-                </h3>
-
-                <MembershipWalletCard membership={membership} paidThisVisit={paidThisVisit} />
-
-                {/* Current booking */}
-                <div className="bg-background rounded-spa p-3 sm:p-4 space-y-2">
-                  {(previousDueBookings.length > 0 || relatedBookings.length > 0) && (
-                    <div className="flex items-center gap-2 mb-1">
-                      <Icon name="CheckSquare" size={14} className="text-primary" />
-                      <span className="font-body font-body-medium text-xs text-text-primary">{booking.treatment}</span>
-                    </div>
-                  )}
-                  <div className="flex items-center justify-between">
-                    <span className="font-body font-body-normal text-xs text-text-secondary">Base Amount</span>
-                    <span className="font-data text-sm text-text-primary">NPR {booking.baseAmount?.toLocaleString('en-IN') || '—'}</span>
-                  </div>
-                  {booking.discountAmount > 0 && (
-                    <div className="flex items-center justify-between">
-                      <span className="font-body font-body-normal text-xs text-text-secondary">Discount</span>
-                      <span className="font-data text-sm text-error">- NPR {booking.discountAmount?.toLocaleString('en-IN')} ({booking.baseAmount > 0 ? Math.round((booking.discountAmount / booking.baseAmount) * 100) : 0}%)</span>
-                    </div>
-                  )}
-                  <div className="flex items-center justify-between border-t border-border pt-2">
-                    <span className="font-body font-body-medium text-xs text-text-primary">{(previousDueBookings.length > 0 || relatedBookings.length > 0) ? 'Subtotal' : 'Final Amount'}</span>
-                    <span className="font-data font-data-medium text-sm text-text-primary">NPR {booking.finalAmount?.toLocaleString('en-IN') || '—'}</span>
-                  </div>
-                  {booking.paymentStatus === 'partial' && (
-                    <>
-                      <div className="flex items-center justify-between">
-                        <span className="font-body font-body-normal text-xs text-text-secondary">Already Paid</span>
-                        <span className="font-data text-sm text-text-primary tabular-nums">- NPR {Number(booking.amountPaid || 0).toLocaleString('en-IN')}</span>
-                      </div>
-                      <div className="flex items-center justify-between border-t border-border pt-2">
-                        <span className="font-body font-body-medium text-xs text-text-primary">Balance Due</span>
-                        <span className="font-data font-data-medium text-sm text-warning">NPR {Number(booking.amountDue || 0).toLocaleString('en-IN')}</span>
-                      </div>
-                    </>
-                  )}
-                </div>
-
-                {/* Related treatments — same-session bookings discounted together on the
-                    Discount tab. Bundled into payment by default, no opt-in needed. */}
-                {relatedBookings.length > 0 && (
-                  <div className="space-y-2">
-                    <label className="font-body font-body-medium text-xs text-text-secondary uppercase flex items-center gap-1.5">
-                      <Icon name="Layers" size={13} />
-                      Related treatments ({relatedBookings.length})
-                    </label>
-                    <div className="border border-border rounded-spa divide-y divide-border overflow-hidden">
-                      {relatedBookings.map(rb => (
-                        <div key={rb.id} className="flex items-center gap-3 px-3 py-2.5">
-                          <div className="flex-1 min-w-0">
-                            <div className="font-body text-sm text-text-primary">{rb.treatment?.name || 'Treatment'}</div>
-                            <div className="font-caption text-xs text-text-secondary">
-                              #{rb.booking_number} · {to12h(rb.start_time)}
-                              {Number(rb.discount_amount) > 0 && ` · discount -NPR ${Number(rb.discount_amount).toLocaleString('en-IN')}`}
-                            </div>
-                          </div>
-                          <span className="font-data text-sm text-text-primary shrink-0">NPR {relatedRemaining(rb).toLocaleString('en-IN')}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Pending bookings aren't payable yet — guide staff to confirm/complete first */}
-                {!canPay && booking.status === 'pending' && booking.paymentStatus !== 'paid' && !isLocked && (
-                  <div className="flex items-start space-x-2 px-3 py-2.5 rounded-spa bg-warning/5 border border-warning/20">
-                    <Icon name="Info" size={14} className="text-warning shrink-0 mt-0.5" />
-                    <span className="font-body font-body-normal text-xs sm:text-sm text-warning">
-                      Confirm or complete this booking before recording payment.
-                    </span>
-                  </div>
-                )}
-
-                {/* Previous due — this customer's outstanding balance from earlier visits,
-                    bundled in by default so it's collected together with this booking */}
-                {previousDueBookings.length > 0 && canPay && (
-                  <div className="space-y-2">
-                    <label className="font-body font-body-medium text-xs text-warning uppercase flex items-center gap-1.5">
-                      <Icon name="AlertCircle" size={13} />
-                      Previous due for {booking.customerName}
-                    </label>
-                    <div className="border border-warning/20 rounded-spa divide-y divide-border overflow-hidden">
-                      {previousDueBookings.map(pb => {
-                        const isChecked = selectedPreviousDueIds.has(pb.bookingId);
-                        return (
-                          <label key={pb.bookingId} className={`flex items-center gap-3 px-3 py-2.5 cursor-pointer hover:bg-background/50 ${isChecked ? 'bg-warning/5' : ''}`}>
-                            <input
-                              type="checkbox"
-                              checked={isChecked}
-                              onChange={(e) => {
-                                setSelectedPreviousDueIds(prev => {
-                                  const next = new Set(prev);
-                                  if (e.target.checked) next.add(pb.bookingId);
-                                  else next.delete(pb.bookingId);
-                                  return next;
-                                });
-                              }}
-                              className="text-primary focus:ring-primary w-4 h-4 rounded-sm"
-                            />
-                            <div className="flex-1 min-w-0">
-                              <div className="font-body text-sm text-text-primary">{pb.treatmentName}</div>
-                              <div className="font-caption text-xs text-text-secondary">
-                                #{pb.bookingNumber} · {isPanel && pb.date && !Number.isNaN(new Date(`${pb.date}T00:00:00`).getTime()) ? new Date(`${pb.date}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : pb.date}
-                              </div>
-                            </div>
-                            <span className="font-data text-sm text-warning shrink-0">NPR {Number(pb.amountDue).toLocaleString('en-IN')}</span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {/* Grand total */}
-                {selectedCount > 0 && (
-                  <div className="bg-primary/5 border border-primary/20 rounded-spa p-3">
-                    <div className="flex items-center justify-between">
-                      <span className="font-body font-body-medium text-sm text-text-primary">
-                        Grand Total ({1 + selectedCount} treatments)
-                      </span>
-                      <span className="font-data font-data-medium text-base text-primary">
-                        NPR {combinedTotal.toLocaleString('en-IN')}
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-                {/* Payment status */}
-                <div className="flex items-center justify-between px-1">
-                  <span className="font-body font-body-normal text-xs text-text-secondary">Status</span>
-                  <span className={`font-body font-body-medium text-sm ${booking.paymentStatus === 'paid' ? 'text-success' : booking.paymentStatus === 'partial' ? 'text-warning' : 'text-warning'}`}>
-                    {booking.paymentStatus === 'paid' ? 'Paid' : booking.paymentStatus === 'partial' ? 'Partial' : 'Unpaid'}
-                  </span>
-                </div>
-
-                {canPay && (
-                  <Button
-                    variant="primary"
-                    onClick={() => setShowPaymentModal(true)}
-                    iconName="CreditCard"
-                    iconPosition="left"
-                    className="w-full sm:w-auto min-h-touch"
-                  >
-                    {selectedCount > 0 ? `Pay ${1 + selectedCount} Treatments` : 'Record Payment'}
-                  </Button>
-                )}
-                {booking.paymentStatus === 'paid' && (
-                  <div className="flex items-center space-x-2 px-3 py-2.5 rounded-spa bg-success/10 border border-success/20">
-                    <Icon name="CheckCircle" size={14} className="text-success shrink-0" />
-                    <span className="font-body font-body-normal text-xs sm:text-sm text-success">Payment has been recorded.</span>
-                  </div>
-                )}
-              </div>
-              );
-            })()}
-
-            {/* Extend Treatment — longer-duration variant panel */}
-            {showExtendPanel && (
-              <div ref={extendPanelRef} className="space-y-4 scroll-mt-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Icon name="Clock" size={18} className="text-primary" />
-                    <h3 className="font-heading font-heading-medium text-sm sm:text-base text-text-primary">
-                      Extend Treatment
-                    </h3>
-                  </div>
-                  <button
-                    onClick={() => setShowExtendPanel(false)}
-                    className="p-1.5 rounded-spa hover:bg-background spa-transition-fast text-text-secondary hover:text-text-primary"
-                  >
-                    <Icon name="X" size={16} />
-                  </button>
-                </div>
-
-                {extendError && (
-                  <div className="flex items-center gap-2 px-3 py-2 rounded-spa bg-error/10 border border-error/20">
-                    <Icon name="AlertCircle" size={14} className="text-error shrink-0" />
-                    <span className="font-body text-xs text-error">{extendError}</span>
-                  </div>
-                )}
-
-                <div className="space-y-2">
-                  {extendOptions.map(option => (
-                    <button
-                      key={option.id}
-                      onClick={() => handleExtendTreatment(option)}
-                      disabled={extendSubmitting}
-                      className="w-full flex items-center justify-between px-3 py-2.5 rounded-spa border border-border hover:border-primary/50 hover:bg-primary/5 spa-transition-fast text-left disabled:opacity-50"
-                    >
-                      <span className="font-body font-body-medium text-sm text-text-primary">
-                        {option.name} — {option.duration_minutes}min
-                      </span>
-                      <span className="font-data text-sm text-primary">NPR {option.price_npr}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Add Another Treatment / Rebook Form */}
-            {!showExtendPanel && newBookingMode && (
-              <div ref={newBookingPanelRef} className="space-y-4 scroll-mt-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Icon name={newBookingMode === 'rebook' ? 'CalendarClock' : 'PlusCircle'} size={18} className="text-primary" />
-                    <h3 className="font-heading font-heading-medium text-sm sm:text-base text-text-primary">
-                      {newBookingMode === 'rebook' ? `${rebookLabel} Treatment` : 'Add Another Treatment'}
-                    </h3>
-                  </div>
-                  <button
-                    onClick={() => setNewBookingMode(null)}
-                    className="p-1.5 rounded-spa hover:bg-background spa-transition-fast text-text-secondary hover:text-text-primary"
-                  >
-                    <Icon name="X" size={16} />
-                  </button>
-                </div>
-
-                <div className="bg-background/50 rounded-spa p-3 border border-border/50">
-                  <p className="font-body text-xs text-text-secondary">
-                    Customer: <span className="font-semibold text-text-primary">{booking.customerName}</span>
-                    {booking.customerPhone && <span className="ml-2">({booking.customerPhone})</span>}
-                  </p>
-                  {newBookingMode === 'rebook' && (
-                    <p className="font-body text-xs text-text-secondary mt-1">
-                      Same treatment: <span className="font-semibold text-text-primary">{booking.treatment}</span>
-                    </p>
-                  )}
-                </div>
-
-                {newBookingError && (
-                  <div className="flex items-center gap-2 px-3 py-2 rounded-spa bg-error/10 border border-error/20">
-                    <Icon name="AlertCircle" size={14} className="text-error shrink-0" />
-                    <span className="font-body text-xs text-error">{newBookingError}</span>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {/* Treatment — editable only for "add another treatment" */}
-                  {newBookingMode === 'add-treatment' && (
-                    <div className="sm:col-span-2">
-                      <label className="inline-block font-body font-body-medium text-xs text-text-secondary mb-1">Treatment *</label>
-                      <CustomSelect
-                        value={newBookingForm.treatmentId}
-                        onChange={(val) => setNewBookingForm(f => ({ ...f, treatmentId: val }))}
-                        options={treatments.map(s => ({ value: s.id, label: `${s.name} — ${s.duration_minutes}min — NPR ${s.price_npr}` }))}
-                        placeholder="Select treatment..."
-                        searchable
-                        size="sm"
-                      />
-                    </div>
-                  )}
-
-                  {/* Date */}
-                  <div>
-                    <label className="inline-block font-body font-body-medium text-xs text-text-secondary mb-1">Date *</label>
-                    <input
-                      type="date"
-                      value={newBookingForm.date}
-                      min={new Date().toISOString().slice(0, 10)}
-                      onChange={e => setNewBookingForm(f => ({ ...f, date: e.target.value }))}
-                      className={inputClasses}
-                    />
-                  </div>
-
-                  {/* Time */}
-                  <div>
-                    <label className="inline-block font-body font-body-medium text-xs text-text-secondary mb-1">Time *</label>
-                    <CustomSelect
-                      value={newBookingForm.startTime}
-                      onChange={(val) => setNewBookingForm(f => ({ ...f, startTime: val }))}
-                      options={timeOptions.map(t => ({ value: t, label: format12h(t) }))}
-                      placeholder="Select time..."
-                      searchable
-                      size="sm"
-                    />
-                  </div>
-
-                  {/* Dentist */}
-                  <div>
-                    <label className="inline-block font-body font-body-medium text-xs text-text-secondary mb-1">Dentist</label>
-                    <CustomSelect
-                      value={newBookingForm.dentistId}
-                      onChange={(val) => setNewBookingForm(f => ({ ...f, dentistId: val }))}
-                      options={[{ value: '', label: 'Any available' }, ...dentists.map(t => ({ value: t.id, label: t.name }))]}
-                      placeholder="Any available"
-                      size="sm"
-                    />
-                  </div>
-
-                  {/* Chair */}
-                  <div>
-                    <label className="inline-block font-body font-body-medium text-xs text-text-secondary mb-1">Chair</label>
-                    <CustomSelect
-                      value={newBookingForm.chairId}
-                      onChange={(val) => setNewBookingForm(f => ({ ...f, chairId: val }))}
-                      options={[{ value: '', label: 'Any available' }, ...chairs.map(r => ({ value: r.id, label: r.name }))]}
-                      placeholder="Any available"
-                      size="sm"
-                    />
-                  </div>
-                </div>
-
-                <BlockOverlapWarning message={newBookingBlockMsg} />
-
-                <div className="flex items-center justify-end gap-2 pt-2">
-                  <Button variant="outline" onClick={() => setNewBookingMode(null)} className="min-h-touch sm:min-h-0">
-                    Cancel
-                  </Button>
-                  <Button
-                    variant="primary"
-                    onClick={handleNewBookingSubmit}
-                    loading={newBookingSubmitting}
-                    disabled={!!newBookingBlockMsg}
-                    className="min-h-touch sm:min-h-0"
-                  >
-                    {newBookingMode === 'rebook' ? rebookLabel : 'Create Booking'}
-                  </Button>
-                </div>
-              </div>
-            )}
+            <ExtendAndNewBookingPanels ctx={ctx} />
           </div>
 
     </>
