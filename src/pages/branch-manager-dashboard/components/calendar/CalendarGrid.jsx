@@ -1414,21 +1414,7 @@ const CalendarGrid = ({
             />
             );
           })()}
-          {!layout.badge && !!onEmptySlotClick && (
-            <button
-              type="button"
-              title="Add booking at this time"
-              className="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-primary text-white shadow-spa-resting flex items-center justify-center opacity-0 group-hover:opacity-100 spa-transition-fast z-dropdown hover:bg-primary/90"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (activeDragId) return;
-                const [h, m] = cluster[0].startTime.split(':').map(Number);
-                onEmptySlotClick({ day, colId: col.id, colName: col.name, colType: col.type, hour: h, minute: m, clientX: e.clientX, clientY: e.clientY });
-              }}
-            >
-              <Icon name="Plus" size={12} />
-            </button>
-          )}
+          {/* No "+" over a card: adding a booking is a click on the empty slot (board rule). */}
         </div>
       );
     });

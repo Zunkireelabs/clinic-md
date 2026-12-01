@@ -182,7 +182,7 @@ export function BookingHoverContent({ booking, draggable }) {
       )}
       <div className="flex items-center justify-between gap-2 pt-2 text-[13px]" style={{ borderTop: '1px solid rgba(0,0,0,0.08)' }}>
         <span className="tabular-nums">{[amount != null ? npr(amount) : null, paidText].filter(Boolean).join(' · ')}{booking.discountAmount > 0 ? ` · −${npr(booking.discountAmount)} discount` : ''}{prev?.amount > 0 ? ` · prev. due ${npr(prev.amount)}` : ''}</span>
-        {openChart && <button type="button" onClick={openChart} className="shrink-0 font-medium text-primary hover:underline">Open chart</button>}
+        {openChart && <button type="button" onClick={openChart} className="shrink-0 font-medium text-text-primary underline underline-offset-2 hover:no-underline">Open chart</button>}
       </div>
       <div className="text-xs text-text-secondary">{[booking.bookingNumber, !touch ? (draggable ? 'Drag to move · Click for details' : 'Click for details') : null].filter(Boolean).join(' · ')}</div>
     </div>

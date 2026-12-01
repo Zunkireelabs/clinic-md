@@ -137,7 +137,7 @@ const OverflowBadge = ({ count, bookings, style, expandedStyle, onBookingClick, 
 
   return (
     <div
-      className="absolute overflow-hidden border-2 border-primary/40 bg-background/80 rounded-sm flex flex-col z-dropdown"
+      className="absolute overflow-hidden border border-border bg-background/80 rounded-sm flex flex-col z-dropdown"
       data-overflow-booking-ids={(bookings || []).map(b => b.bookingId || b.id).join(' ')}
       style={style}
     >
@@ -145,7 +145,7 @@ const OverflowBadge = ({ count, bookings, style, expandedStyle, onBookingClick, 
         <button
           type="button"
           title="Add booking at this time"
-          className="shrink-0 flex items-center justify-center border-b border-primary/30 bg-primary/10 text-primary hover:bg-primary hover:text-white spa-transition-fast"
+          className="shrink-0 flex items-center justify-center border-b border-border bg-surface text-text-primary hover:bg-[#e2e2e2] spa-transition-fast"
           style={{ height: 18 }}
           onClick={(e) => {
             e.stopPropagation();
