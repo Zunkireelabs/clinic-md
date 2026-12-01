@@ -1,11 +1,11 @@
 -- migration-041-check-in-history (CMD-216, step 1 of the calendar port, CMD-154). Needs 012 (action layer: _act_resolve / _act_in_scope / _act_finish, action_log) and
--- 011 (is_my_booking, practitioner role). Claimed on CMD-154. NOT applied to production: apply it BEFORE the code that needs it reaches main (the panel hides Check in and
+-- 025 (_home_today), 011 (is_my_booking, practitioner role). Claimed on CMD-154. NOT applied to production: apply it BEFORE the code that needs it reaches main (the panel hides Check in and
 -- History when these functions are absent). Rollback: migration-041-rollback.sql (drops bookings.arrived_at: the arrival times are lost).
 --
 -- 1. bookings.arrived_at: when the PATIENT reached the front desk. Nullable timestamptz, no new status: "arrived" is derived (status Confirmed AND arrived_at set), so the
 --    status enum, payments, dues and reports are untouched. NOT staff attendance (CMD-196 attendance / dentist_attendance record when the clinic's own people clock in).
 -- 2. act_booking_check_in(p_booking): front desk records the arrival. staff, manager, admin only (their branches; the owner anywhere in the org). admin_viewer, practitioners,
---    agents and the service role are refused. Only a Confirmed booking on an open day. Doing it twice is ok and changes nothing (no second log row of work, no undo).
+--    agents and the service role are refused. Only a Confirmed booking dated today (Kathmandu, _home_today()) on an open day. Doing it twice is ok and changes nothing (no second log row of work, no undo).
 --    The log row is 'booking.check_in'; undo is act_booking_check_in_undo (not act_undo: act_undo is untouched).
 -- 3. act_booking_check_in_undo(p_booking): clears arrived_at while the booking is still Confirmed (once the visit starts it is a fact, not a mistake). Stamps the check-in's
 --    action_log row as undone, like act_undo does. Logged as 'booking.check_in_undo'.
@@ -44,6 +44,9 @@ BEGIN
   END IF;
   IF b.status <> 'Confirmed' THEN
     RETURN public._act_finish(ctx, 'booking.check_in', v_org, b.branch_id, v_inputs, false, NULL, 'NOT_CONFIRMED', 'Only a Confirmed booking can be checked in.', p_booking, NULL);
+  END IF;
+  IF b.date <> public._home_today() THEN   -- Kathmandu date, never current_date
+    RETURN public._act_finish(ctx, 'booking.check_in', v_org, b.branch_id, v_inputs, false, NULL, 'NOT_TODAY', 'Only today''s bookings can be checked in.', p_booking, NULL);
   END IF;
   IF b.arrived_at IS NOT NULL THEN
     RETURN public._act_finish(ctx, 'booking.check_in', v_org, b.branch_id, v_inputs, true,

@@ -6246,7 +6246,7 @@ DO $ci$
 DECLARE
   oa uuid; ob uuid; a1 uuid; a2 uuid; tr uuid; cu uuid; dci uuid; dci2 uuid; u_staff uuid; u_adm uuid; u_mgr uuid;
   u_p1 uuid := gen_random_uuid(); u_p2 uuid := gen_random_uuid(); u_s2 uuid := gen_random_uuid(); sfx text := substr(replace(gen_random_uuid()::text, '-', ''), 1, 8);
-  c1 uuid; c2 uuid; c3 uuid; c4 uuid; c5 uuid; c6 uuid; c7 uuid; bk record; x_id uuid; r jsonb; r2 jsonb; n int; at1 timestamptz;
+  c1 uuid; c2 uuid; c3 uuid; c4 uuid; c5 uuid; c6 uuid; c7 uuid; c8 uuid; c9 uuid; bk record; x_id uuid; r jsonb; r2 jsonb; n int; at1 timestamptz;
 BEGIN
   IF to_regprocedure('public.act_booking_check_in(uuid,jsonb)') IS NULL OR to_regprocedure('public.booking_history(uuid)') IS NULL THEN
     INSERT INTO t_res VALUES ('CHECKIN', '-', 'migration-041 checks', 'INFO', 'skipped: 041 not applied'); RETURN;
@@ -6272,15 +6272,20 @@ BEGIN
     (u_s2, 'rls-ci3-' || sfx || '@test.invalid', 'CI front desk A2', 'staff', a2, oa, true, NULL);
   INSERT INTO t_actor VALUES ('ci_p1', u_p1, oa, 'authenticated'), ('ci_p2', u_p2, oa, 'authenticated'), ('ci_staff_a2', u_s2, oa, 'authenticated');
 
-  -- bookings, one per day: c1 Confirmed, c2 Pending, c3 Confirmed with Dr CI one, c4 Completed, c5 Confirmed on a closed day, c6 and c7 Confirmed (manager, owner)
-  FOR bk IN SELECT * FROM (VALUES ('c1', '2031-03-01', 'Confirmed', NULL::uuid, false), ('c2', '2031-03-02', 'Pending', NULL, false), ('c3', '2031-03-03', 'Confirmed', dci, false),
-      ('c4', '2031-03-04', 'Completed', NULL, false), ('c5', '2031-03-05', 'Confirmed', NULL, true), ('c6', '2031-03-06', 'Confirmed', NULL, false), ('c7', '2031-03-07', 'Confirmed', NULL, false)) v(k, dt, st, den, lk) LOOP
+  -- bookings (check in is today-only, Kathmandu): c1..c7 today at different hours, c8 next week, c9 yesterday.
+  -- c1 Confirmed, c2 Pending, c3 Confirmed with Dr CI one, c4 Completed, c5 Confirmed on a closed day, c6 and c7 Confirmed (manager, owner), c8 and c9 Confirmed
+  FOR bk IN SELECT * FROM (VALUES ('c1', 0, 9, 'Confirmed', NULL::uuid, false), ('c2', 0, 10, 'Pending', NULL, false), ('c3', 0, 11, 'Confirmed', dci, false),
+      ('c4', 0, 12, 'Completed', NULL, false), ('c5', 0, 13, 'Confirmed', NULL, true), ('c6', 0, 14, 'Confirmed', NULL, false), ('c7', 0, 15, 'Confirmed', NULL, false),
+      ('c8', 7, 9, 'Confirmed', NULL, false), ('c9', -1, 9, 'Confirmed', NULL, false)) v(k, off, hh, st, den, lk) LOOP
     INSERT INTO bookings (branch_id, treatment_id, customer_id, customer_name, date, start_time, end_time, start_datetime, end_datetime, base_amount, final_amount, status, dentist_id, payment_status)
-      VALUES (a1, tr, cu, 'Cust CI', bk.dt::date, '10:00', '10:30', (bk.dt || ' 10:00+00')::timestamptz, (bk.dt || ' 10:30+00')::timestamptz, 1000, 1000, bk.st::booking_status, bk.den, 'unpaid')
+      VALUES (a1, tr, cu, 'Cust CI', public._home_today() + bk.off, make_time(bk.hh, 0, 0), make_time(bk.hh, 30, 0),
+              ((public._home_today() + bk.off)::text || ' ' || lpad(bk.hh::text, 2, '0') || ':00+05:45')::timestamptz, ((public._home_today() + bk.off)::text || ' ' || lpad(bk.hh::text, 2, '0') || ':30+05:45')::timestamptz,
+              1000, 1000, bk.st::booking_status, bk.den, 'unpaid')
       RETURNING id INTO x_id;
     IF bk.den IS NOT NULL THEN INSERT INTO booking_dentists (booking_id, dentist_id) VALUES (x_id, bk.den); END IF;
     IF bk.lk THEN UPDATE bookings SET is_locked = true WHERE id = x_id; END IF;
-    CASE bk.k WHEN 'c1' THEN c1 := x_id; WHEN 'c2' THEN c2 := x_id; WHEN 'c3' THEN c3 := x_id; WHEN 'c4' THEN c4 := x_id; WHEN 'c5' THEN c5 := x_id; WHEN 'c6' THEN c6 := x_id; WHEN 'c7' THEN c7 := x_id; END CASE;
+    CASE bk.k WHEN 'c1' THEN c1 := x_id; WHEN 'c2' THEN c2 := x_id; WHEN 'c3' THEN c3 := x_id; WHEN 'c4' THEN c4 := x_id; WHEN 'c5' THEN c5 := x_id; WHEN 'c6' THEN c6 := x_id; WHEN 'c7' THEN c7 := x_id;
+                WHEN 'c8' THEN c8 := x_id; WHEN 'c9' THEN c9 := x_id; END CASE;
   END LOOP;
 
   PERFORM pg_temp.ci_chk('the column: bookings.arrived_at is a nullable timestamptz, null for every existing row',
@@ -6298,6 +6303,10 @@ BEGIN
   PERFORM pg_temp.ci_chk('check in: again -> ok, already_checked_in, arrived_at unchanged', pg_temp.act_code(r2) = 'ok' AND (r2 #>> '{data,already_checked_in}')::boolean AND (SELECT arrived_at = at1 FROM bookings WHERE id = c1), r2::text);
   r2 := pg_temp.act_run('staff', format('SELECT public.act_booking_check_in(%L)', c2));
   PERFORM pg_temp.ci_chk('check in: a Pending booking -> NOT_CONFIRMED, arrived_at stays null', pg_temp.act_code(r2) = 'NOT_CONFIRMED' AND (SELECT arrived_at IS NULL FROM bookings WHERE id = c2), r2::text);
+  r2 := pg_temp.act_run('staff', format('SELECT public.act_booking_check_in(%L)', c8));
+  PERFORM pg_temp.ci_chk('check in: a Confirmed booking next week -> NOT_TODAY, arrived_at stays null', pg_temp.act_code(r2) = 'NOT_TODAY' AND (SELECT arrived_at IS NULL FROM bookings WHERE id = c8), r2::text);
+  r2 := pg_temp.act_run('staff', format('SELECT public.act_booking_check_in(%L)', c9));
+  PERFORM pg_temp.ci_chk('check in: a Confirmed booking from yesterday -> NOT_TODAY, arrived_at stays null', pg_temp.act_code(r2) = 'NOT_TODAY' AND (SELECT arrived_at IS NULL FROM bookings WHERE id = c9), r2::text);
   r2 := pg_temp.act_run('staff', format('SELECT public.act_booking_check_in(%L)', c4));
   PERFORM pg_temp.ci_chk('check in: a Completed booking -> NOT_CONFIRMED', pg_temp.act_code(r2) = 'NOT_CONFIRMED' AND (SELECT arrived_at IS NULL FROM bookings WHERE id = c4), r2::text);
   r2 := pg_temp.act_run('staff', format('SELECT public.act_booking_check_in(%L)', c5));
