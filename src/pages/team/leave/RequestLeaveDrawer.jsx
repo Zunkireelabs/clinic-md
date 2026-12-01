@@ -81,7 +81,7 @@ export default function RequestLeaveDrawer({ isOpen, onClose, onDone, forSomeone
         {forSomeone ? <Selector label="Person" options={options} value={person} onChange={setPerson} hasSearch placeholder="Choose a person" /> : null}
         <Selector label="Kind" options={KINDS} value={kind} onChange={(v) => v && setKind(v)} />
         <Selector label="Part of a day" options={PARTS} value={part} onChange={(v) => v && setPart(v)} />
-        <HStack gap={3}>
+        <HStack gap={3} wrap="wrap">
           <DateInput label={isHalf ? 'Day' : 'From'} value={from} onChange={setFrom} min={forSomeone ? todayISO(31) : todayISO()} />
           {isHalf ? null : <DateInput label="To" value={to} onChange={setTo} min={from || (forSomeone ? todayISO(31) : todayISO())} />}
         </HStack>

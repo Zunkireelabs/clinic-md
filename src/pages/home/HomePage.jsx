@@ -206,7 +206,7 @@ export default function HomePage() {
   const role = homeRole(profile?.role);
   const home = useHomeData(branchId, role === 'owner', role === 'manager');
   const now = useMemo(() => new Date(), []);
-  const attention = role === 'manager' ? notCheckedIn(home.team.data) : []; // a failed team_day only drops these cards and the badges, never another section
+  const attention = role === 'manager' ? notCheckedIn(home.team.data).filter((t) => t.user_id !== profile?.id) : []; // own row never nags; a failed team_day only drops these cards and the badges, never another section
   const needsCount = home.needsYou.data ? home.needsYou.data.length + attention.length : null;
   const line = countLine({ role, now, counts: home.counts.data, needsCount, branchName });
   const num = home.number.data ? numberLabel(role, home.number.data, isOverall) : null;
