@@ -16,14 +16,14 @@ function to12h(timeStr) {
   return `${h12}:${String(m).padStart(2, '0')}${period}`;
 }
 
-// Compact 12h range: "2:30–3:15pm", or "11:30am–12:15pm" when the period differs
+// Board range: "2:30–3:15 pm", or "11:30 am–12:15 pm" when the period differs
 function compactRange12h(startStr, endStr) {
   if (!startStr) return '';
-  const start = to12h(startStr);
+  const spaced = (t) => t.replace(/(am|pm)$/, ' $1');
+  const start = spaced(to12h(startStr));
   if (!endStr) return start;
-  const end = to12h(endStr);
-  const sp = start.slice(-2);
-  return sp === end.slice(-2) ? `${start.slice(0, -2)}–${end}` : `${start}–${end}`;
+  const end = spaced(to12h(endStr));
+  return start.slice(-2) === end.slice(-2) ? `${start.slice(0, -3)}–${end}` : `${start}–${end}`;
 }
 
 // Statuses that cannot be dragged (terminal states)
@@ -148,6 +148,8 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'dentist', 
   const hasNotes = !!(booking.specialRequests || booking.patientNotes);
   const showNotesIcon = hasNotes && !alert; // an alert chip replaces the notes icon
   const TONE = { green: '#00490b', yellow: '#4b3900', gray: '#474747', plain: 'inherit' };
+  // Board: a booking with no practitioner (the Unassigned column) is a dashed yellow card that says what to do.
+  const isUnassignedCard = !booking.dentistId && !booking.isShared;
   const agentMark = booking.agentMark && ['Confirmed', 'Completed'].includes(booking.status) && (
     <span aria-label="Confirmed by the Follow-up agent" title="Confirmed by the Follow-up agent" className="shrink-0 w-[18px] h-[18px] rounded-full inline-flex items-center justify-center" style={{ background: '#F1EAFF', color: '#5A1FCF' }}><Icon name="Sparkle" size={11} /></span>
   );
@@ -183,8 +185,8 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'dentist', 
         ...(isResizing && resizeDir === 'bottom' ? { height: Math.max((style?.height || 60) + resizeDelta, 20), zIndex: 9999 } : {}),
         ...(isResizing && resizeDir === 'top' ? { top: (style?.top || 0) + resizeDelta, height: Math.max((style?.height || 60) - resizeDelta, 20), zIndex: 9999 } : {}),
         // Board card: white, 1px line, no status bar (the status reads in the text line). Secondary copies of a shared booking are a touch lighter.
-        backgroundColor: booking._isFaded ? '#fafafa' : '#ffffff',
-        border: isPanelSelected ? '2px solid #1b1b1b' : over > 0 ? '1px solid #8a5a00' : '1px solid rgba(0,0,0,0.14)',
+        backgroundColor: isUnassignedCard ? '#fff8e1' : booking._isFaded ? '#fafafa' : '#ffffff',
+        border: isPanelSelected ? '2px solid #1b1b1b' : isUnassignedCard ? '1px dashed #4b3900' : over > 0 ? '1px solid #8a5a00' : '1px solid rgba(0,0,0,0.14)',
         opacity: isDragging ? 0.3 : booking.status === 'Completed' ? 0.55 : 1,
         // Linked highlight (all copies of the hovered/focused/open shared booking); the panel border wins on the open card.
         ...(isLinkedActive && !isPanelSelected && !isDragging ? { outline: '1.5px solid #1b1b1b', outlineOffset: 1 } : {}),
@@ -228,6 +230,13 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'dentist', 
             </div>
             {chips && cardHeight >= 40 && <div className="flex items-center gap-1 min-w-0">{chips}</div>}
           </div>
+        ) : isUnassignedCard ? (
+          <>
+            <div className="font-data text-[11px] leading-[13px] text-text-secondary shrink-0">{rangeLabel}</div>
+            <div className="font-body font-semibold text-[13px] leading-[15px] text-text-primary truncate shrink-0">{booking.customerName}</div>
+            <div className="font-body text-xs leading-[14px] text-text-secondary truncate shrink-0">{booking.treatmentName}</div>
+            <div className="text-[11px] font-semibold leading-[13px] truncate shrink-0" style={{ color: '#4b3900' }}>{booking.createdByName ? 'No practitioner' : 'Booked online'} · assign</div>
+          </>
         ) : (
           <>
             <div className="flex items-center gap-1.5 min-w-0 shrink-0">

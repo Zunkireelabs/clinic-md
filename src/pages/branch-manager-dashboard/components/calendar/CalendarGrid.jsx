@@ -7,6 +7,7 @@ import Icon from '../../../../components/AppIcon';
 import CalendarBookingCard from './CalendarBookingCard';
 import { BookingHoverLayer, useHoverCardBookingId } from './BookingHoverCard';
 import { to12h, toKathmanduParts, addDays } from './calendarDates';
+import { time12 } from './calendarChrome';
 import SharedBookingLines from './SharedBookingLines';
 import OverflowBadge from './OverflowBadge';
 import ManualBlockOverlay from './ManualBlockOverlay';
@@ -1295,7 +1296,7 @@ const CalendarGrid = ({
         {nw?.before && <div aria-hidden="true" className="absolute inset-x-0 pointer-events-none" style={{ top: 0, height: timeToTop(`${nw.before}:00`), backgroundImage: HATCH }} />}
         {nw?.after && (
           <div className="absolute inset-x-0 pointer-events-none" style={{ top: timeToTop(`${nw.after}:00`), bottom: 0, backgroundImage: HATCH }}>
-            <span className="absolute top-2 left-2 text-[11px] text-text-secondary">Not working after {to12h(nw.after)}</span>
+            <span className="absolute top-2 left-2 text-[11px] text-text-secondary">Not working after {time12(nw.after)}</span>
           </div>
         )}
         {col.lunch && (

@@ -7,13 +7,13 @@ vi.mock('@dnd-kit/core', () => ({ useDraggable: () => ({ attributes: {}, listene
 vi.mock('./BookingHoverCard', () => ({ HOVER_CARD_ID: 'h', useBookingHover: () => ({ ref: { current: null }, handlers: {}, open: false, hideNow() {} }) }));
 const { default: Card } = await import('./CalendarBookingCard');
 
-const b = (o) => ({ id: 'b1', bookingId: 'b1', customerName: 'Suman Khadka', status: 'Confirmed', paymentStatus: 'unpaid', date: '2099-01-01', startTime: '12:15:00', endTime: '13:00:00', treatmentName: 'Extraction', ...o });
+const b = (o) => ({ id: 'b1', bookingId: 'b1', dentistId: 'd1', customerName: 'Suman Khadka', status: 'Confirmed', paymentStatus: 'unpaid', date: '2099-01-01', startTime: '12:15:00', endTime: '13:00:00', treatmentName: 'Extraction', ...o });
 const html = (booking, h = 90) => renderToStaticMarkup(<Card booking={booking} style={{ top: 0, height: h }} onClick={() => {}} />);
 
 describe('CalendarBookingCard', () => {
   it('tall card: range · treatment and a status line', () => {
     const out = html(b());
-    expect(out).toContain('12:15–1:00pm · Extraction');
+    expect(out).toContain('12:15–1:00 pm · Extraction');
     expect(out).toContain('>Confirmed<');
   });
   it('Arrived replaces Confirmed once checked in; Pending reads Not confirmed', () => {
@@ -36,5 +36,10 @@ describe('CalendarBookingCard', () => {
     const out = html(b(), 30);
     expect(out).not.toContain('>Confirmed<');
     expect(out).toContain('Suman Khadka');
+  });
+  it('no practitioner: the dashed yellow card that says what to do', () => {
+    const out = html(b({ dentistId: null }));
+    expect(out).toContain('dashed'); expect(out).toContain('Booked online · assign'); expect(out).toContain('12:15–1:00 pm');
+    expect(html(b({ dentistId: null, createdByName: 'Anita' }))).toContain('No practitioner · assign');
   });
 });

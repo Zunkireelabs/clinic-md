@@ -69,16 +69,16 @@ const CalendarToolbar = ({
           onClick={goToday}
           title="Today (T)"
           aria-keyshortcuts="t"
-          className={`${ctl} px-3 mr-1 text-text-primary hover:bg-black/10`}
+          className={`${ctl} px-2.5 mr-0.5 text-text-primary hover:bg-black/10`}
           style={{ background: 'rgba(0,0,0,0.06)' }}
         >
           Today
         </button>
-        <button onClick={goPrev} className={`${ctl} w-9 flex items-center justify-center text-[#474747] hover:bg-black/5`} aria-label="Previous"
+        <button onClick={goPrev} className={`${ctl} w-8 flex items-center justify-center text-[#474747] hover:bg-black/5`} aria-label="Previous"
           title={viewMode === '4day' ? 'Previous 4 days (J or ←)' : 'Previous day (J or ←)'} aria-keyshortcuts="j ArrowLeft">
           <Icon name="ChevronLeft" size={18} />
         </button>
-        <button onClick={goNext} className={`${ctl} w-9 flex items-center justify-center text-[#474747] hover:bg-black/5`} aria-label="Next"
+        <button onClick={goNext} className={`${ctl} w-8 flex items-center justify-center text-[#474747] hover:bg-black/5`} aria-label="Next"
           title={viewMode === '4day' ? 'Next 4 days (K or →)' : 'Next day (K or →)'} aria-keyshortcuts="k ArrowRight">
           <Icon name="ChevronRight" size={18} />
         </button>
@@ -101,12 +101,12 @@ const CalendarToolbar = ({
       </div>
 
       {/* Right */}
-      <div className="flex flex-wrap items-center gap-2 ml-auto">
+      <div className="flex flex-wrap items-center gap-1.5 ml-auto">
         {/* By practitioner / By chair */}
         {enableChairs && (
           <div className="relative" ref={groupRef}>
             <button type="button" onClick={() => setGroupOpen(prev => !prev)} aria-haspopup="listbox" aria-expanded={groupOpen}
-              className={`${ctl} inline-flex items-center gap-1.5 px-3 bg-surface text-text-primary whitespace-nowrap`} style={{ border: `1px solid ${LINE}` }}>
+              className={`${ctl} inline-flex items-center gap-1.5 px-2.5 bg-surface text-text-primary whitespace-nowrap`} style={{ border: `1px solid ${LINE}` }}>
               {columnMode === 'chair' ? `By ${locationLabel.toLowerCase()}` : 'By practitioner'}
               <Icon name="ChevronDown" size={14} />
             </button>
@@ -127,7 +127,7 @@ const CalendarToolbar = ({
         {columnMode === 'dentist' && (
           <div className="relative" ref={filterRef}>
             <button type="button" onClick={() => setFilterOpen(prev => !prev)} aria-haspopup="dialog" aria-expanded={filterOpen}
-              className={`${ctl} inline-flex items-center gap-1.5 px-3 bg-surface text-text-primary whitespace-nowrap`} style={{ border: `1px solid ${filterCount ? '#1b1b1b' : LINE}` }}>
+              className={`${ctl} inline-flex items-center gap-1.5 px-2.5 bg-surface text-text-primary whitespace-nowrap`} style={{ border: `1px solid ${filterCount ? '#1b1b1b' : LINE}` }}>
               <Icon name="Filter" size={16} />
               <span className="hidden sm:inline">{filterLabel}</span>
               <Icon name="ChevronDown" size={14} />
@@ -177,7 +177,7 @@ const CalendarToolbar = ({
                 aria-pressed={on}
                 title={v.key === 'day' ? 'Day view (D)' : v.key === '4day' ? '4-Day view (F)' : `${v.label} view: coming soon`}
                 aria-keyshortcuts={v.key === 'day' ? 'd' : v.key === '4day' ? 'f' : undefined}
-                className="h-8 px-3 rounded-[8px] text-[14px] font-body font-medium whitespace-nowrap spa-transition-fast"
+                className="h-8 px-2 rounded-[8px] text-[14px] font-body font-medium whitespace-nowrap spa-transition-fast"
                 style={{ background: on ? '#fff' : 'transparent', boxShadow: on ? '0 1px 2px rgba(0,0,0,0.12)' : 'none', color: on ? '#000' : '#474747' }}
               >
                 {v.label}
@@ -188,7 +188,7 @@ const CalendarToolbar = ({
 
         {/* ⋯ : who is away + shortcuts */}
         <div className="relative" ref={tipRef}>
-          <button type="button" onClick={() => setTipOpen(prev => !prev)} className={`${ctl} w-9 flex items-center justify-center text-[#474747] hover:bg-black/5`}
+          <button type="button" onClick={() => setTipOpen(prev => !prev)} className={`${ctl} w-8 flex items-center justify-center text-[#474747] hover:bg-black/5`}
             aria-label="Calendar options: shortcuts and drag-and-drop tips" title="Shortcuts (?)" aria-keyshortcuts="?" aria-expanded={tipOpen}>
             <Icon name="MoreHorizontal" size={18} />
           </button>
@@ -235,7 +235,7 @@ const CalendarToolbar = ({
 
         {onNewBooking ? (
           <button type="button" onClick={onNewBooking} title="New booking (N)" aria-keyshortcuts="n"
-            className={`${ctl} inline-flex items-center gap-1.5 px-3 text-white whitespace-nowrap hover:opacity-90`} style={{ background: '#1b1b1b' }}>
+            className={`${ctl} inline-flex items-center gap-1.5 px-2.5 text-white whitespace-nowrap hover:opacity-90`} style={{ background: '#1b1b1b' }}>
             <Icon name="Plus" size={16} />
             New booking
           </button>

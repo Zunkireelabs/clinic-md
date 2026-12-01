@@ -46,3 +46,16 @@ export const AgentsPausedBanner = () => (
     <a href="#" onClick={(e) => e.preventDefault()} className="shrink-0 whitespace-nowrap font-semibold" style={{ color: '#4b3900' }}>Details</a>
   </div>
 );
+
+// Board CalFrontDeskEmpty: a closed day replaces the grid. There is no open-days data yet, so this only shows with demo data (Saturdays).
+export const ClosedDayCard = ({ label, closedText, nextLabel, onNext, onHours }) => (
+  <div role="status" className="rounded-xl bg-surface px-5 py-12 text-center" style={{ border: `1px solid ${LINE}` }}>
+    <span className="mx-auto mb-3 w-10 h-10 rounded-full flex items-center justify-center" style={{ background: '#e2e2e2' }}><Icon name="Calendar" size={18} /></span>
+    <h3 className="text-[15px] font-semibold text-text-primary mb-1.5">No bookings on {label}</h3>
+    <p className="text-sm text-text-secondary mb-4 max-w-sm mx-auto leading-snug">{closedText}</p>
+    <div className="flex items-center justify-center gap-2">
+      <button type="button" onClick={onNext} className="h-9 px-3 rounded-[10px] text-sm font-medium text-text-primary" style={{ background: 'rgba(0,0,0,0.06)' }}>{nextLabel}</button>
+      <button type="button" onClick={onHours} className="h-9 px-3 rounded-[10px] text-sm font-medium text-text-primary hover:bg-black/5">Change opening hours</button>
+    </div>
+  </div>
+);

@@ -12,7 +12,7 @@ const html = (booking, path = '/acme') => renderToStaticMarkup(
 describe('BookingHoverContent', () => {
   it('board content: status, range · treatment, dentist · chair, price + paid state, number, hint', () => {
     const out = html(b());
-    for (const t of ['Suman Khadka', 'Confirmed', '12:15–1:00pm · Extraction', 'Dr. Ritu Joshi · Chair 2', 'NPR 3,500', 'Unpaid', 'BK-1', 'Drag to move · Click for details']) expect(out).toContain(t);
+    for (const t of ['Suman Khadka', 'Confirmed', '12:15–1:00 pm · Extraction', 'Dr. Ritu Joshi · Chair 2', 'NPR 3,500', 'not paid', 'BK-1', 'Drag to move · Click for details']) expect(out).toContain(t);
   });
   it('alert chips show only when the patient has alerts', () => {
     expect(html(b())).not.toContain('Alerts on the patient');

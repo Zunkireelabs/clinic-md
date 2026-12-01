@@ -64,3 +64,12 @@ describe('AttentionStrip demo items', () => {
     expect(renderToStaticMarkup(<CalendarLegend canCreate agentEntry />)).toContain('Confirmed or booked by an agent');
   });
 });
+
+import { ClosedDayCard, AgentsPausedBanner } from './CalendarStates';
+describe('closed day and paused banner', () => {
+  it('closed card: board copy and both actions', () => {
+    const out = renderToStaticMarkup(<ClosedDayCard label="Saturday 28 November" closedText="This branch is closed on Saturdays." nextLabel="Go to Monday" onNext={noop} onHours={noop} />);
+    expect(out).toContain('No bookings on Saturday 28 November'); expect(out).toContain('Go to Monday'); expect(out).toContain('Change opening hours');
+  });
+  it('paused banner copy', () => { expect(renderToStaticMarkup(<AgentsPausedBanner />)).toContain('Agents are paused.'); });
+});

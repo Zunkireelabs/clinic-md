@@ -13,7 +13,7 @@ import CalendarGrid from './CalendarGrid';
 import CalendarToolbar from './CalendarToolbar';
 import AttentionStrip from './AttentionStrip';
 import CalendarLegend from './CalendarLegend';
-import { CalendarSkeleton, CalendarError, EmptyDayNote, AgentsPausedBanner } from './CalendarStates';
+import { CalendarSkeleton, CalendarError, EmptyDayNote, AgentsPausedBanner, ClosedDayCard } from './CalendarStates';
 import { isDemoOn, withDemo, demoAgentsPaused } from './calendarDemo';
 import { attentionCounts, calendarViewState } from './calendarChrome';
 import DragPreviewOverlay from './DragPreviewOverlay';
@@ -183,6 +183,8 @@ const OperationalCalendar = ({ branchId }) => {
   const attention = useMemo(() => attentionCounts(calendarData?.bookings, attentionDate), [calendarData?.bookings, attentionDate]);
   const viewState = calendarViewState({ error, calendarData });
   const isPractitioner = profile?.role === 'practitioner';
+  // Demo only: Saturdays are closed (no open-days data exists yet), so the board's closed-day card can be seen.
+  const closedDay = demoOn && viewMode === 'day' && new Date(`${currentDate}T00:00:00`).getDay() === 6;
 
   // Assign: open the booking's panel (same path as the deep link), jumping to its day first.
   const openBookingById = (id) => fetchBookingById(id).then(({ data }) => {
@@ -240,7 +242,7 @@ const OperationalCalendar = ({ branchId }) => {
       >
         <div className="bg-[#f1f1f1] overflow-clip flex flex-col h-full">
           {agentsPaused && <AgentsPausedBanner />}
-          <div className="flex flex-col flex-1 min-h-0 px-4 md:px-8 pt-6 pb-8 gap-6">
+          <div className="flex flex-col flex-1 min-h-0 px-4 pt-6 pb-8 gap-6">
           <CalendarToolbar
             staffLabel={staffLabel}
             staffLabelPlural={staffLabelPlural}
@@ -272,7 +274,7 @@ const OperationalCalendar = ({ branchId }) => {
             branchId={branchId}
           />
 
-          <AttentionStrip
+          {!closedDay && <AttentionStrip
             counts={attention}
             late={calendarData?.demo?.late || null}
             askedTwice={!!calendarData?.demo?.askedTwice}
@@ -282,14 +284,22 @@ const OperationalCalendar = ({ branchId }) => {
             onAssign={openBookingById}
             onSeeWho={handleSeeWho}
             onLateAction={() => showToast('Demo only: the running-late message is not built yet.', 'info')}
-          />
-          {viewState === 'empty' && <EmptyDayNote label={viewMode === '4day' ? 'in these 4 days' : currentDate === today ? 'today' : 'on this day'} />}
+          />}
+          {!closedDay && viewState === 'empty' && <EmptyDayNote label={viewMode === '4day' ? 'in these 4 days' : currentDate === today ? 'today' : 'on this day'} />}
 
           {/* Main content area: Grid */}
           <div className="flex flex-1 min-h-0 overflow-clip">
             {/* Calendar grid */}
-            <div className={`flex-1 min-w-0 overflow-x-auto md:overflow-clip ${viewState === 'ready' || viewState === 'empty' ? 'rounded-xl border border-black/[0.08] bg-surface' : ''}`}>
-              {viewState === 'error' ? (
+            <div className={`flex-1 min-w-0 overflow-x-auto md:overflow-clip ${!closedDay && (viewState === 'ready' || viewState === 'empty') ? 'rounded-xl border border-black/[0.08] bg-surface' : ''}`}>
+              {closedDay ? (
+                <ClosedDayCard
+                  label={new Date(`${currentDate}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}
+                  closedText="This branch is closed on Saturdays. Bookings made online for a closed day are refused."
+                  nextLabel="Go to Monday"
+                  onNext={() => setCurrentDate(addDays(currentDate, 2))}
+                  onHours={() => showToast('Demo only: opening hours are changed in Settings.', 'info')}
+                />
+              ) : viewState === 'error' ? (
                 <CalendarError
                   dayLabel={todayVisible ? 'today' : 'this day'}
                   onRetry={() => fetchData(currentDate, currentDate)}
@@ -354,7 +364,7 @@ const OperationalCalendar = ({ branchId }) => {
             />
           </div>
 
-          <CalendarLegend canCreate={canCreate} agentEntry={demoOn} />
+          {!closedDay && <CalendarLegend canCreate={canCreate} agentEntry={demoOn} />}
           </div>
         </div>
 

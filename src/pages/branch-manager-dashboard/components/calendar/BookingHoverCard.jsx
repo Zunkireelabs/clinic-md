@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalSto
 import { createPortal } from 'react-dom';
 import { useNavigate, useParams } from 'react-router-dom';
 import Icon from '../../../../components/AppIcon';
-import { getBookingStatusColors } from '../../../../utils/bookingStatusColors';
+import { statusLine } from './calendarChrome';
 
 // ── Hover-card controller (module singleton) ──────────────────────────────────────────────────────────────────────────
 // One popover for the whole calendar. Cards report enter/leave/focus; this decides when to show it:
@@ -100,12 +100,13 @@ function to12h(t) {
   const [h, m] = t.split(':').map(Number);
   return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')}${h >= 12 ? 'pm' : 'am'}`;
 }
-export function compactRange(startStr, endStr) {
+export function compactRange(startStr, endStr) { // board: "12:15–1:00 pm", "11:30 am–12:15 pm"
   if (!startStr) return '';
-  const a = to12h(startStr);
+  const sp = (t) => t.replace(/(am|pm)$/, ' $1');
+  const a = sp(to12h(startStr));
   if (!endStr) return a;
-  const b = to12h(endStr);
-  return a.slice(-2) === b.slice(-2) ? `${a.slice(0, -2)}–${b}` : `${a}–${b}`;
+  const b = sp(to12h(endStr));
+  return a.slice(-2) === b.slice(-2) ? `${a.slice(0, -3)}–${b}` : `${a}–${b}`;
 }
 const npr = (n) => `NPR ${Number(n || 0).toLocaleString('en-IN')}`;
 export const formatPhone = (raw) => {
@@ -117,22 +118,6 @@ export const formatPhone = (raw) => {
   return m2 ? `${m2[1]} ${m2[2]}` : String(raw);
 };
 export const initialsOf = (name) => String(name || '').split(/\s+/).filter((w) => w && !/^dr\.?$/i.test(w)).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
-
-function CopyButton({ value, label }) {
-  const [done, setDone] = useState(false);
-  useEffect(() => { if (!done) return undefined; const t = setTimeout(() => setDone(false), 1500); return () => clearTimeout(t); }, [done]);
-  return (
-    <button
-      type="button"
-      aria-label={done ? 'Copied' : label}
-      title={done ? 'Copied' : label}
-      onClick={(e) => { e.stopPropagation(); try { navigator.clipboard?.writeText(value); setDone(true); } catch (_) { /* clipboard unavailable */ } }}
-      className="p-1 rounded-spa text-text-tertiary hover:text-primary hover:bg-background spa-transition-fast"
-    >
-      <Icon name={done ? 'Check' : 'Copy'} size={12} />
-    </button>
-  );
-}
 
 // "ALERTS" block shared by the hover card and the side panel's Details tab: patient notes + this visit's special request.
 export function AlertsBlock({ patientNotes, specialRequests, className = '' }) {
@@ -154,96 +139,52 @@ export function AlertsBlock({ patientNotes, specialRequests, className = '' }) {
   );
 }
 
-function Avatars({ names }) {
-  return (
-    <span className="flex -space-x-1.5 shrink-0">
-      {names.slice(0, 3).map((n) => (
-        <span key={n} className="w-5 h-5 rounded-full bg-gray-100 text-gray-700 ring-2 ring-surface flex items-center justify-center text-[9px] font-medium">{initialsOf(n)}</span>
-      ))}
-    </span>
-  );
-}
-
+// Board CalFrontDeskHover: name + status chip; time · treatment; practitioner · chair; alert chips; agent line; price · paid state + Open chart;
+// number · hint. (Notes text, discount and previous due have no place on the board; they show only when the booking has them.)
+const CHIP = { green: ['#bce0bb', '#00490b'], yellow: ['#fae19e', '#4b3900'], gray: ['#e2e2e2', '#1b1b1b'] };
 export function BookingHoverContent({ booking, draggable }) {
-  const colors = getBookingStatusColors(booking.status);
-  const isPaid = booking.paymentStatus === 'paid';
-  const isPartial = booking.paymentStatus === 'partial';
   const range = compactRange(booking.startTime, booking.endTime);
   const names = (booking.dentistName || '').split(/,\s*/).filter(Boolean);
   const shownNames = names.length > 2 ? `${names.slice(0, 2).join(', ')} +${names.length - 2}` : names.join(', ');
   const amount = booking.finalAmount ?? booking.baseAmount;
-  const phone = formatPhone(booking.customerPhone);
-  const pill = isPaid ? { label: 'Paid', fill: '#EAF6F0', text: '#125E41' } : { label: isPartial ? 'Partially paid' : 'Unpaid', fill: AMBER.fill, text: AMBER.text };
+  const paidText = booking.paymentStatus === 'paid' ? 'paid' : booking.paymentStatus === 'partial' ? 'partly paid' : 'not paid';
   const prev = booking.previousDue;
+  const sl = statusLine(booking, new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kathmandu' })));
+  const [chipBg, chipInk] = CHIP[sl.tone === 'plain' ? 'gray' : sl.tone === 'green' ? 'green' : sl.tone === 'yellow' ? 'yellow' : 'gray'];
   const touch = typeof window !== 'undefined' && window.matchMedia && !window.matchMedia('(hover: hover)').matches;
   const { orgSlug } = useParams();
   const navigate = useNavigate();
   // Same rule and route as the booking panel's "Open chart" (BookingActionModal): needs the patient and the org slug.
   const openChart = booking.customerId && orgSlug ? () => navigate(`/${orgSlug}/patients/${booking.customerId}`) : null;
   return (
-    <div className="p-4 space-y-2 text-[13px] text-text-primary">
+    <div className="p-[14px] flex flex-col gap-2 text-[14px] text-text-primary">
       <div className="flex items-center gap-2 min-w-0">
-        <span className="font-body text-[15px] font-semibold text-text-primary truncate min-w-0">{booking.customerName}</span>
-        {booking.isNewCustomer && <span className="shrink-0 px-1.5 py-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-medium">New</span>}
-        <span className="ml-auto shrink-0 px-2 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap" style={{ backgroundColor: colors.fill, color: colors.text }}>{booking.status}</span>
+        <span className="flex-1 min-w-0 font-body text-[15px] font-semibold truncate">{booking.customerName}</span>
+        {booking.isNewCustomer && <span className="shrink-0 inline-flex items-center h-5 px-2 rounded-full text-xs font-medium" style={{ background: '#e2e2e2', color: '#1b1b1b' }}>New</span>}
+        <span className="shrink-0 inline-flex items-center h-5 px-2 rounded-full text-xs font-medium whitespace-nowrap" style={{ background: chipBg, color: chipInk }}>{sl.label}</span>
       </div>
-      <div className="font-body text-text-primary">{[range, booking.treatmentName].filter(Boolean).join(' · ')}</div>
-      {(names.length > 0 || booking.chairName) && (
-        <div className="flex items-center gap-2 text-text-secondary min-w-0">
-          {names.length > 0 && <Avatars names={names} />}
-          <span className="truncate">{[shownNames, booking.chairName].filter(Boolean).join(' · ')}</span>
-        </div>
-      )}
-
+      <div>{[range, booking.treatmentName].filter(Boolean).join(' · ')}</div>
+      {(names.length > 0 || booking.chairName) && <div className="text-text-secondary">{[shownNames, booking.chairName].filter(Boolean).join(' · ')}</div>}
       {booking.patientAlerts?.length > 0 && (
-        <div className="flex flex-wrap gap-1.5 mt-3!" aria-label="Alerts on the patient's record">
+        <div className="flex flex-wrap gap-1.5" aria-label="Alerts on the patient's record">
           {booking.patientAlerts.map((a, i) => (
-            <span
-              key={i}
-              title={a.text}
-              className="inline-flex items-center h-[22px] px-2 rounded-full text-[12px] font-semibold max-w-full truncate"
-              style={a.severity === 'note' ? { background: '#e2e2e2', color: '#1b1b1b' } : { background: '#ffc4be', color: '#76000c' }}
-            >
-              {a.text}
-            </span>
+            <span key={i} title={a.text} className="inline-flex items-center h-5 px-2 rounded-full text-xs font-medium max-w-full truncate"
+              style={a.severity === 'note' ? { background: '#e2e2e2', color: '#1b1b1b' } : { background: '#ffc4be', color: '#76000c' }}>{a.text}</span>
           ))}
         </div>
       )}
-      <AlertsBlock patientNotes={booking.patientNotes} specialRequests={booking.specialRequests} className="mt-3!" />
-      {booking.referredBy && <div className="text-xs text-text-secondary">Referred by {booking.referredBy}</div>}
+      <AlertsBlock patientNotes={booking.patientNotes} specialRequests={booking.specialRequests} />
       {booking.agentMark && (
         <div className="flex items-center gap-1.5 text-[13px]">
-          <span className="inline-flex items-center gap-1 h-5 px-2 rounded-full text-xs font-medium" style={{ background: '#F1EAFF', color: '#5A1FCF' }}><Icon name="Sparkle" size={12} />Follow-up agent</span>
+          <span className="shrink-0 inline-flex items-center gap-1 h-5 px-2 rounded-full text-xs font-medium whitespace-nowrap" style={{ background: '#F1EAFF', color: '#5A1FCF' }}><Icon name="Sparkle" size={12} />Follow-up agent</span>
           <span className="text-text-secondary">Confirmed by SMS reply yesterday</span>
         </div>
       )}
-
-      <div className="border-t border-border pt-2 mt-3! space-y-2">
-        <div className="flex items-center flex-wrap gap-x-2 gap-y-1">
-          {amount != null && <span className="font-semibold tabular-nums text-text-primary">{npr(amount)}</span>}
-          <span className="px-2 py-0.5 rounded-full text-[11px] font-medium" style={{ backgroundColor: pill.fill, color: pill.text }}>{pill.label}</span>
-          {booking.discountAmount > 0 && <span className="text-xs text-text-tertiary tabular-nums">−{npr(booking.discountAmount)} discount</span>}
-          {prev?.amount > 0 && <span className="text-xs tabular-nums" style={{ color: AMBER.text }}>· Prev. due {npr(prev.amount)}</span>}
-          {openChart && <button type="button" onClick={openChart} className="ml-auto text-[13px] font-medium text-primary hover:underline">Open chart</button>}
-        </div>
-        {phone && (
-          <div className="group flex items-center gap-2">
-            <Icon name="Phone" size={14} className="text-text-tertiary shrink-0" />
-            <a href={`tel:${String(booking.customerPhone).replace(/\s/g, '')}`} className="tabular-nums hover:underline">{phone}</a>
-            <span className="ml-auto opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity"><CopyButton value={String(booking.customerPhone)} label="Copy phone" /></span>
-          </div>
-        )}
+      <div className="flex items-center justify-between gap-2 pt-2 text-[13px]" style={{ borderTop: '1px solid rgba(0,0,0,0.08)' }}>
+        <span className="tabular-nums">{[amount != null ? npr(amount) : null, paidText].filter(Boolean).join(' · ')}{booking.discountAmount > 0 ? ` · −${npr(booking.discountAmount)} discount` : ''}{prev?.amount > 0 ? ` · prev. due ${npr(prev.amount)}` : ''}</span>
+        {openChart && <button type="button" onClick={openChart} className="shrink-0 font-medium text-primary hover:underline">Open chart</button>}
       </div>
-
-      <div className="border-t border-border pt-2 mt-3! flex items-center gap-1 text-[11px] text-text-tertiary">
-        {booking.bookingNumber && (
-          <>
-            <span className="tabular-nums">{booking.bookingNumber}</span>
-            <CopyButton value={String(booking.bookingNumber)} label="Copy booking number" />
-          </>
-        )}
-        {!touch && <span>· {draggable ? 'Drag to move · Click for details' : 'Click for details'}</span>}
-      </div>
+      <div className="text-xs text-text-secondary">{[booking.bookingNumber, !touch ? (draggable ? 'Drag to move · Click for details' : 'Click for details') : null].filter(Boolean).join(' · ')}</div>
     </div>
   );
 }
@@ -258,7 +199,7 @@ export function BookingHoverLayer() {
 
   useLayoutEffect(() => {
     if (!booking || !anchor || !tooltipRef.current) { setPos(null); return; }
-    const W = 340;
+    const W = 320;
     const H = tooltipRef.current.offsetHeight;
     const r = anchor.getBoundingClientRect();
     const M = 8; const GAP = 6;
@@ -299,7 +240,7 @@ export function BookingHoverLayer() {
       onPointerLeave={scheduleClose}
       className="fixed z-dropdown"
       style={{
-        top: pos?.top ?? 0, left: pos?.left ?? 0, width: 340,
+        top: pos?.top ?? 0, left: pos?.left ?? 0, width: 320,
         visibility: hiddenUntilPlaced ? 'hidden' : 'visible',
         opacity: shown || reduce ? 1 : 0,
         transform: shown || reduce ? 'translate(0, 0)' : `translate(${offset})`,
@@ -307,7 +248,7 @@ export function BookingHoverLayer() {
       }}
     >
       <div aria-hidden="true" className="absolute" style={bridge} />
-      <div className="bg-surface rounded-spa-lg border border-border shadow-spa-elevated">
+      <div className="bg-surface rounded-xl" style={{ boxShadow: '0 8px 24px rgba(0,0,0,0.18)' }}>
         <BookingHoverContent booking={booking} draggable={draggable} />
       </div>
     </div>,
