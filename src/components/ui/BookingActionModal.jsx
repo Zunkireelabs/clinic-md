@@ -1106,6 +1106,7 @@ const BookingActionModal = ({
     isLoading,
     isLocked,
     isMutationBlocked,
+    readOnly: !perm.canEdit,
     isPanel,
     isSettled,
     isTerminal,
