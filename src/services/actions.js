@@ -146,7 +146,8 @@ const ACTIONS = {
     fn: 'patient-erase',
     args: ({ customerId, requestPath, typedName }) => ({ customerId, requestPath, typedName }),
   },
-  'duplicates.merge': { rpc: 'act_duplicates_merge', args: ({ keepId, dropId }) => ({ p_keep: keepId, p_drop: dropId }) },
+  // picks: { field: 'keep' | 'drop' } over the server's whitelist (full_name, full_name_ne, email, date_of_birth, old_file_no, gender, address)
+  'duplicates.merge': { rpc: 'act_duplicates_merge', args: ({ keepId, dropId, picks }) => ({ p_keep: keepId, p_drop: dropId, p_picks: picks ?? null }) },
   'duplicates.dismiss': { rpc: 'act_duplicates_dismiss', args: ({ aId, bId }) => ({ p_a: aId, p_b: bId }) },
   'duplicates.link_family': { rpc: 'act_duplicates_link_family', args: ({ aId, bId }) => ({ p_a: aId, p_b: bId }) },
   // ── Team people (migration-037, CMD-195). Owner-only rules (deactivate / reactivate) and "blocked while there are live bookings" (code HAS_BOOKINGS) are decided in the database. ──

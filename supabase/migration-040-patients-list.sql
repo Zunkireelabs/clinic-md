@@ -310,6 +310,7 @@ BEGIN
   IF k.id IS NULL OR d.id IS NULL OR p_keep = p_drop THEN
     RETURN public._act_finish(ctx, 'duplicates.merge', v_org, public._pt_branch(ctx), v_inputs, false, NULL, 'INVALID_INPUT', 'Choose two different patients of this clinic group.', p_keep, NULL, 'customers');
   END IF;
+  -- scope rule: must agree with patient_merge_preview, which uses _home_scope(NULL) (same meaning: either side in one of the manager's branches)
   IF ctx ->> 'role' = 'manager' AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(ctx -> 'branch_ids') b WHERE b::uuid IN (k.branch_id, d.branch_id)) THEN
     RETURN public._act_finish(ctx, 'duplicates.merge', v_org, public._pt_branch(ctx), v_inputs, false, NULL, 'FORBIDDEN', 'That pair is outside your clinics.', p_keep, NULL, 'customers');
   END IF;

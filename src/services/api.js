@@ -6254,6 +6254,72 @@ export async function fetchCustomers(branchId) {
   }
 }
 
+// Patients list reads (migration-040). All SECURITY INVOKER / role-gated in the database; balance is null without money access,
+// and the owes view / balance sort come back as a 42501 error for roles without it. Page size is capped at 200 server-side.
+export async function fetchPatientList({ branchId = null, view = 'all', q = null, practitionerId = null, treatmentId = null, lastVisit = null,
+  sort = 'next_visit', dir = 'asc', limit = 50, offset = 0, archived = false } = {}) {
+  try {
+    const { data, error } = await supabase.rpc('patient_list', {
+      p_branch: branchId, p_view: view, p_q: q, p_practitioner: practitionerId, p_treatment: treatmentId, p_last_visit: lastVisit,
+      p_sort: sort, p_dir: dir, p_limit: limit, p_offset: offset, p_archived: archived,
+    });
+    if (error) throw error;
+    const rows = data || [];
+    return { data: { rows, total: rows.length ? Number(rows[0].total_count) : 0 }, error: null };
+  } catch (error) {
+    console.error('[API] fetchPatientList error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// One row of tab counts (owes null without money, duplicates null unless manager / owner).
+export async function fetchPatientViewCounts({ branchId = null, q = null } = {}) {
+  try {
+    const { data, error } = await supabase.rpc('patient_view_counts', { p_branch: branchId, p_q: q });
+    if (error) throw error;
+    return { data: (data && data[0]) || null, error: null };
+  } catch (error) {
+    console.error('[API] fetchPatientViewCounts error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// Duplicate pairs with a reason and a kind ('same' | 'family'). Manager / owner only.
+export async function fetchPatientDuplicatePairs() {
+  try {
+    const { data, error } = await supabase.rpc('patient_duplicate_pairs');
+    if (error) throw error;
+    return { data: data || [], error: null };
+  } catch (error) {
+    console.error('[API] fetchPatientDuplicatePairs error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// { fields: [{ field, keep, drop, differs }], moves: { bookings, next_booking, message_threads, alerts, forms, consent_date, notes } }
+export async function fetchPatientMergePreview(keepId, dropId) {
+  try {
+    const { data, error } = await supabase.rpc('patient_merge_preview', { p_keep: keepId, p_drop: dropId });
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] fetchPatientMergePreview error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// "My patients today" for the signed-in practitioner (the last-note excerpt is null for a role that may not read notes).
+export async function fetchPractitionerToday() {
+  try {
+    const { data, error } = await supabase.rpc('practitioner_today');
+    if (error) throw error;
+    return { data: data || [], error: null };
+  } catch (error) {
+    console.error('[API] fetchPractitionerToday error:', error.message);
+    return { data: null, error };
+  }
+}
+
 // Potential-duplicates review (migration-135). Dynamic — re-queries current
 // phone-collision groups every call, excluding pairs already dismissed as "not a duplicate".
 export async function fetchDuplicateCandidates(orgId) {
