@@ -9,15 +9,15 @@ import { useToast } from '@astryxdesign/core/Toast';
 import { EmptyCard, useAfter } from '../home/components/SectionState';
 import { fetchPatientDuplicatePairs } from '../../services/api';
 import { runAction } from '../../services/actions';
-import { defaultKeep, pairSide, refusalText } from './patientsCopy';
+import { defaultKeep, pairMeta, pairSide, reasonText, refusalText } from './patientsCopy';
 import MergeDialog from './MergeDialog';
 
-function Side({ p, orgSlug }) {
+function Side({ p, orgSlug, meta }) {
   return (
     <VStack gap={0} style={{ flex: '1 1 0', minWidth: 0, padding: '12px 14px', borderRadius: 10, background: 'var(--color-background-muted)' }}>
       <Link to={`/${orgSlug}/patients/${p.id}`} style={{ fontWeight: 600, color: 'inherit', textDecoration: 'none' }}>{p.name}</Link>
       <Text type="caption" color="secondary">{p.pno}</Text>
-      <span style={{ overflowWrap: 'anywhere' }}>{p.meta || '—'}</span>
+      <span style={{ overflowWrap: 'anywhere', fontSize: 15 }}>{meta || '—'}</span>
       <Text type="caption" color="secondary">{p.visits}</Text>
     </VStack>
   );
@@ -65,8 +65,8 @@ export default function DuplicatesList({ today, onChanged }) {
           return (
             <Card key={key} padding={4}>
               <VStack gap={3}>
-                <span style={{ fontWeight: 600 }}>{p.reason_text}</span>
-                <HStack gap={3} align="stretch" wrap="wrap"><Side p={pairSide(p, 'a', undefined)} orgSlug={orgSlug} /><Side p={pairSide(p, 'b', undefined)} orgSlug={orgSlug} /></HStack>
+                <span style={{ fontWeight: 600 }}>{reasonText(p)}</span>
+                <HStack gap={3} align="stretch" wrap="wrap"><Side p={pairSide(p, 'a')} meta={pairMeta(p, 'a')} orgSlug={orgSlug} /><Side p={pairSide(p, 'b')} meta={pairMeta(p, 'b')} orgSlug={orgSlug} /></HStack>
                 <HStack gap={2} wrap="wrap">
                   {p.kind === 'family' ? (
                     <>
@@ -88,7 +88,7 @@ export default function DuplicatesList({ today, onChanged }) {
       </VStack>
       {merging ? (
         <MergeDialog pair={merging.pair} keep={pairSide(merging.pair, keepSide, undefined)} drop={pairSide(merging.pair, dropSide, undefined)} today={today}
-          onClose={() => setMerging(null)} onSwap={() => setMerging((m) => ({ ...m, keepSide: m.keepSide === 'a' ? 'b' : 'a' }))} onDone={reload} />
+          onClose={() => setMerging(null)} onDone={reload} />
       ) : null}
     </>
   );

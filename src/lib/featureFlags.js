@@ -40,3 +40,7 @@ export const CONSULTATION_ENABLED = import.meta.env.VITE_ENABLE_CONSULTATION ===
 // env file. With it off, no Astryx code or CSS is in the build. Run locally with
 // VITE_ENABLE_NEW_SHELL=true npm run start:local.
 export const NEW_SHELL_ENABLED = import.meta.env.VITE_ENABLE_NEW_SHELL === 'true';
+
+// Patients list demo data (CMD-101): shows the board's lines that no real data feeds yet (the follow-up agent's note in the preview panel) so the screen can be checked against its board.
+// OFF unless VITE_PATIENTS_DEMO_DATA=true is set for a local run; never set in deploy.yml or any env file.
+export const PATIENTS_DEMO_DATA = import.meta.env.VITE_PATIENTS_DEMO_DATA === 'true';

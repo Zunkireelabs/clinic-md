@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { viewsFor, defaultView, pno, subLine, ageOn, nextVisit, dueChip, alertChips, sortOptionsFor, rangeText, headerSub, emptyKind, toApiQuery, shortDate, PAGE_SIZE, attentionItem, sortAttention, attentionNext, formStates, previewNext, previewVisit, todayRow, pairSide, defaultKeep, mergeRows, picksOf, movesText, refusalText } from './patientsCopy';
+import { viewsFor, defaultView, pno, subLine, ageOn, nextVisit, dueChip, alertChips, sortOptionsFor, rangeText, headerSub, emptyKind, toApiQuery, shortDate, PAGE_SIZE, attentionItem, sortAttention, attentionNext, formStates, previewNext, previewVisit, todayRow, pairSide, defaultKeep, mergeRows, picksOf, movesText, refusalText, formatPhone, orgSubtitle, reasonText, pairMeta, parseColumns, columnsFor, longDate, patientsCsv } from './patientsCopy';
 
 const counts = { all: 1016, today: 18, upcoming: 64, attention: 7, owes: 23, lapsed: 212, new: 31, mine: 342, alerts_to_confirm: 3 };
 
@@ -123,5 +123,49 @@ describe('patients list copy', () => {
     expect(movesText({}, '2026-12-01')).toBe('Nothing to move');
     expect(refusalText({ message: 'That pair is outside your clinics.' }, 'x')).toBe('That pair is outside your clinics.');
     expect(refusalText(null, 'Could not merge. Nothing was changed.')).toBe('Could not merge. Nothing was changed.');
+  });
+  it('phone, subtitle, reasons, pair meta, columns', () => {
+    expect(formatPhone('+9779851023456')).toBe('98510 23456');
+    expect(formatPhone('9851023456')).toBe('98510 23456');
+    expect(formatPhone('01-4412345')).toBe('01-4412345');
+    expect(formatPhone(null)).toBe('');
+    expect(orgSubtitle({ orgTotal: 1284, branchTotal: 1016, where: 'Lalitpur', branchCount: 2 })).toBe('1,284 patients across both branches · 1,016 at Lalitpur');
+    expect(orgSubtitle({ orgTotal: 90, branchTotal: 10, where: 'A', branchCount: 3 })).toBe('90 patients across all branches · 10 at A');
+    expect(orgSubtitle({ orgTotal: 1284, branchTotal: 1284, where: 'All branches', branchCount: 2, overall: true })).toBe('1,284 patients at All branches');
+    expect(orgSubtitle({ orgTotal: 1, branchTotal: 1, where: 'Kathmandu', branchCount: 1 })).toBe('1 patient at Kathmandu');
+    expect(orgSubtitle({ branchTotal: null, where: 'Lalitpur' })).toBe('Lalitpur');
+    expect(reasonText({ reason_code: 'phone_name' })).toBe('Same phone and a similar name: probably the same person');
+    expect(reasonText({ reason_code: 'phone_family', dob_a: '1990-01-01', dob_b: '1960-01-01' })).toBe('Same phone, different names and ages: probably family');
+    expect(reasonText({ reason_code: 'phone_family' })).toBe('Same phone, different names: probably family');
+    expect(reasonText({ reason_code: 'email_name' })).toBe('Same name and email, different phones');
+    expect(pairMeta({ reason_code: 'phone_name', phone_a: '9841233091', dob_a: '1971-01-01' }, 'a')).toBe('98412 33091 · 1 Jan 1971');
+    expect(pairMeta({ reason_code: 'phone_name', phone_b: '9841233091', dob_b: null }, 'b')).toBe('98412 33091 · no date of birth');
+    expect(pairMeta({ reason_code: 'email_name', email_a: 'a@g.com', phone_a: '9803011872' }, 'a')).toBe('a@g.com · 98030 11872');
+    expect(longDate('1971-01-01')).toBe('1 Jan 1971');
+    expect(parseColumns(null, 'staff')).toEqual(['phone', 'next', 'last', 'practitioner', 'balance', 'alerts']);
+    expect(parseColumns('["phone","balance"]', 'practitioner')).toEqual(['phone']);
+    expect(parseColumns('not json', 'manager').length).toBe(6);
+    expect(columnsFor('practitioner').map((c) => c.key)).not.toContain('balance');
+  });
+  it('csv: header, quoting, formula guard, balance only with money', () => {
+    const rows = [{ patient_no: 7, full_name: '=cmd, "x"', phone: '98510 23456', balance: 1500, last_visit: '2026-11-03' }];
+    const out = patientsCsv(rows, true).split('\n');
+    expect(out[0]).toBe('P-number,Name,Phone,Email,Gender,Date of birth,Branch,Last visit,Next visit,Practitioner,Balance');
+    expect(out[1]).toBe('P-00007,"\'=cmd, ""x""",98510 23456,,,,,2026-11-03,,,1500');
+    expect(patientsCsv(rows, false).split('\n')[0]).not.toContain('Balance');
+  });
+  it('attention rows use the patient\'s own forms and phone; Today shows the booking time; merge dates are written out', () => {
+    const now = new Date('2026-12-01T00:00:00Z');
+    const forms = { templates: [{ id: 't1', title: 'Extraction consent', valid_days: 365 }], submissions: [{ customer_id: 'c1', template_id: 't1', status: 'sent', expires_at: '2026-12-10T00:00:00Z' }] };
+    const r = { customer_id: 'c1', full_name: 'Suman', patient_no: 1, reason: 'form_due', next_visit: '2026-12-01' };
+    expect(attentionItem(r, {}, { forms, now, nextTime: '12:15:00' })).toMatchObject({ what: 'Extraction consent not signed', how: 'Sign at the desk before the visit', chip: { text: 'Not signed', tone: 'yellow' }, nextTime: '12:15:00' });
+    const old = { templates: forms.templates, submissions: [{ customer_id: 'c1', template_id: 't1', status: 'signed', signed_at: '2024-01-01T00:00:00Z' }] };
+    expect(attentionItem(r, {}, { forms: old, now })).toMatchObject({ what: 'Extraction consent is over a year old', chip: { text: 'Out of date' } });
+    expect(attentionItem(r, {}, { forms: { templates: forms.templates, submissions: [] }, now })).toMatchObject({ what: 'Extraction consent not filled', chip: { text: 'Not filled' } });
+    expect(attentionItem({ ...r, reason: 'possible_duplicate' }, {}, { sharedWith: 'Ramesh Maharjan' }).what).toBe('Same phone as Ramesh Maharjan');
+    expect(attentionItem({ ...r, reason: 'form_due' }).what).toBe('A required form is not filled');
+    expect(attentionNext('2026-12-01', '2026-12-01', '12:15:00')).toBe('Today 12:15 pm');
+    expect(attentionNext('2026-12-03', '2026-12-01', '12:15:00')).toBe('Thu 3 Dec');
+    expect(mergeRows({ fields: [{ field: 'date_of_birth', keep: '1971-01-01', drop: null, differs: true }] })[0]).toMatchObject({ keep: '1 Jan 1971', drop: '—', pick: 'keep' });
   });
 });

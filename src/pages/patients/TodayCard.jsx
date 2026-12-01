@@ -15,10 +15,11 @@ export default function TodayCard() {
   useEffect(() => { let live = true; fetchPractitionerToday().then(({ data }) => { if (live) setRows(data); }); return () => { live = false; }; }, []);
   if (!rows || !rows.length) return null;
   const left = rows.filter((r) => r.status !== 'Completed').length;
+  const chairs = [...new Set(rows.map((r) => r.chair_name).filter(Boolean))];
   return (
     <Card padding={4}>
       <VStack gap={2}>
-        <HStack justify="between" align="center"><span style={{ fontWeight: 600 }}>My patients today</span><Text color="secondary">{left} left</Text></HStack>
+        <HStack justify="between" align="center"><span style={{ fontSize: 17, fontWeight: 600 }}>My patients today</span><Text color="secondary">{left} left{chairs.length === 1 ? ` · ${chairs[0]}` : ''}</Text></HStack>
         {rows.map((r) => { const t = todayRow(r); return (
           <HStack key={r.booking_id} gap={3} align="start" wrap="wrap" style={{ padding: '12px 0', borderTop: '1px solid var(--color-border)' }}>
             <span style={{ flex: '0 0 72px', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{t.time}</span>

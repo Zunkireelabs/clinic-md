@@ -10,8 +10,8 @@ import { mergeRows, movesText, picksOf, refusalText } from './patientsCopy';
 
 // Merge (board "Merge"): pick a value where the two records differ; everything else moves to the record that is kept. The database re-checks everything
 // (manager / owner, same organisation, the pair is inside the manager's clinics, a field whitelist) and writes an audit row with the field names, not the values.
-// `keep` and `drop` are pairSide() objects. `onSwap` flips which record is kept (the preview is then read again).
-export default function MergeDialog({ pair, keep, drop, today, onClose, onSwap, onDone }) {
+// `keep` and `drop` are pairSide() objects: the record with more visits is kept (the board has no swap control).
+export default function MergeDialog({ pair, keep, drop, today, onClose, onDone }) {
   const toast = useToast();
   const [s, setS] = useState({ loading: true, error: null, preview: null });
   const [choice, setChoice] = useState({});
@@ -63,12 +63,9 @@ export default function MergeDialog({ pair, keep, drop, today, onClose, onSwap, 
         )}
         <Text type="caption" color="secondary">{drop.pno} stops working; links to it open {keep.pno}. Merging cannot be undone. It is logged with your name.</Text>
         {error ? <Text color="critical" role="alert">{error}</Text> : null}
-        <HStack gap={2} justify="between">
-          <Button variant="secondary" size="sm" label="Keep the other record instead" onClick={onSwap} isDisabled={busy} />
-          <HStack gap={2}>
-            <Button variant="secondary" label="Cancel" onClick={onClose} isDisabled={busy} />
-            <Button variant="primary" label="Merge records" onClick={go} isLoading={busy} isDisabled={s.loading || Boolean(s.error)} />
-          </HStack>
+        <HStack gap={2} justify="end">
+          <Button variant="tertiary" label="Cancel" onClick={onClose} isDisabled={busy} />
+          <Button variant="primary" label="Merge records" onClick={go} isLoading={busy} isDisabled={s.loading || Boolean(s.error)} />
         </HStack>
       </VStack>
     </Dialog>

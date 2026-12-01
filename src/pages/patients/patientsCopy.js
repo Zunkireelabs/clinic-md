@@ -107,14 +107,26 @@ const ATTENTION = {
   possible_duplicate: { what: 'Same phone as another patient', how: 'Link as family, or mark as not related', chip: { text: 'Check', tone: null } },
 };
 /** One reason row -> { key, what, how, chip, next }. `alertText` (customer_id -> text of the first alert still to confirm) fills the alert reason. */
-export function attentionItem(r, alertText = {}) {
+export function attentionItem(r, alertText = {}, extra = {}) {
   const base = ATTENTION[r.reason] || { what: r.reason, how: '', chip: { text: 'Check', tone: null } };
   const what = r.reason === 'unconfirmed_alert' && alertText[r.customer_id] ? `${base.what}: ${alertText[r.customer_id]}` : base.what;
-  return { key: `${r.customer_id}:${r.reason}`, customerId: r.customer_id, name: r.full_name, patientNo: r.patient_no, what, how: base.how, chip: base.chip, nextDate: r.next_visit };
+  // the forms and phone words come from the patient's own data (extra), so the row says WHICH form and WHO shares the phone
+  if ((r.reason === 'form_due' || r.reason === 'form_old') && extra.forms) {
+    const f = formStates(extra.forms.templates, extra.forms.submissions.filter((x) => x.customer_id === r.customer_id), extra.now).find((x) => x.state !== 'done');
+    if (f) {
+      const kinds = { not_signed: ['not signed', 'Sign at the desk before the visit', 'Not signed'], due: f.text === 'Out of date' ? ['is over a year old', 'Ask them to check it at the desk', 'Out of date'] : ['not filled', 'Send the link or sign at the desk before the visit', 'Not filled'] };
+      const [w, how, chip] = kinds[f.state];
+      return { key: `${r.customer_id}:${r.reason}`, customerId: r.customer_id, name: r.full_name, patientNo: r.patient_no, what: `${f.title} ${w}`, how, chip: { text: chip, tone: 'yellow' }, nextDate: r.next_visit, nextTime: extra.nextTime };
+    }
+  }
+  if (r.reason === 'possible_duplicate' && extra.sharedWith) {
+    return { key: `${r.customer_id}:${r.reason}`, customerId: r.customer_id, name: r.full_name, patientNo: r.patient_no, what: `Same phone as ${extra.sharedWith}`, how: base.how, chip: base.chip, nextDate: r.next_visit, nextTime: extra.nextTime };
+  }
+  return { key: `${r.customer_id}:${r.reason}`, nextTime: extra.nextTime, customerId: r.customer_id, name: r.full_name, patientNo: r.patient_no, what, how: base.how, chip: base.chip, nextDate: r.next_visit };
 }
 /** Sorted by the next visit, soonest first; patients with none last; ties by name then reason. */
 export const sortAttention = (items) => [...items].sort((a, b) => (a.nextDate || '9999').localeCompare(b.nextDate || '9999') || (a.name || '').localeCompare(b.name || '') || a.key.localeCompare(b.key));
-export const attentionNext = (iso, today) => (!iso ? '—' : iso === today ? 'Today' : nextVisit({ next_visit: iso, next_visit_today: false })?.text.replace(/, .*$/, '') || '—');
+export const attentionNext = (iso, today, time) => (!iso ? '—' : iso === today ? (time ? `Today ${clock(time)}` : 'Today') : nextVisit({ next_visit: iso, next_visit_today: false })?.text.replace(/, .*$/, '') || '—');
 
 // ---- Preview panel
 /** Required forms for one patient: done (signed within valid_days), not_signed (a link was sent and is still open), else due. */
@@ -161,7 +173,7 @@ const FIELD_LABEL = { full_name: 'Name', full_name_ne: 'Nepali name', date_of_bi
 const blank = (v) => v == null || String(v).trim() === '';
 /** The rows to choose from: only fields that differ. The default pick is the kept record's value, or the other's when the kept record has none. */
 export const mergeRows = (preview) => (preview?.fields || []).filter((f) => f.differs).map((f) => ({
-  field: f.field, label: FIELD_LABEL[f.field] || f.field, keep: blank(f.keep) ? '—' : f.keep, drop: blank(f.drop) ? '—' : f.drop,
+  field: f.field, label: FIELD_LABEL[f.field] || f.field, keep: blank(f.keep) ? '—' : (f.field === 'date_of_birth' ? longDate(f.keep) : f.keep), drop: blank(f.drop) ? '—' : (f.field === 'date_of_birth' ? longDate(f.drop) : f.drop),
   pick: blank(f.keep) && !blank(f.drop) ? 'drop' : 'keep',
 }));
 /** { field: 'keep' | 'drop' } for every row shown; the database accepts only its whitelist and writes field names (not values) to the audit row. */
@@ -180,3 +192,54 @@ export function movesText(m = {}, today) {
 }
 /** The sentence to show when an action is refused or fails (the action's own message when it has one). */
 export const refusalText = (error, fallback) => (error && error.message ? error.message : fallback);
+
+// ---- Parity with the boards (list, panel, duplicates)
+/** Local display of a Nepal number: "98510 23456" (the +977 country code and any spaces dropped, then 5 + 5). Other shapes are shown as stored. */
+export const formatPhone = (raw) => {
+  const d = String(raw || '').replace(/\D/g, '').replace(/^977(?=\d{10}$)/, '');
+  return /^\d{10}$/.test(d) ? `${d.slice(0, 5)} ${d.slice(5)}` : (raw || '');
+};
+/** "1,284 patients across both branches · 1,016 at Lalitpur" with a branch picked and more than one branch; else "1,016 patients at Lalitpur". */
+export const orgSubtitle = ({ orgTotal, branchTotal, where, branchCount, overall }) => {
+  if (branchTotal == null) return where;
+  const n = (v) => `${fmtCount(v)} ${v === 1 ? 'patient' : 'patients'}`;
+  if (!overall && branchCount > 1 && orgTotal != null) return `${n(orgTotal)} across ${branchCount === 2 ? 'both' : 'all'} branches · ${fmtCount(branchTotal)} at ${where}`;
+  return `${n(branchTotal)} at ${where}`;
+};
+/** The duplicate pair's reason in the boards' words, from the database's reason_code. `bothAges`: both birth dates are known. */
+export const REASON_TEXT = {
+  phone_name: 'Same phone and a similar name: probably the same person',
+  phone_age: 'Same phone and name, but the ages are more than 12 years apart: probably family',
+  email_name: 'Same name and email, different phones',
+};
+export const reasonText = (p) => (p.reason_code === 'phone_family'
+  ? `Same phone, different names${p.dob_a && p.dob_b ? ' and ages' : ''}: probably family`
+  : REASON_TEXT[p.reason_code] || p.reason_text);
+/** A duplicate side's second line: "98412 33091 · 1 Jan 1971", "… · no date of birth", or with an email first when the phones differ. */
+export function pairMeta(p, x, today) {
+  const dob = p[`dob_${x}`];
+  const sex = GENDER[(p[`gender_${x}`] || '').toLowerCase()];
+  const detail = dob ? (p.reason_code === 'phone_family' || p.reason_code === 'phone_age' ? [ageOn(dob, today), sex].filter((v) => v != null && v !== '').join(' · ') : `${parse(dob).getDate()} ${MONTHS[parse(dob).getMonth()]} ${parse(dob).getFullYear()}`) : (p.reason_code === 'email_name' ? '' : 'no date of birth');
+  return [p[`email_${x}`], formatPhone(p[`phone_${x}`]), detail].filter(Boolean).join(' · ');
+}
+export const longDate = (iso) => (iso ? `${parse(iso).getDate()} ${MONTHS[parse(iso).getMonth()]} ${parse(iso).getFullYear()}` : '—');
+
+// ---- Columns chooser (board: the icon button next to Sort). Patient is always on; the choice is kept in the browser.
+export const COLUMNS = [
+  { key: 'phone', label: 'Phone' }, { key: 'next', label: 'Next visit' }, { key: 'last', label: 'Last visit' },
+  { key: 'practitioner', label: 'Practitioner' }, { key: 'balance', label: 'Balance' }, { key: 'alerts', label: 'Medical alerts' },
+];
+export const columnsFor = (role) => COLUMNS.filter((c) => !(c.key === 'balance' && !showBalance(role)));
+export const parseColumns = (raw, role) => {
+  const all = columnsFor(role).map((c) => c.key);
+  try { const v = JSON.parse(raw); return Array.isArray(v) ? all.filter((k) => v.includes(k)) : all; } catch { return all; }
+};
+
+/** CSV of patient_list rows (Export, manager / owner). A leading = + - @ is prefixed with a quote so a spreadsheet never runs a name as a formula. */
+export function patientsCsv(rows, money) {
+  const safe = (v) => { const t = String(v ?? ''); return /^[=+\-@]/.test(t) ? `'${t}` : t; };
+  const cell = (v) => { const t = safe(v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  const head = ['P-number', 'Name', 'Phone', 'Email', 'Gender', 'Date of birth', 'Branch', 'Last visit', 'Next visit', 'Practitioner', ...(money ? ['Balance'] : [])];
+  const body = rows.map((r) => [pno(r.patient_no), r.full_name, r.phone, r.email, r.gender, r.date_of_birth, r.branch_name, r.last_visit, r.next_visit, r.practitioner_name, ...(money ? [r.balance] : [])].map(cell).join(','));
+  return [head.join(','), ...body].join('\n');
+}

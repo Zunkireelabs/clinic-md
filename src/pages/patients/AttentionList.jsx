@@ -6,7 +6,7 @@ import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/Stack';
 import { EmptyCard, useAfter } from '../home/components/SectionState';
-import { fetchPatientNeedsAttention, fetchOpenAlertsFor } from '../../services/api';
+import { fetchPatientNeedsAttention, fetchOpenAlertsFor, fetchAttentionDetails } from '../../services/api';
 import { attentionItem, attentionNext, sortAttention } from './patientsCopy';
 
 const th = { textAlign: 'left', padding: '8px 12px', fontSize: 12, fontWeight: 500, color: 'var(--color-text-secondary)', whiteSpace: 'nowrap' };
@@ -25,13 +25,15 @@ export default function AttentionList({ branchId, today }) {
       const { data, error } = await fetchPatientNeedsAttention(branchId || null);
       if (error) return live && setState({ loading: false, error, items: [] });
       const ids = [...new Set(data.filter((r) => r.reason === 'unconfirmed_alert').map((r) => r.customer_id))];
-      const { data: alerts } = await fetchOpenAlertsFor(ids); // a failed alert read only loses the alert text, not the row
+      const all = [...new Set(data.map((r) => r.customer_id))];
+      const [{ data: alerts }, det] = await Promise.all([fetchOpenAlertsFor(ids), fetchAttentionDetails(all, today)]); // a failed read only loses its extra words, not the row
       const text = {};
       (alerts || []).forEach((a) => { if (!text[a.customer_id]) text[a.customer_id] = a.text; });
-      if (live) setState({ loading: false, error: null, items: sortAttention(data.map((r) => attentionItem(r, text))) });
+      const now = new Date();
+      if (live) setState({ loading: false, error: null, items: sortAttention(data.map((r) => attentionItem(r, text, { forms: det, now, sharedWith: det.sharedWith[r.customer_id], nextTime: det.next[r.customer_id]?.start_time }))) });
     })();
     return () => { live = false; };
-  }, [branchId, tick]);
+  }, [branchId, tick, today]);
   const late = useAfter(300, state.loading);
   const items = useMemo(() => state.items, [state.items]);
 
@@ -48,7 +50,7 @@ export default function AttentionList({ branchId, today }) {
             {items.map((i) => (
               <tr key={i.key}>
                 <td style={td}><Link to={`/${orgSlug}/patients/${i.customerId}`} style={{ fontWeight: 600, color: 'inherit', textDecoration: 'none' }}>{i.name}</Link><div><Text type="caption" color="secondary">P-{String(i.patientNo).padStart(5, '0')}</Text></div></td>
-                <td style={td}><Text color="secondary">{attentionNext(i.nextDate, today)}</Text></td>
+                <td style={td}><Text color="secondary">{attentionNext(i.nextDate, today, i.nextTime)}</Text></td>
                 <td style={td}>{i.what}<div><Text type="caption" color="secondary">{i.how}</Text></div></td>
                 <td style={td}><Badge variant={i.chip.tone || 'neutral'} label={i.chip.text} /></td>
                 <td style={{ ...td, textAlign: 'right' }}><Link to={`/${orgSlug}/patients/${i.customerId}`}><Button label="Open" variant="secondary" size="sm" /></Link></td>

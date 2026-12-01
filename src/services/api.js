@@ -6346,6 +6346,27 @@ export async function fetchOpenAlertsFor(customerIds) {
   }
 }
 
+// Extra words for the Needs attention rows (the reason rows only name the reason): each patient's next Pending / Confirmed booking, the required forms with this
+// patient's submissions, and the other patients who share the phone. Every read is RLS-scoped and a failed one only loses its extra words, not the row.
+export async function fetchAttentionDetails(customerIds, today) {
+  const out = { next: {}, templates: [], submissions: [], sharedWith: {} };
+  if (!customerIds?.length) return out;
+  const [bk, tpl, subs, mine] = await Promise.all([
+    supabase.from('bookings').select('customer_id, date, start_time').in('customer_id', customerIds).in('status', ['Pending', 'Confirmed']).gte('date', today).order('date').order('start_time'),
+    supabase.from('form_templates').select('id, title, valid_days').eq('is_active', true).eq('required', true),
+    supabase.from('form_submissions').select('customer_id, template_id, status, signed_at, expires_at').in('customer_id', customerIds),
+    supabase.from('customers').select('id, phone').in('id', customerIds),
+  ]);
+  (bk.data || []).forEach((b) => { if (!out.next[b.customer_id]) out.next[b.customer_id] = b; });
+  out.templates = tpl.data || []; out.submissions = subs.data || [];
+  const phones = [...new Set((mine.data || []).map((c) => c.phone).filter(Boolean))];
+  if (phones.length) {
+    const { data: same } = await supabase.from('customers').select('id, full_name, phone').in('phone', phones).is('erased_at', null);
+    (mine.data || []).forEach((c) => { const o = (same || []).find((x) => x.phone === c.phone && x.id !== c.id); if (o) out.sharedWith[c.id] = o.full_name; });
+  }
+  return out;
+}
+
 // One patient for the list's preview panel: alerts, next visit, forms (required templates + this patient's submissions) and the last three completed visits.
 // Booking and form reads are RLS-scoped; nothing clinical (no notes) is read here.
 export async function fetchPatientPreview(customerId, today) {
