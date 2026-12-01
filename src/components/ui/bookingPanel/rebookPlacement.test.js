@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
-import { placeRebook, whenLabel, placeBarText, isSameSlot, ALREADY_THERE } from './rebookPlacement';
+import { isPastSlot } from './panelLogic';
+import { placeRebook, whenLabel, placeBarText, isSameSlot, ALREADY_THERE, TIME_PASSED } from './rebookPlacement';
 
 const TODAY = '2031-03-01';
 const booking = { bookingId: 'b1', customerName: 'Suman Khadka', customerPhone: '+9779841000006', treatmentId: 't1', treatment: 'Extraction', duration: '45 min' };
@@ -50,6 +51,25 @@ describe('same time', () => {
     expect(isSameSlot(at, { date: TODAY, startTime: '16:00', chairId: 'c2' })).toBe(false);
     expect(isSameSlot(at, { date: TODAY, startTime: '16:10' })).toBe(false);
     expect(isSameSlot(at, { date: TODAY, startTime: '16:00' })).toBe(true);
+  });
+});
+
+describe('past times', () => {
+  const now = new Date(2031, 2, 1, 15, 0); // 1 Mar 2031, 3:00 pm
+  it('isPastSlot: earlier today and earlier days are past, later today and later days are not', () => {
+    expect(isPastSlot('2031-03-01', '14:59', now)).toBe(true);
+    expect(isPastSlot('2031-03-01', '15:00', now)).toBe(false);
+    expect(isPastSlot('2031-02-28', '23:00', now)).toBe(true);
+    expect(isPastSlot('2031-03-02', '08:00', now)).toBe(false);
+  });
+  it('pick mode refuses a past time for both modes and calls nothing', async () => {
+    for (const mode of ['reschedule', 'again']) {
+      const api = mkApi();
+      const r = await placeRebook({ source: src(mode), slot: slot({ hour: 9 }), branchId: 'br', api, today: TODAY, now });
+      expect(r).toEqual({ ok: false, message: TIME_PASSED });
+      expect(api.rescheduleBooking).not.toHaveBeenCalled();
+      expect(api.createBooking).not.toHaveBeenCalled();
+    }
   });
 });
 

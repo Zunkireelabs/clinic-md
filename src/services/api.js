@@ -1,3 +1,4 @@
+import { undoActionFor } from '../components/ui/bookingPanel/historyLogic';
 import { supabase, supabaseCustomer } from '../lib/supabase';
 import { transformMembership, transformMemberships, toTitleCase } from './bookingTransformers';
 import { capture } from '../lib/analytics';
@@ -1688,6 +1689,20 @@ export async function checkInBooking({ bookingId, undo = false }) {
     console.error('[API] checkInBooking error:', error.message);
     return { data: null, error };
   }
+}
+
+/** The booking's events for the panel's History tab (migration 041 `booking_history`). `missing: true` = the function isn't in this database yet. */
+export async function fetchBookingHistory(bookingId) {
+  const { data, error } = await supabase.rpc('booking_history', { p_booking: bookingId });
+  if (error) return { data: null, missing: error.code === 'PGRST202' || error.code === '42883', error };
+  return { data: data || [], missing: false, error: null };
+}
+
+/** Undo one History row: check in has its own undo; everything else goes through act_undo with the logged action id. */
+export async function undoBookingEvent({ row, bookingId }) {
+  const { name, inputs } = undoActionFor({ ...row, bookingId });
+  const result = await runAction(name, inputs);
+  return result.ok ? { error: null } : { error: result.error };
 }
 
 export async function assignDentist({ bookingId, dentistIds = [], chairId }) {

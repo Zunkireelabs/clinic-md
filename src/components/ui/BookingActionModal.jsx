@@ -19,12 +19,13 @@ import { useBlockOverlap } from '../../hooks/useBlockOverlap';
 import DetailsTab from './bookingPanel/DetailsTab';
 import AssignTab from './bookingPanel/AssignTab';
 import DiscountTab from './bookingPanel/DiscountTab';
-import { isSameSlot, ALREADY_THERE } from './bookingPanel/rebookPlacement';
+import { isSameSlot, ALREADY_THERE, TIME_PASSED } from './bookingPanel/rebookPlacement';
 import { ExtendBody, BookingFormBody, bookingFormHeader, bookingFormSubmitLabel } from './bookingPanel/PanelForms';
 import PaymentTab from './bookingPanel/PaymentTab';
+import HistoryTab from './bookingPanel/HistoryTab';
 import ExtendAndNewBookingPanels from './bookingPanel/ExtendAndNewBookingPanels';
 import { BOOKING_PANEL_WIDTH, getPanelSubline } from './bookingPanel/panelFormat';
-import { hasBookingStarted, getCheckInState, getArrival, getDiscountView, getBookingFlags, getDiscountLimits, resolveDiscountRows, getDiscountSummary } from './bookingPanel/panelLogic';
+import { isPastSlot, hasBookingStarted, getCheckInState, getArrival, getDiscountView, getBookingFlags, getDiscountLimits, resolveDiscountRows, getDiscountSummary } from './bookingPanel/panelLogic';
 
 const BookingActionModal = ({
   isOpen = false,
@@ -56,6 +57,7 @@ const BookingActionModal = ({
   const navigate = useNavigate();
   const { orgSlug } = useParams();
   const [activeTab, setActiveTab] = useState('details');
+  const [historyMissing, setHistoryMissing] = useState(false); // migration 041's booking_history isn't in this database: hide the tab
   const [selectedDentists, setSelectedDentists] = useState([]);
   const [dentistSearch, setDentistSearch] = useState('');
   const [selectedChair, setSelectedChair] = useState('');
@@ -418,8 +420,10 @@ const BookingActionModal = ({
     // Reschedule: the booking's own time is always an option, so the field is prefilled even when it is off the 15-minute grid.
     const cur = (booking?.startTime || booking?.time || '').slice(0, 5);
     if (newBookingMode === 'reschedule' && cur && !opts.includes(cur)) { opts.push(cur); opts.sort(); }
+    // Reschedule and Book again can't go back in time. Add a treatment can (something already done today).
+    if (newBookingMode === 'reschedule' || newBookingMode === 'rebook') return opts.filter((t) => !isPastSlot(newBookingForm.date, t) || (newBookingMode === 'reschedule' && t === cur && booking?.date === newBookingForm.date)); // the booking's own time stays so the field is prefilled
     return opts;
-  }, [branchHours, newBookingMode, booking?.startTime, booking?.time]);
+  }, [branchHours, newBookingMode, booking?.startTime, booking?.time, booking?.date, newBookingForm.date]);
 
   const format12h = (time24) => {
     const [h, m] = time24.split(':').map(Number);
@@ -448,6 +452,7 @@ const BookingActionModal = ({
     if (!newBookingForm.date || !newBookingForm.startTime) { setNewBookingError('Please pick a date and a time.'); return; }
     if (newBookingBlockMsg) return;
     const dId = newBookingForm.dentistId && newBookingForm.dentistId !== bookingDentistIds[0] ? newBookingForm.dentistId : undefined;
+    if (isPastSlot(newBookingForm.date, newBookingForm.startTime) && !isSameSlot(booking, { date: newBookingForm.date, startTime: newBookingForm.startTime })) { setNewBookingError(TIME_PASSED); return; }
     if (isSameSlot(booking, { date: newBookingForm.date, startTime: newBookingForm.startTime, dentistId: dId, chairId: newBookingForm.chairId && newBookingForm.chairId !== booking.chairId ? newBookingForm.chairId : undefined })) { setNewBookingError(ALREADY_THERE); return; }
     setNewBookingSubmitting(true);
     setNewBookingError(null);
@@ -480,6 +485,7 @@ const BookingActionModal = ({
       setNewBookingError('Please select a time.');
       return;
     }
+    if (newBookingMode === 'rebook' && isPastSlot(newBookingForm.date, newBookingForm.startTime)) { setNewBookingError(TIME_PASSED); return; }
     if (newBookingBlockMsg) return;
 
     setNewBookingSubmitting(true);
@@ -629,6 +635,7 @@ const BookingActionModal = ({
     };
     return () => { guardRef.current = null; };
   });
+  useEffect(() => { if (historyMissing && activeTab === 'history') setActiveTab('details'); }, [historyMissing, activeTab]);
   useEffect(() => { setPanelConfirm(null); setMoreOpen(false); if (booking) setActiveTab('details'); }, [booking?.bookingId]);
   useEffect(() => {
     if (!moreOpen) return undefined;
@@ -879,13 +886,17 @@ const BookingActionModal = ({
     </div>
   ) : isPanel && newBookingMode ? (
     <div key="form-actions" className="flex items-center gap-2 flex-nowrap whitespace-nowrap">
-      <button type="button" onClick={handleNewBookingSubmit} disabled={newBookingSubmitting || !!newBookingBlockMsg} className={primaryBtn}>{bookingFormSubmitLabel(newBookingMode, newBookingForm, format12h)}</button>
+      <button type="button" onClick={handleNewBookingSubmit} disabled={newBookingSubmitting || !!newBookingBlockMsg || (newBookingMode !== 'add-treatment' && !(newBookingForm.date && newBookingForm.startTime))} className={primaryBtn}>{bookingFormSubmitLabel(newBookingMode, newBookingForm, format12h)}</button>
       <button type="button" onClick={() => setNewBookingMode(null)} className="h-9 px-3 shrink-0 text-[13px] font-body font-body-medium text-text-primary rounded-spa hover:bg-background spa-transition-fast whitespace-nowrap">Cancel</button>
     </div>
   ) : isPanel && showExtendPanel ? (
     <div key="extend-actions" className="flex items-center gap-2 flex-nowrap whitespace-nowrap">
       <button type="button" onClick={() => extendChoice && handleExtendTreatment(extendChoice)} disabled={extendSubmitting || !extendChoice} className={primaryBtn}>{extendChoice ? `Extend to ${extendChoice.duration_minutes} min` : 'Extend'}</button>
       <button type="button" onClick={() => setShowExtendPanel(false)} className="h-9 px-3 shrink-0 text-[13px] font-body font-body-medium text-text-primary rounded-spa hover:bg-background spa-transition-fast whitespace-nowrap">Cancel</button>
+    </div>
+  ) : isPanel && activeTab === 'history' ? (
+    <div key="history-actions" className="flex items-center gap-2">
+      <button type="button" onClick={requestPanelClose} className="h-9 px-3 shrink-0 text-[13px] font-body font-body-medium text-text-primary border border-border rounded-spa hover:bg-background spa-transition-fast whitespace-nowrap">Close</button>
     </div>
   ) : isPanel && activeTab === 'discount' ? (
     <div key="discount-actions" className="flex items-center gap-2 flex-nowrap whitespace-nowrap">
@@ -970,11 +981,12 @@ const BookingActionModal = ({
   );
 
   // Equal-fit tab bar for the panel: never scrolls horizontally.
-  // Details · Payment · Discount (History arrives in commit 6). Dentists is no longer a tab: Practitioner › "change" opens it, and it shows here only while open.
+  // Details · Payment · Discount · History. Dentists is no longer a tab: Practitioner › "change" opens it, and it shows here only while open.
   const panelTabs = [
     { id: 'details', label: 'Details' },
     { id: 'payment', label: 'Payment' },
     { id: 'discount', label: 'Discount' },
+    ...(historyMissing ? [] : [{ id: 'history', label: 'History' }]),
     ...(activeTab === 'assign' ? [{ id: 'assign', label: 'Practitioner' }] : []),
   ];
   const panelTabsNode = (
@@ -1119,6 +1131,8 @@ const BookingActionModal = ({
     selectedPreviousDueIds,
     selectedTreatment,
     setActiveTab,
+    setHistoryMissing,
+    onRefreshBooking,
     setDentistSearch,
     setDiscountError,
     setDiscountReason,
@@ -1166,6 +1180,9 @@ const BookingActionModal = ({
 
             {/* Payment Tab */}
             {activeTab === 'payment' && <PaymentTab ctx={ctx} />}
+
+            {/* History Tab (panel) */}
+            {isPanel && activeTab === 'history' && <HistoryTab ctx={ctx} />}
 
             {!isPanel && <ExtendAndNewBookingPanels ctx={ctx} />}
             </>)}

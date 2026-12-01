@@ -1,5 +1,5 @@
 import { to12h, formatDayLabel } from './panelFormat';
-import { nepalToday } from './panelLogic';
+import { nepalToday, isPastSlot } from './panelLogic';
 
 // Pick-a-time placement for the panel's two calendar modes (CMD-216 commit 5):
 //   'reschedule' MOVES the same booking (act_booking_reschedule, via api.rescheduleBooking): footer "Reschedule".
@@ -34,16 +34,19 @@ export function isSameSlot(booking, { date, startTime, dentistId, chairId }) {
 }
 
 export const ALREADY_THERE = 'It’s already at that time.';
+export const TIME_PASSED = 'That time has passed.';
 
 // Place `source` at `slot` ({ day, colId, colType, hour, minute }). Never throws: `{ ok, message, bookingId?, error? }`.
-export async function placeRebook({ source, slot, branchId, api, today }) {
+export async function placeRebook({ source, slot, branchId, api, today, now }) {
   const startTime = `${String(slot.hour).padStart(2, '0')}:${String(slot.minute).padStart(2, '0')}`;
   const when = whenLabel(slot.day, startTime, today);
   const dentistId = slot.colType === 'dentist' ? slot.colId : null;
   const chairId = slot.colType === 'chair' ? slot.colId : null;
 
+  if (source.mode === 'reschedule' && isSameSlot(source.booking, { date: slot.day, startTime, dentistId, chairId })) return { ok: false, message: ALREADY_THERE };
+  if (isPastSlot(slot.day, startTime, now)) return { ok: false, message: TIME_PASSED };
+
   if (source.mode === 'reschedule') {
-    if (isSameSlot(source.booking, { date: slot.day, startTime, dentistId, chairId })) return { ok: false, message: ALREADY_THERE };
     // Dropping on a practitioner or chair column also moves the booking to it (same as drag and drop); other columns leave them alone.
     const result = await api.rescheduleBooking({
       bookingId: source.booking.bookingId, newDate: slot.day, newStartTime: startTime,

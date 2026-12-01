@@ -5,6 +5,16 @@ export function getNepalNow() {
   return new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kathmandu' }));
 }
 
+// True when `date` + "HH:MM" is before `now` (Kathmandu clock): a day before today, or earlier today.
+export function isPastSlot(date, hhmm, now = getNepalNow()) {
+  if (!date || !hhmm) return false;
+  const pad = (n) => String(n).padStart(2, '0');
+  const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  if (date !== today) return date < today;
+  const [h, m] = String(hhmm).slice(0, 5).split(':').map(Number);
+  return h * 60 + m < now.getHours() * 60 + now.getMinutes();
+}
+
 // "No Show" only becomes selectable once the booking's scheduled start time
 // has passed — otherwise staff could mark a client a no-show before they were
 // even due.
