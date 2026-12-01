@@ -10,7 +10,7 @@ import { NEW_AREAS, getVisibleTabs } from '../pages/branch-manager-dashboard/com
 export const NEW_ITEMS = [
   { id: 'home', label: 'Home', icon: 'Home', navId: 'dashboard' },
   { id: 'calendar', label: 'Calendar', icon: 'CalendarDays', areaId: 'calendar' },
-  { id: 'patients', label: 'Patients', icon: 'Users', navId: 'customers' },
+  { id: 'patients', label: 'Patients', icon: 'Users', navId: 'customers', path: 'patients' },
   { id: 'money', label: 'Money', icon: 'Banknote', areaId: 'money' },
   { id: 'team', label: 'Team', icon: 'Stethoscope', areaId: 'team', path: 'team' },
   { id: 'reports', label: 'Reports', icon: 'BarChart3', navId: 'reports' },

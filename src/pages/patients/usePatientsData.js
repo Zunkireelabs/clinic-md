@@ -1,0 +1,40 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { fetchPatientList, fetchPatientViewCounts } from '../../services/api';
+import { toApiQuery } from './patientsCopy';
+
+// The list and the tab counts for one screen state. A newer request wins: a slow answer to an older search never overwrites a newer one.
+// The counts follow the branch and the search only (migration 040), so they are asked for again only when those change.
+export function usePatientsData({ branchId, view, q, sort, lastVisit, page }) {
+  const [list, setList] = useState({ loading: true, error: null, rows: [], total: 0 });
+  const [counts, setCounts] = useState(null);
+  const [tick, setTick] = useState(0);
+  const listReq = useRef(0);
+  const countReq = useRef(0);
+  const query = toApiQuery({ branchId, view, q, sort, lastVisit, page });
+  const key = JSON.stringify(query);
+  const countKey = `${branchId || ''}|${query.q || ''}|${tick}`;
+
+  useEffect(() => {
+    const id = ++listReq.current;
+    setList((s) => ({ ...s, loading: true, error: null }));
+    fetchPatientList(JSON.parse(key)).then(({ data, error }) => {
+      if (id !== listReq.current) return;
+      setList(error ? { loading: false, error, rows: [], total: 0 } : { loading: false, error: null, rows: data.rows, total: data.total });
+    });
+  }, [key, tick]);
+
+  useEffect(() => {
+    const id = ++countReq.current;
+    fetchPatientViewCounts({ branchId: branchId || null, q: query.q }).then(({ data }) => { if (id === countReq.current) setCounts(data); });
+  }, [countKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const retry = useCallback(() => setTick((t) => t + 1), []);
+  return { ...list, counts, retry };
+}
+
+/** A value that follows `value` after `ms` of quiet (the search box asks the database once the typing pauses). */
+export function useDebounced(value, ms = 250) {
+  const [v, setV] = useState(value);
+  useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t); }, [value, ms]);
+  return v;
+}
