@@ -984,6 +984,7 @@ const CalendarGrid = ({
       ? getManualBlockRanges(col, todayStr, blockOccurrences)
           .find(r => nowTime >= r.fromTime.slice(0, 5) && nowTime < r.toTime.slice(0, 5))
       : null;
+    const unassignedCount = isUnassigned ? (bookingsByDayAndCol[currentDate]?.[col.id] || []).length : 0;
     const initials = col.name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
     return (
       <div
@@ -994,16 +995,20 @@ const CalendarGrid = ({
         onMouseLeave={hideHeaderTooltip}
       >
         <div className="flex items-center gap-2 overflow-hidden min-w-0">
-          <span className="w-6 h-6 rounded-full bg-gray-100 text-gray-700 flex items-center justify-center shrink-0 text-[10px] font-medium">
+          <span className="w-6 h-6 rounded-full bg-gray-100 text-gray-700 flex items-center justify-center shrink-0 text-[10px] font-semibold">
             {col.type === 'dentist' ? initials : <Icon name={isUnassigned ? 'AlertCircle' : col.icon} size={12} />}
           </span>
           <span className="min-w-0 flex flex-col">
             <span
-              className={`font-body text-[13px] font-medium truncate block leading-tight ${isUnassigned ? 'text-text-secondary italic' : 'text-text-primary'}`}
+              className="font-body text-[13px] font-semibold truncate block leading-tight text-text-primary"
             >
               {col.name}
             </span>
-            {col.transferredOut || col.transferredIn ? (
+            {isUnassigned ? (
+              <span className="font-body text-[10px] leading-tight text-text-tertiary truncate">
+                {unassignedCount === 0 ? 'None' : `${unassignedCount} booking${unassignedCount === 1 ? '' : 's'}`}
+              </span>
+            ) : col.transferredOut || col.transferredIn ? (
               <button
                 type="button"
                 onClick={(e) => { e.stopPropagation(); onEditTransfer?.(col); }}
@@ -1064,7 +1069,7 @@ const CalendarGrid = ({
       ))}
       {days.includes(todayStr) && nowTop >= 0 && nowTop <= totalHeight && (
         <div className="absolute w-full pointer-events-none" style={{ top: nowTop }}>
-          <span className="absolute -top-2 right-2 px-1 rounded-xs bg-surface font-data text-[11px] font-medium text-[#E5484D]">
+          <span className="absolute -top-2.5 right-1 px-1.5 rounded-full bg-text-primary font-data text-[11px] font-semibold leading-[18px] text-white">
             {nowLabel}
           </span>
         </div>
@@ -1091,8 +1096,8 @@ const CalendarGrid = ({
     if (day !== todayStr || nowTop < 0 || nowTop > totalHeight) return null;
     return (
       <div className="absolute left-0 right-0 z-10 pointer-events-none" style={{ top: nowTop }}>
-        <div className="h-px bg-[#E5484D]" />
-        {showDot && <span className="absolute left-[-3px] top-[-2.5px] w-1.5 h-1.5 rounded-full bg-[#E5484D]" />}
+        <div className="h-0.5 bg-text-primary" />
+        {showDot && <span className="absolute left-[-3px] top-[-2.5px] w-1.5 h-1.5 rounded-full bg-text-primary" />}
       </div>
     );
   };
@@ -1303,10 +1308,11 @@ const CalendarGrid = ({
         style={{
           top: blockTop,
           height: blockHeight,
-          backgroundColor: 'rgba(100,116,139,0.35)',
+          backgroundImage: 'repeating-linear-gradient(135deg, rgba(0,0,0,0.06) 0 6px, transparent 6px 12px)',
+          backgroundColor: 'rgba(0,0,0,0.03)',
         }}
       >
-        <span className="text-[9px] font-caption font-caption-semibold text-white uppercase tracking-wider bg-slate-600 border border-slate-700/60 px-1.5 py-0.5 rounded-spa shadow-spa-resting">
+        <span className="text-[11px] font-body text-text-secondary">
           Checked out
         </span>
       </div>
