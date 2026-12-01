@@ -58,10 +58,10 @@ function Row({ r, orgSlug }) {
           </VStack>
         </HStack>
       </td>
-      <td style={td}>{r.access ? <Badge variant="neutral" label={accessLabel(r)} /> : <Text color="secondary">—</Text>}</td>
-      <td style={td}><Text color="secondary">{r.branch_name || 'All branches'}</Text></td>
+      <td style={td} className="hidden sm:table-cell">{r.access ? <Badge variant="neutral" label={accessLabel(r)} /> : <Text color="secondary">—</Text>}</td>
+      <td style={td} className="hidden sm:table-cell"><Text color="secondary">{r.branch_name || 'All branches'}</Text></td>
       <td style={td}><Chip chip={todayChip(r)} /></td>
-      <td style={td}><Chip chip={loginChip(r)} /></td>
+      <td style={td} className="hidden sm:table-cell"><Chip chip={loginChip(r)} /></td>
     </tr>
   );
 }
@@ -158,7 +158,7 @@ function People() {
                     {shown.length > 0 ? (
                       <div style={{ overflowX: 'auto' }}>
                         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                          <thead><tr><th style={{ ...th, width: 300 }}>Person</th><th style={th}>Access</th><th style={th}>Branch</th><th style={th}>Today</th><th style={th}>Login</th></tr></thead>
+                          <thead><tr><th style={th}>Person</th><th style={th} className="hidden sm:table-cell">Access</th><th style={th} className="hidden sm:table-cell">Branch</th><th style={th}>Today</th><th style={th} className="hidden sm:table-cell">Login</th></tr></thead>
                           <tbody>{shown.map((r) => <Row key={personKey(r)} r={r} orgSlug={orgSlug} />)}</tbody>
                         </table>
                       </div>
