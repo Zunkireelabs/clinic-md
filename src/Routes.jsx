@@ -17,6 +17,8 @@ import PatientChart from "pages/patient-chart";
 const AgentActivityPage = React.lazy(() => import("pages/agents/ActivityPage"));
 const TeamSchedulePage = React.lazy(() => import("pages/team/schedule/SchedulePage"));
 const TeamMyWorkPage = React.lazy(() => import("pages/team/MyWorkPage"));
+const TeamAttendancePage = React.lazy(() => import("pages/team/attendance/AttendancePage"));
+const TeamAttendanceMonthPage = React.lazy(() => import("pages/team/attendance/MonthPage"));
 const TeamShell = React.lazy(() => import("pages/team/TeamShell"));
 const TeamEntry = React.lazy(() => import("pages/team/TeamEntry"));
 const TeamLeavePage = React.lazy(() => import("pages/team/leave/LeavePage"));
@@ -171,6 +173,12 @@ const AppRoutes = () => {
         } />
         <Route path="/:orgSlug/team/leave" element={
           <TenantWrapper><ProtectedRoute allowedRoles={['manager', 'admin', 'admin_viewer']}><React.Suspense fallback={null}><TeamShell><TeamLeavePage /></TeamShell></React.Suspense></ProtectedRoute></TenantWrapper>
+        } />
+        <Route path="/:orgSlug/team/attendance" element={
+          <TenantWrapper><ProtectedRoute allowedRoles={['manager', 'admin', 'admin_viewer']}><React.Suspense fallback={null}><TeamShell><TeamAttendancePage /></TeamShell></React.Suspense></ProtectedRoute></TenantWrapper>
+        } />
+        <Route path="/:orgSlug/team/attendance/month" element={
+          <TenantWrapper><ProtectedRoute allowedRoles={['manager', 'admin', 'admin_viewer']}><React.Suspense fallback={null}><TeamShell><TeamAttendanceMonthPage /></TeamShell></React.Suspense></ProtectedRoute></TenantWrapper>
         } />
         <Route path="/:orgSlug/team/me" element={
           <TenantWrapper><ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer', 'practitioner']}><React.Suspense fallback={null}><TeamShell><TeamMyWorkPage /></TeamShell></React.Suspense></ProtectedRoute></TenantWrapper>

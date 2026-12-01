@@ -13,7 +13,8 @@ describe('TeamTabs', () => {
     expect(teamTabs({ canManage: false }).filter((t) => t.visible)).toEqual([]);
   });
   it('adds the old Practitioners / Attendance / Payroll pages after Schedule and Leave for people who can manage', () => {
-    expect(teamTabs({ canManage: true, oldViews: ['dentists', 'payroll'] }).filter((t) => t.visible).map((t) => t.label)).toEqual(['Schedule', 'Leave', 'Practitioners', 'Payroll']);
+    expect(teamTabs({ canManage: true, oldViews: ['dentists', 'attendance', 'payroll'] }).filter((t) => t.visible).map((t) => t.label)).toEqual(['Schedule', 'Leave', 'Practitioners', 'Attendance', 'Payroll']);
+    expect(teamTabs({ canManage: true, oldViews: ['attendance'] }).find((t) => t.key === 'attendance').path).toBe('attendance'); // the new screen, not ?view=attendance
     expect(teamTabs({ canManage: false, oldViews: ['dentists'] }).filter((t) => t.visible)).toEqual([]);
   });
   it('renders the strip with Schedule and Leave for a manager, and none for someone with no tab', () => {

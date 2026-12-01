@@ -25,7 +25,7 @@ describe('runAction', () => {
     expect([...ACTION_NAMES].sort()).toEqual([
       'agent.set_enabled',
       'alert.add', 'alert.confirm', 'alert.remove', 'alert.update',
-      'approval.approve', 'approval.reject', 'attendance.mark_leave', 'autonomy.dismiss',
+      'approval.approve', 'approval.reject', 'attendance.add_note', 'attendance.mark_leave', 'attendance.mark_present', 'autonomy.dismiss',
       'booking.flag_not_confirmed', 'booking.reschedule', 'booking.set_status',
       'consent.record_marketing_yes',
       'conversation.assign', 'conversation.take_over',
@@ -64,6 +64,18 @@ describe('runAction', () => {
     expect(rpc.mock.calls).toEqual([
       ['act_attendance_mark_leave', { p_user_id: 'u1', p_dentist_id: null, p_date: null, p_kind: 'other', p_part: 'full', p_note: null }],
       ['act_attendance_mark_leave', { p_user_id: null, p_dentist_id: 'd1', p_date: '2026-11-29', p_kind: 'sick', p_part: 'morning', p_note: 'flu' }],
+    ]);
+  });
+
+  it('sends attendance.mark_present and attendance.add_note to their RPCs with nulls for what is missing', async () => {
+    rpc.mockResolvedValue(ok({}));
+    await runAction('attendance.mark_present', { userId: 'u1' });
+    await runAction('attendance.mark_present', { dentistId: 'd1', date: '2026-11-29', time: '09:05', branchId: 'b2' });
+    await runAction('attendance.add_note', { userId: 'u1', date: '2026-11-29', note: 'called in' });
+    expect(rpc.mock.calls).toEqual([
+      ['act_attendance_mark_present', { p_user_id: 'u1', p_dentist_id: null, p_date: null, p_time: null, p_branch: null }],
+      ['act_attendance_mark_present', { p_user_id: null, p_dentist_id: 'd1', p_date: '2026-11-29', p_time: '09:05', p_branch: 'b2' }],
+      ['act_attendance_add_note', { p_user_id: 'u1', p_dentist_id: null, p_date: '2026-11-29', p_note: 'called in', p_branch: null }],
     ]);
   });
 
