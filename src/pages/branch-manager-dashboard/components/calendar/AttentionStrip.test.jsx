@@ -18,13 +18,13 @@ describe('AttentionStrip', () => {
   it('shows both items with Assign and See who; first unassigned named with its time', () => {
     const out = renderToStaticMarkup(<AttentionStrip counts={some} onAssign={noop} onSeeWho={noop} />);
     expect(out).toContain('Needs attention');
-    expect(out).toContain('1 booking</strong> has no practitioner yet: Pooja Rana, 1:00 pm.');
+    expect(out).toContain('1 online booking</strong> has no practitioner yet: Pooja Rana, 1:00 pm.');
     expect(out).toContain('2 not confirmed</strong> for today');
     expect(out).toContain('>Assign<'); expect(out).toContain('>See who<');
   });
   it('plural wording, and the day label off today', () => {
     const out = renderToStaticMarkup(<AttentionStrip dayLabel="this day" counts={{ ...some, unassigned: { count: 2, first: some.unassigned.first } }} onAssign={noop} onSeeWho={noop} />);
-    expect(out).toContain('2 bookings</strong> have no practitioner yet');
+    expect(out).toContain('2 online bookings</strong> have no practitioner yet');
     expect(out).toContain('on this day');
   });
   it('checking while loading', () => {
@@ -43,5 +43,24 @@ describe('calendar states', () => {
     expect(renderToStaticMarkup(<EmptyDayNote label="today" />)).toContain('No bookings today.');
     expect(renderToStaticMarkup(<CalendarLegend canCreate />)).toContain('Press N for a new booking');
     expect(renderToStaticMarkup(<CalendarLegend canCreate={false} />)).not.toContain('Press N');
+  });
+});
+
+describe('AttentionStrip demo items', () => {
+  const late = { name: 'Dr. Joshi', minutes: 20, next: 2 };
+  it('running late shows only when given (demo), with Tell them; paused swaps the wording and button', () => {
+    expect(renderToStaticMarkup(<AttentionStrip counts={none} onAssign={noop} onSeeWho={noop} />)).not.toContain('running');
+    const on = renderToStaticMarkup(<AttentionStrip counts={none} late={late} onAssign={noop} onSeeWho={noop} onLateAction={noop} />);
+    expect(on).toContain('Dr. Joshi is running 20 min late.'); expect(on).toContain('Tell them'); expect(on).toContain('2 patients are next.');
+    const paused = renderToStaticMarkup(<AttentionStrip counts={none} late={late} agentsPaused onAssign={noop} onSeeWho={noop} onLateAction={noop} />);
+    expect(paused).toContain('Write to them'); expect(paused).toContain('Agents are paused: message the next 2 patients yourself.'); expect(paused).not.toContain('Tell them');
+  });
+  it('asked twice only from demo data', () => {
+    expect(renderToStaticMarkup(<AttentionStrip counts={some} onAssign={noop} onSeeWho={noop} />)).not.toContain('asked twice');
+    expect(renderToStaticMarkup(<AttentionStrip counts={some} askedTwice onAssign={noop} onSeeWho={noop} />)).toContain('The agent asked twice; call them.');
+  });
+  it('legend agent entry only on request', () => {
+    expect(renderToStaticMarkup(<CalendarLegend canCreate />)).not.toContain('by an agent');
+    expect(renderToStaticMarkup(<CalendarLegend canCreate agentEntry />)).toContain('Confirmed or booked by an agent');
   });
 });

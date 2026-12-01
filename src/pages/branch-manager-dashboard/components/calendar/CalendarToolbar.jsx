@@ -1,332 +1,213 @@
 import React, { useState, useRef, useEffect } from 'react';
 import Icon from '../../../../components/AppIcon';
 import MiniMonthCalendar from './MiniMonthCalendar';
-import { addDays, addMonths } from './calendarDates';
 
+const LINE = 'rgba(0,0,0,0.16)';
+const ctl = 'h-9 rounded-[10px] font-body font-medium text-[14px] spa-transition-fast';
+
+// Board title: "Tuesday 1 December" for a day, "1 – 4 December" / "28 Nov – 1 Dec" for 4 days. No year.
 function formatDateTitle(dateStr, viewMode) {
   const d = new Date(dateStr + 'T00:00:00');
   if (viewMode === '4day') {
     const end = new Date(d);
     end.setDate(end.getDate() + 3);
-    const startStr = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-    const endStr = end.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-    return `${startStr} – ${endStr}`;
+    if (d.getMonth() === end.getMonth()) return `${d.getDate()} – ${end.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`;
+    const f = (x) => x.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+    return `${f(d)} – ${f(end)}`;
   }
-  return d.toLocaleDateString('en-GB', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  }).replace(',', '');
+  return d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
 }
 
-const JUMP_OPTIONS = [
-  { label: '1 week', unit: 'week', amount: 1 },
-  { label: '2 weeks', unit: 'week', amount: 2 },
-  { label: '3 weeks', unit: 'week', amount: 3 },
-  { label: '4 weeks', unit: 'week', amount: 4 },
-  { label: '5 weeks', unit: 'week', amount: 5 },
-  { label: '6 weeks', unit: 'week', amount: 6 },
-  { label: '7 weeks', unit: 'week', amount: 7 },
-  { label: '8 weeks', unit: 'week', amount: 8 },
-  { label: '6 months', unit: 'month', amount: 6 },
-  { label: '1 year', unit: 'year', amount: 1 },
-];
+// Click-outside + Esc for one popover.
+function usePopover(open, setOpen) {
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); setOpen(false); } }; // claimed: the panel / rebook handlers must not also act on this Esc
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [open, setOpen]);
+  return ref;
+}
 
-
-// The calendar's top toolbar: Dentist/Chair toggle, "N away", date navigation (jump menus, today, date popover),
-// shortcuts tip, positions filter, Day/4 Day, and + New booking. Owns its popover open/close state; the shortcuts
-// tip state lives in the caller because the "?" shortcut toggles it.
+// The calendar's top bar, to the board (CalFrontDeskDay): Today · ‹ › · date title on the left; "By practitioner", the practitioner
+// filter, the view segment, ⋯ (shortcuts and who is away) and New booking on the right. The shortcuts tip state lives in the
+// caller because the "?" shortcut toggles it.
 const CalendarToolbar = ({
   staffLabel, staffLabelPlural, locationLabel, enableChairs,
   columnMode, setColumnMode, awayList,
   currentDate, setCurrentDate, viewMode, setViewMode, goToday, goPrev, goNext,
   tipOpen, setTipOpen,
   showTreatmentOnly, setShowTreatmentOnly, selectedPositions, setSelectedPositions, calendarPositionOptions,
+  practitioners = [], selectedDentistIds = [], setSelectedDentistIds = () => {},
+  futureViews = false, onFutureView,
   onNewBooking, branchId,
 }) => {
-  const [positionDropdownOpen, setPositionDropdownOpen] = useState(false);
-  const positionDropdownRef = useRef(null);
-  const [dateDropdownOpen, setDateDropdownOpen] = useState(false);
-  const dateDropdownRef = useRef(null);
-  const tipRef = useRef(null);
-  const [awayOpen, setAwayOpen] = useState(false);
-  const awayRef = useRef(null);
-  const [jumpMenuOpen, setJumpMenuOpen] = useState(null); // 'prev' | 'next' | null
-  const prevJumpRef = useRef(null);
-  const nextJumpRef = useRef(null);
+  const [dateOpen, setDateOpen] = useState(false);
+  const [groupOpen, setGroupOpen] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const dateRef = usePopover(dateOpen, setDateOpen);
+  const groupRef = usePopover(groupOpen, setGroupOpen);
+  const filterRef = usePopover(filterOpen, setFilterOpen);
+  const tipRef = usePopover(tipOpen, setTipOpen);
 
-  const applyJump = (sign, unit, amount) => {
-    setCurrentDate(
-      unit === 'week'
-        ? addDays(currentDate, sign * amount * 7)
-        : addMonths(currentDate, sign * amount * (unit === 'year' ? 12 : 1))
-    );
-  };
+  const filterCount = selectedDentistIds.length + selectedPositions.length;
+  const filterLabel = selectedDentistIds.length === 1
+    ? (practitioners.find(p => p.id === selectedDentistIds[0])?.name || '1 selected')
+    : filterCount === 0 ? `All ${staffLabelPlural.toLowerCase()}`.replace('dentists', 'practitioners') : `${filterCount} selected`;
+  const toggleId = (id) => setSelectedDentistIds(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
 
-  // Close toolbar popovers on outside click / Esc
-  useEffect(() => {
-    if (!dateDropdownOpen && !tipOpen && !awayOpen && !jumpMenuOpen) return;
-    const onDown = (e) => {
-      const inside = (r) => r.current && r.current.contains(e.target);
-      if (dateDropdownOpen && !inside(dateDropdownRef)) setDateDropdownOpen(false);
-      if (tipOpen && !inside(tipRef)) setTipOpen(false);
-      if (awayOpen && !inside(awayRef)) setAwayOpen(false);
-      if (jumpMenuOpen && !inside(jumpMenuOpen === 'prev' ? prevJumpRef : nextJumpRef)) setJumpMenuOpen(null);
-    };
-    const onKey = (e) => {
-      if (e.key !== 'Escape') return;
-      e.preventDefault(); // claimed: the panel / rebook handlers must not also act on this Esc
-      setDateDropdownOpen(false);
-      setTipOpen(false);
-      setAwayOpen(false);
-      setJumpMenuOpen(null);
-    };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [dateDropdownOpen, tipOpen, awayOpen, jumpMenuOpen]);
+  const views = [{ key: 'day', label: 'Day' }, { key: '4day', label: '4 days' }, ...(futureViews ? [{ key: 'week', label: 'Week' }, { key: 'month', label: 'Month' }] : [])];
 
-  // Close position dropdown on outside click
-  useEffect(() => {
-    if (!positionDropdownOpen) return;
-    const handle = (e) => {
-      if (positionDropdownRef.current && !positionDropdownRef.current.contains(e.target)) setPositionDropdownOpen(false);
-    };
-    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); setPositionDropdownOpen(false); } };
-    document.addEventListener('mousedown', handle);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', handle);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [positionDropdownOpen]);
-
-
-  // Board layout (CalFrontDeskDay): nav on the left (Today, ‹ ›, date title), then the grouping toggle, filter, view segment,
-  // "⋯" (shortcuts) and New booking on the right. Wraps below sm: the nav takes its own full-width row.
-  const iconBtn = 'h-(--control-h) w-(--control-h) flex items-center justify-center border border-border rounded-spa hover:bg-background spa-transition-fast';
-  const jumpMenu = (side, sign) => (
-    <div className={`absolute ${side}-0 top-full mt-1 w-32 max-h-72 overflow-y-auto bg-surface border border-border rounded-spa-lg shadow-spa-elevated z-dropdown py-1`}>
-      {JUMP_OPTIONS.map(opt => (
-        <button
-          key={opt.label}
-          onClick={() => { applyJump(sign, opt.unit, opt.amount); setJumpMenuOpen(null); }}
-          className="w-full text-left px-3 py-1.5 text-[13px] text-text-primary hover:bg-background"
-        >
-          {sign < 0 ? '-' : '+'}{opt.label}
-        </button>
-      ))}
-    </div>
-  );
   return (
-    <div className="flex flex-wrap items-center gap-2 px-3 sm:px-4 py-1.5 border-b border-border bg-surface shrink-0 overflow-x-clip">
-      {/* Nav: Today · jump · ‹ › · jump · date title */}
-      <div className="flex items-center gap-1.5 w-full sm:w-auto">
+    <div className="flex flex-wrap items-center gap-2 shrink-0">
+      {/* Left: Today · ‹ › · date title */}
+      <div className="flex items-center gap-1 w-full sm:w-auto">
         <button
           onClick={goToday}
           title="Today (T)"
           aria-keyshortcuts="t"
-          className="h-(--control-h) px-3 text-[13px] font-body font-body-medium text-text-primary border border-border rounded-spa hover:bg-background spa-transition-fast"
+          className={`${ctl} px-3 mr-1 text-text-primary hover:bg-black/10`}
+          style={{ background: 'rgba(0,0,0,0.06)' }}
         >
           Today
         </button>
-        <div className="relative" ref={prevJumpRef}>
-          <button onClick={() => setJumpMenuOpen(prev => (prev === 'prev' ? null : 'prev'))} className={iconBtn} aria-label="Jump back">
-            <Icon name="ChevronsLeft" size={16} className="text-text-secondary" />
-          </button>
-          {jumpMenuOpen === 'prev' && jumpMenu('left', -1)}
-        </div>
-        <button
-          onClick={goPrev}
-          className={iconBtn}
-          aria-label="Previous"
-          title={viewMode === '4day' ? 'Previous 4 days (J or ←)' : 'Previous day (J or ←)'}
-          aria-keyshortcuts="j ArrowLeft"
-        >
-          <Icon name="ChevronLeft" size={16} className="text-text-secondary" />
+        <button onClick={goPrev} className={`${ctl} w-9 flex items-center justify-center text-[#474747] hover:bg-black/5`} aria-label="Previous"
+          title={viewMode === '4day' ? 'Previous 4 days (J or ←)' : 'Previous day (J or ←)'} aria-keyshortcuts="j ArrowLeft">
+          <Icon name="ChevronLeft" size={18} />
         </button>
-        <button
-          onClick={goNext}
-          className={iconBtn}
-          aria-label="Next"
-          title={viewMode === '4day' ? 'Next 4 days (K or →)' : 'Next day (K or →)'}
-          aria-keyshortcuts="k ArrowRight"
-        >
-          <Icon name="ChevronRight" size={16} className="text-text-secondary" />
+        <button onClick={goNext} className={`${ctl} w-9 flex items-center justify-center text-[#474747] hover:bg-black/5`} aria-label="Next"
+          title={viewMode === '4day' ? 'Next 4 days (K or →)' : 'Next day (K or →)'} aria-keyshortcuts="k ArrowRight">
+          <Icon name="ChevronRight" size={18} />
         </button>
-        <div className="relative" ref={nextJumpRef}>
-          <button onClick={() => setJumpMenuOpen(prev => (prev === 'next' ? null : 'next'))} className={iconBtn} aria-label="Jump forward">
-            <Icon name="ChevronsRight" size={16} className="text-text-secondary" />
-          </button>
-          {jumpMenuOpen === 'next' && jumpMenu('right', 1)}
-        </div>
-        <div className="relative" ref={dateDropdownRef}>
+        <div className="relative" ref={dateRef}>
           <button
-            onClick={() => setDateDropdownOpen(prev => !prev)}
-            className="h-(--control-h) flex items-center gap-1.5 px-2 text-[15px] font-body font-semibold text-text-primary rounded-spa hover:bg-background spa-transition-fast"
+            onClick={() => setDateOpen(prev => !prev)}
+            className="h-9 flex items-center gap-1.5 px-2 text-[17px] font-body font-semibold text-text-primary rounded-[10px] hover:bg-black/5 spa-transition-fast"
             aria-haspopup="dialog"
-            aria-expanded={dateDropdownOpen}
+            aria-expanded={dateOpen}
           >
             <span className="whitespace-nowrap">{formatDateTitle(currentDate, viewMode)}</span>
-            <Icon name="ChevronDown" size={14} className={`text-text-secondary spa-transition-fast ${dateDropdownOpen ? 'rotate-180' : ''}`} />
+            <Icon name="ChevronDown" size={16} className={`spa-transition-fast ${dateOpen ? 'rotate-180' : ''}`} />
           </button>
-          {dateDropdownOpen && (
+          {dateOpen && (
             <div className="absolute left-0 top-full max-sm:fixed max-sm:top-auto mt-1 bg-surface border border-border rounded-spa-lg shadow-spa-elevated z-dropdown p-3 max-w-[calc(100vw-16px)]">
-              <MiniMonthCalendar
-                selectedDate={currentDate}
-                branchId={branchId}
-                onDateSelect={(d) => { setCurrentDate(d); setDateDropdownOpen(false); }}
-              />
+              <MiniMonthCalendar selectedDate={currentDate} branchId={branchId} onDateSelect={(d) => { setCurrentDate(d); setDateOpen(false); }} />
             </div>
           )}
         </div>
       </div>
 
-      {/* Right: grouping + away + filter + view + ⋯ + New booking */}
+      {/* Right */}
       <div className="flex flex-wrap items-center gap-2 ml-auto">
-        {enableChairs ? (
-          <div role="group" aria-label="Group columns by" className="flex items-center rounded-spa bg-background p-0.5 gap-0.5 h-(--control-h)">
-            {[
-              { key: 'dentist', icon: 'User', label: staffLabel },
-              { key: 'chair', icon: 'DoorOpen', label: locationLabel },
-            ].map(m => (
-              <button
-                key={m.key}
-                onClick={() => setColumnMode(m.key)}
-                aria-pressed={columnMode === m.key}
-                className={`flex items-center gap-1.5 px-2.5 h-full text-[13px] rounded-[6px] font-body font-body-medium spa-transition-fast ${
-                  columnMode === m.key ? 'bg-surface text-text-primary shadow-sm' : 'text-text-secondary hover:text-text-primary'
-                }`}
-              >
-                <Icon name={m.icon} size={14} />
-                <span>{m.label}</span>
-              </button>
-            ))}
-          </div>
-        ) : (
-          <div className="flex items-center gap-1.5 text-[13px] text-text-primary font-body">
-            <Icon name="User" size={14} className="text-text-secondary" />
-            <span>{staffLabelPlural}</span>
-          </div>
-        )}
-        {awayList.length > 0 && columnMode === 'dentist' && (
-          <div className="relative hidden sm:block" ref={awayRef}>
-            <button
-              onClick={() => setAwayOpen(prev => !prev)}
-              className="text-[13px] text-text-tertiary hover:text-text-secondary spa-transition-fast whitespace-nowrap"
-              aria-label="Show staff who are away"
-            >
-              {awayList.length} away
+        {/* By practitioner / By chair */}
+        {enableChairs && (
+          <div className="relative" ref={groupRef}>
+            <button type="button" onClick={() => setGroupOpen(prev => !prev)} aria-haspopup="listbox" aria-expanded={groupOpen}
+              className={`${ctl} inline-flex items-center gap-1.5 px-3 bg-surface text-text-primary whitespace-nowrap`} style={{ border: `1px solid ${LINE}` }}>
+              {columnMode === 'chair' ? `By ${locationLabel.toLowerCase()}` : 'By practitioner'}
+              <Icon name="ChevronDown" size={14} />
             </button>
-            {awayOpen && (
-              <div className="absolute right-0 top-full mt-1 w-56 bg-surface border border-border rounded-spa-lg shadow-spa-elevated z-dropdown p-2 space-y-1">
-                {awayList.map(a => (
-                  <div key={a.id} className="flex items-center gap-1.5 text-[13px] text-text-secondary">
-                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${a.status === 'Absent' ? 'bg-error' : 'bg-warning'}`} />
-                    <span className="truncate text-text-primary">{a.name}</span>
-                    <span className="ml-auto text-text-tertiary">{a.status === 'Absent' ? 'Absent' : 'On leave'}</span>
-                  </div>
+            {groupOpen && (
+              <div role="listbox" aria-label="Group columns by" className="absolute right-0 top-full mt-1 w-48 bg-surface border border-border rounded-spa-lg shadow-spa-elevated z-dropdown py-1">
+                {[{ key: 'dentist', label: 'By practitioner' }, { key: 'chair', label: `By ${locationLabel.toLowerCase()}` }].map(o => (
+                  <button key={o.key} role="option" aria-selected={columnMode === o.key} onClick={() => { setColumnMode(o.key); setGroupOpen(false); }}
+                    className="w-full flex items-center justify-between px-3 py-2 text-[14px] text-text-primary hover:bg-background text-left">
+                    {o.label}{columnMode === o.key && <Icon name="Check" size={14} />}
+                  </button>
                 ))}
               </div>
             )}
           </div>
         )}
+
+        {/* Practitioner filter (positions live inside it) */}
         {columnMode === 'dentist' && (
-          <div className="relative" ref={positionDropdownRef}>
-            <button
-              onClick={() => setPositionDropdownOpen(prev => !prev)}
-              className={`h-(--control-h) flex items-center gap-1.5 px-3 text-[13px] border rounded-spa spa-transition-fast ${
-                selectedPositions.length > 0 ? 'border-text-primary bg-background text-text-primary' : 'border-border bg-surface text-text-primary'
-              }`}
-            >
-              <Icon name="Filter" size={14} />
-              <span className="hidden sm:inline">{selectedPositions.length === 0 ? 'All positions' : `${selectedPositions.length} selected`}</span>
-              <Icon name="ChevronDown" size={14} className={`spa-transition-fast ${positionDropdownOpen ? 'rotate-180' : ''}`} />
+          <div className="relative" ref={filterRef}>
+            <button type="button" onClick={() => setFilterOpen(prev => !prev)} aria-haspopup="dialog" aria-expanded={filterOpen}
+              className={`${ctl} inline-flex items-center gap-1.5 px-3 bg-surface text-text-primary whitespace-nowrap`} style={{ border: `1px solid ${filterCount ? '#1b1b1b' : LINE}` }}>
+              <Icon name="Filter" size={16} />
+              <span className="hidden sm:inline">{filterLabel}</span>
+              <Icon name="ChevronDown" size={14} />
             </button>
-            {positionDropdownOpen && (
-              <div className="absolute right-0 top-full mt-1 w-56 bg-surface border border-border rounded-spa-lg shadow-spa-elevated z-dropdown">
-                <label className="flex items-center gap-2 px-3 py-2 border-b border-border cursor-pointer hover:bg-background">
-                  <input
-                    type="checkbox"
-                    checked={showTreatmentOnly}
-                    onChange={(e) => setShowTreatmentOnly(e.target.checked)}
-                    className="text-primary focus:ring-primary w-3.5 h-3.5 rounded-sm"
-                  />
+            {filterOpen && (
+              <div role="dialog" aria-label="Filter practitioners" className="absolute right-0 top-full mt-1 w-64 bg-surface border border-border rounded-spa-lg shadow-spa-elevated z-dropdown">
+                <div className="flex items-center justify-between px-3 pt-2.5 pb-1">
+                  <span className="text-xs font-semibold text-text-secondary uppercase tracking-wider">Practitioners</span>
+                  {filterCount > 0 && <button onClick={() => { setSelectedDentistIds([]); setSelectedPositions([]); }} className="text-xs text-text-primary underline">Clear all</button>}
+                </div>
+                <div className="max-h-[220px] overflow-y-auto px-1.5 pb-1.5 space-y-0.5">
+                  {practitioners.map(p => (
+                    <label key={p.id} className="flex items-center gap-2 px-2 py-1.5 rounded-sm cursor-pointer hover:bg-background">
+                      <input type="checkbox" checked={selectedDentistIds.includes(p.id)} onChange={() => toggleId(p.id)} className="w-3.5 h-3.5 rounded-sm" />
+                      <span className="text-[13px] text-text-primary truncate">{p.name}</span>
+                    </label>
+                  ))}
+                </div>
+                <div className="border-t border-border px-3 pt-2 pb-1 text-xs font-semibold text-text-secondary uppercase tracking-wider">Position</div>
+                <label className="flex items-center gap-2 px-3.5 py-1.5 cursor-pointer hover:bg-background">
+                  <input type="checkbox" checked={showTreatmentOnly} onChange={(e) => setShowTreatmentOnly(e.target.checked)} className="w-3.5 h-3.5 rounded-sm" />
                   <span className="text-[13px] text-text-primary">Treatment staff only</span>
                 </label>
-                {calendarPositionOptions.length > 0 && (
-                  <>
-                    <div className="p-1.5 border-b border-border">
-                      <button
-                        onClick={() => setSelectedPositions([])}
-                        className="w-full text-left px-2 py-1 text-xs text-primary hover:bg-primary/5 rounded-sm"
-                      >
-                        Clear all
-                      </button>
-                    </div>
-                    <div className="max-h-[200px] overflow-y-auto p-1.5 space-y-0.5">
-                      {calendarPositionOptions.map(pos => (
-                        <label key={pos} className={`flex items-center gap-2 px-2 py-1.5 rounded-sm cursor-pointer hover:bg-background ${selectedPositions.includes(pos) ? 'bg-background' : ''}`}>
-                          <input
-                            type="checkbox"
-                            checked={selectedPositions.includes(pos)}
-                            onChange={(e) => {
-                              if (e.target.checked) {
-                                setSelectedPositions(prev => [...prev, pos]);
-                              } else {
-                                setSelectedPositions(prev => prev.filter(p => p !== pos));
-                              }
-                            }}
-                            className="text-primary focus:ring-primary w-3.5 h-3.5 rounded-sm"
-                          />
-                          <span className="text-[13px] text-text-primary">{pos}</span>
-                        </label>
-                      ))}
-                    </div>
-                  </>
-                )}
+                <div className="max-h-[140px] overflow-y-auto px-1.5 pb-1.5 space-y-0.5">
+                  {calendarPositionOptions.map(pos => (
+                    <label key={pos} className="flex items-center gap-2 px-2 py-1.5 rounded-sm cursor-pointer hover:bg-background">
+                      <input type="checkbox" checked={selectedPositions.includes(pos)}
+                        onChange={(e) => setSelectedPositions(prev => (e.target.checked ? [...prev, pos] : prev.filter(p => p !== pos)))} className="w-3.5 h-3.5 rounded-sm" />
+                      <span className="text-[13px] text-text-primary">{pos}</span>
+                    </label>
+                  ))}
+                </div>
               </div>
             )}
           </div>
         )}
-        <div role="group" aria-label="View" className="flex items-center rounded-spa bg-background p-0.5 gap-0.5 h-(--control-h)">
-          {[
-            { key: 'day', label: 'Day' },
-            { key: '4day', label: '4 days' },
-          ].map(v => (
-            <button
-              key={v.key}
-              onClick={() => setViewMode(v.key)}
-              aria-pressed={viewMode === v.key}
-              title={v.key === 'day' ? 'Day view (D)' : '4-Day view (F)'}
-              aria-keyshortcuts={v.key === 'day' ? 'd' : 'f'}
-              className={`px-3 h-full text-[13px] rounded-[6px] font-body font-body-medium spa-transition-fast whitespace-nowrap ${
-                viewMode === v.key ? 'bg-surface text-text-primary shadow-sm' : 'text-text-secondary hover:text-text-primary'
-              }`}
-            >
-              {v.label}
-            </button>
-          ))}
+
+        {/* View segment */}
+        <div role="group" aria-label="View" className="flex items-center p-0.5 gap-0.5 rounded-[10px]" style={{ background: 'rgba(0,0,0,0.06)' }}>
+          {views.map(v => {
+            const live = v.key === 'day' || v.key === '4day';
+            const on = live && viewMode === v.key;
+            return (
+              <button
+                key={v.key}
+                onClick={() => (live ? setViewMode(v.key) : onFutureView?.(v.label))}
+                aria-pressed={on}
+                title={v.key === 'day' ? 'Day view (D)' : v.key === '4day' ? '4-Day view (F)' : `${v.label} view: coming soon`}
+                aria-keyshortcuts={v.key === 'day' ? 'd' : v.key === '4day' ? 'f' : undefined}
+                className="h-8 px-3 rounded-[8px] text-[14px] font-body font-medium whitespace-nowrap spa-transition-fast"
+                style={{ background: on ? '#fff' : 'transparent', boxShadow: on ? '0 1px 2px rgba(0,0,0,0.12)' : 'none', color: on ? '#000' : '#474747' }}
+              >
+                {v.label}
+              </button>
+            );
+          })}
         </div>
-        {/* "⋯" holds the shortcuts and drag tips (the old "i" button; "?" still toggles it) */}
+
+        {/* ⋯ : who is away + shortcuts */}
         <div className="relative" ref={tipRef}>
-          <button
-            type="button"
-            onClick={() => setTipOpen(prev => !prev)}
-            className={iconBtn}
-            aria-label="Calendar options: shortcuts and drag-and-drop tips"
-            title="Shortcuts (?)"
-            aria-keyshortcuts="?"
-            aria-expanded={tipOpen}
-          >
-            <Icon name="MoreHorizontal" size={16} className="text-text-secondary" />
+          <button type="button" onClick={() => setTipOpen(prev => !prev)} className={`${ctl} w-9 flex items-center justify-center text-[#474747] hover:bg-black/5`}
+            aria-label="Calendar options: shortcuts and drag-and-drop tips" title="Shortcuts (?)" aria-keyshortcuts="?" aria-expanded={tipOpen}>
+            <Icon name="MoreHorizontal" size={18} />
           </button>
           {tipOpen && (
             <div role="dialog" aria-label="Keyboard shortcuts" className="absolute right-0 top-full mt-1 w-72 bg-surface border border-border rounded-spa-lg shadow-spa-elevated z-dropdown p-4 text-[13px] text-text-secondary leading-relaxed text-left">
+              {awayList.length > 0 && (
+                <div className="mb-3 pb-3 border-b border-border">
+                  <p className="font-body font-medium text-xs uppercase tracking-wider text-text-tertiary mb-2">{awayList.length} away today</p>
+                  <div className="space-y-1">
+                    {awayList.map(a => (
+                      <div key={a.id} className="flex items-center gap-1.5">
+                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${a.status === 'Absent' ? 'bg-error' : 'bg-warning'}`} />
+                        <span className="truncate text-text-primary">{a.name}</span>
+                        <span className="ml-auto text-text-tertiary">{a.status === 'Absent' ? 'Absent' : 'On leave'}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
               <p className="font-body font-medium text-xs uppercase tracking-wider text-text-tertiary mb-2">Keyboard shortcuts</p>
               <dl className="space-y-1.5">
                 {[
@@ -351,19 +232,15 @@ const CalendarToolbar = ({
             </div>
           )}
         </div>
+
         {onNewBooking ? (
-          <button
-            type="button"
-            onClick={onNewBooking}
-            title="New booking (N)"
-            aria-keyshortcuts="n"
-            className="h-(--control-h) flex items-center gap-1.5 px-3.5 text-[13px] font-body font-body-medium text-white bg-primary hover:bg-primary/90 rounded-spa spa-transition-fast whitespace-nowrap"
-          >
-            <Icon name="Plus" size={14} />
+          <button type="button" onClick={onNewBooking} title="New booking (N)" aria-keyshortcuts="n"
+            className={`${ctl} inline-flex items-center gap-1.5 px-3 text-white whitespace-nowrap hover:opacity-90`} style={{ background: '#1b1b1b' }}>
+            <Icon name="Plus" size={16} />
             New booking
           </button>
         ) : (
-          <span className="h-(--control-h) inline-flex items-center px-3 rounded-full bg-background text-[13px] font-body font-body-medium text-text-secondary whitespace-nowrap">View only</span>
+          <span className="h-9 inline-flex items-center px-3 rounded-full text-[13px] font-body font-medium text-text-primary whitespace-nowrap" style={{ background: '#e2e2e2' }}>View only</span>
         )}
       </div>
     </div>

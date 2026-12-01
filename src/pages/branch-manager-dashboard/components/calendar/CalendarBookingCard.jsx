@@ -148,6 +148,9 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'dentist', 
   const hasNotes = !!(booking.specialRequests || booking.patientNotes);
   const showNotesIcon = hasNotes && !alert; // an alert chip replaces the notes icon
   const TONE = { green: '#00490b', yellow: '#4b3900', gray: '#474747', plain: 'inherit' };
+  const agentMark = booking.agentMark && ['Confirmed', 'Completed'].includes(booking.status) && (
+    <span aria-label="Confirmed by the Follow-up agent" title="Confirmed by the Follow-up agent" className="shrink-0 w-[18px] h-[18px] rounded-full inline-flex items-center justify-center" style={{ background: '#F1EAFF', color: '#5A1FCF' }}><Icon name="Sparkle" size={11} /></span>
+  );
   const chips = (alert || booking.isNewCustomer) && (
     <>
       {alert && (
@@ -218,6 +221,7 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'dentist', 
           <div className="flex flex-col justify-center gap-px min-w-0">
             <div className="flex items-center gap-1.5 min-w-0">
               <span className="flex-1 min-w-0 font-body font-semibold text-[13px] leading-[1.3] text-text-primary truncate">{booking.customerName}</span>
+              {agentMark}
               {sharedLabel && <span title={sharedLabel} aria-label={sharedLabel} className="shrink-0 text-text-tertiary"><Icon name="Users" size={11} /></span>}
               {showNotesIcon && <span className="shrink-0" title="Has notes" aria-label="Has notes" style={{ color: booking.patientNotes ? '#C98A12' : undefined }}><Icon name="AlertTriangle" size={11} /></span>}
               <span className="shrink-0 font-data text-[11px] text-text-secondary whitespace-nowrap tabular-nums">{rangeLabel}</span>
@@ -229,6 +233,7 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'dentist', 
             <div className="flex items-center gap-1.5 min-w-0 shrink-0">
               <span className="flex-1 min-w-0 font-body font-semibold text-[13px] leading-[15px] text-text-primary truncate">{booking.customerName}</span>
               <span className="flex items-center gap-1 shrink-0 text-text-tertiary">
+                {agentMark}
                 {sharedLabel && (
                   <span title={sharedLabel} aria-label={sharedLabel} className="flex items-center gap-0.5">
                     <Icon name="Users" size={12} />

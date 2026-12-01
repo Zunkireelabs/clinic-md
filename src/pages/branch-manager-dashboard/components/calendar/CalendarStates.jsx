@@ -1,38 +1,48 @@
 import React from 'react';
 import Icon from '../../../../components/AppIcon';
 
-// Loading: a placeholder grid shaped like the real one (columns of cards). aria-busy, no spinner.
+const LINE = 'rgba(0,0,0,0.08)';
+
+// Loading (board CalFrontDeskLoading): a card with skeleton headers and blocks in four columns. aria-busy, no spinner.
 export const CalendarSkeleton = () => (
-  <div aria-busy="true" aria-label="Loading the calendar" className="m-3 sm:m-4 rounded-spa-lg border border-border bg-surface overflow-hidden">
-    <div className="flex h-12 border-b border-border">
+  <div aria-busy="true" aria-label="Loading the calendar" className="rounded-xl bg-surface overflow-hidden" style={{ border: `1px solid ${LINE}` }}>
+    <div className="flex h-12" style={{ borderBottom: `1px solid ${LINE}` }}>
       <div className="w-14 shrink-0" />
-      {[0, 1, 2, 3].map((i) => <div key={i} className="flex-1 p-3 border-l border-border"><div className="h-3.5 w-3/5 rounded bg-border/70 animate-pulse" /></div>)}
+      {[0, 1, 2, 3].map((i) => <div key={i} className="flex-1 p-3" style={{ borderLeft: `1px solid ${LINE}` }}><div className="h-3.5 w-3/5 rounded-md" style={{ background: '#d4d4d4' }} /></div>)}
     </div>
-    <div className="flex" style={{ height: 420 }}>
+    <div className="flex" style={{ height: 576 }}>
       <div className="w-14 shrink-0" />
       {[0, 1, 2, 3].map((i) => (
-        <div key={i} className="flex-1 relative border-l border-border">
-          {[[20 + i * 30, 52], [180 + i * 20, 80], [330, 60]].map(([t, h]) => <div key={t} className="absolute left-1.5 right-1.5 rounded-spa bg-border/70 animate-pulse" style={{ top: t, height: h }} />)}
+        <div key={i} className="flex-1 relative" style={{ borderLeft: `1px solid ${LINE}` }}>
+          {[[20 + i * 30, 52], [180 + i * 20, 80], [360, 60], [470 - i * 10, 44]].map(([t, h]) => <div key={t} className="absolute left-1.5 right-1.5 rounded-lg" style={{ top: t, height: h, background: '#e6e6e6' }} />)}
         </div>
       ))}
     </div>
   </div>
 );
 
-// Error: only when nothing is loaded yet. `onOpenList` is omitted for roles that have no bookings list.
-export const CalendarError = ({ onRetry, onOpenList }) => (
-  <div role="alert" className="m-3 sm:m-4 rounded-spa-lg border border-border bg-surface px-5 py-10 text-center">
-    <span className="mx-auto mb-3 w-10 h-10 rounded-full flex items-center justify-center" style={{ background: '#ffc4be', color: '#76000c' }}><Icon name="AlertCircle" size={20} /></span>
-    <h3 className="font-heading text-base font-semibold text-text-primary mb-1">The bookings did not load</h3>
-    <p className="text-sm text-text-secondary mb-4 max-w-md mx-auto">Nothing has changed. Bookings made online and by agents are still being saved. Try again{onOpenList ? ', or open the bookings list' : ''}.</p>
+// Error (board CalFrontDeskError): a centred card under the toolbar. `onOpenList` is omitted for roles that have no bookings list.
+export const CalendarError = ({ onRetry, onOpenList, dayLabel = 'today' }) => (
+  <div role="alert" className="rounded-xl bg-surface px-5 py-10 text-center" style={{ border: `1px solid ${LINE}` }}>
+    <span className="mx-auto mb-3 w-10 h-10 rounded-full flex items-center justify-center" style={{ background: '#ffc4be', color: '#76000c' }}><Icon name="AlertCircle" size={18} /></span>
+    <h3 className="text-[15px] font-semibold text-text-primary mb-1.5">{dayLabel === 'today' ? 'Today’s bookings' : 'The bookings'} did not load</h3>
+    <p className="text-sm text-text-secondary mb-4 max-w-md mx-auto leading-snug">Nothing has changed. Bookings made online and by agents are still being saved. Try again{onOpenList ? ', or open the bookings list' : ''}.</p>
     <div className="flex items-center justify-center gap-2">
-      <button type="button" onClick={onRetry} className="inline-flex items-center gap-2 h-9 px-4 rounded-spa bg-text-primary text-white text-sm font-medium"><Icon name="RefreshCw" size={14} />Try again</button>
-      {onOpenList && <button type="button" onClick={onOpenList} className="h-9 px-4 rounded-spa border border-border text-sm font-medium text-text-primary hover:bg-background">Open bookings list</button>}
+      <button type="button" onClick={onRetry} className="h-9 px-3 rounded-[10px] text-sm font-medium text-text-primary" style={{ background: 'rgba(0,0,0,0.06)' }}>Try again</button>
+      {onOpenList && <button type="button" onClick={onOpenList} className="h-9 px-3 rounded-[10px] text-sm font-medium text-text-primary hover:bg-black/5">Open bookings list</button>}
     </div>
   </div>
 );
 
-// Empty range: a slim note above the (still usable) grid.
+// Empty range: a slim note above the (still usable) grid. (The board's centred "closed day" card needs open-days data we don't have.)
 export const EmptyDayNote = ({ label }) => (
-  <div role="status" className="px-3 sm:px-4 py-1.5 border-b border-border bg-background text-[13px] text-text-secondary shrink-0">No bookings {label}. Click or drag an empty slot to add one.</div>
+  <div role="status" className="px-3 py-2 rounded-[10px] bg-surface text-[13px] text-text-secondary shrink-0" style={{ border: `1px solid ${LINE}` }}>No bookings {label}. Click or drag an empty slot to add one.</div>
+);
+
+// Board CalFrontDeskPaused: full-width yellow bar above the page. Demo data only until the AI budget state exists.
+export const AgentsPausedBanner = () => (
+  <div role="status" className="flex items-center gap-3 px-5 py-3 shrink-0" style={{ background: '#fae19e', color: '#4b3900' }}>
+    <div className="flex-1"><span className="font-semibold">Agents are paused.</span> The AI budget is used up. Confirmations still send from fixed templates. Running-late notices and replies wait for a person.</div>
+    <a href="#" onClick={(e) => e.preventDefault()} className="shrink-0 whitespace-nowrap font-semibold" style={{ color: '#4b3900' }}>Details</a>
+  </div>
 );

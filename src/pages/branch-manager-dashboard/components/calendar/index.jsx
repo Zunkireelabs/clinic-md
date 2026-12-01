@@ -13,7 +13,8 @@ import CalendarGrid from './CalendarGrid';
 import CalendarToolbar from './CalendarToolbar';
 import AttentionStrip from './AttentionStrip';
 import CalendarLegend from './CalendarLegend';
-import { CalendarSkeleton, CalendarError, EmptyDayNote } from './CalendarStates';
+import { CalendarSkeleton, CalendarError, EmptyDayNote, AgentsPausedBanner } from './CalendarStates';
+import { isDemoOn, withDemo, demoAgentsPaused } from './calendarDemo';
 import { attentionCounts, calendarViewState } from './calendarChrome';
 import DragPreviewOverlay from './DragPreviewOverlay';
 import RebookOverlay from './RebookOverlay';
@@ -49,6 +50,7 @@ const OperationalCalendar = ({ branchId }) => {
   const [freezeUnassigned, setFreezeUnassigned] = useState(true);
   const [showTreatmentOnly, setShowTreatmentOnly] = useState(true);
   const [selectedPositions, setSelectedPositions] = useState([]); // empty = all
+  const [selectedDentistIds, setSelectedDentistIds] = useState([]); // practitioner filter, empty = all
   const [tipOpen, setTipOpen] = useState(false);
   const [actionToast, setActionToast] = useState(null);
 
@@ -66,9 +68,14 @@ const OperationalCalendar = ({ branchId }) => {
 
 
   const {
-    calendarData, setCalendarData, error, attendanceMap, blocksAvailable, transfersAvailable,
+    calendarData: loadedData, setCalendarData, error, attendanceMap, blocksAvailable, transfersAvailable,
     fetchData, refreshCalendar, handleDentistReorder, handleChairReorder,
   } = useCalendarData({ branchId, currentDate, viewMode });
+
+  // Demo decoration for board items with no real data yet (VITE_CALENDAR_DEMO_DATA=true only; the same object comes back when off).
+  const demoOn = isDemoOn();
+  const agentsPaused = demoOn && demoAgentsPaused();
+  const calendarData = useMemo(() => withDemo(loadedData, demoOn, { agentsPaused }), [loadedData, demoOn, agentsPaused]);
 
   // Available position options for filter (from treatment staff only)
   const calendarPositionOptions = useMemo(() => {
@@ -93,8 +100,12 @@ const OperationalCalendar = ({ branchId }) => {
     if (selectedPositions.length > 0) {
       list = list.filter(t => t.position && t.position.split('/').some(p => selectedPositions.includes(p.trim())));
     }
+    if (selectedDentistIds.length > 0) list = list.filter(t => selectedDentistIds.includes(t.id));
     return list;
-  }, [calendarData?.dentists, showTreatmentOnly, selectedPositions, attendanceMap, currentDate]);
+  }, [calendarData?.dentists, showTreatmentOnly, selectedPositions, selectedDentistIds, attendanceMap, currentDate]);
+
+  // Practitioner filter choices (treatment staff)
+  const practitioners = useMemo(() => (calendarData?.dentists || []).filter(t => t.is_treatment_staff !== false).map(t => ({ id: t.id, name: t.name })), [calendarData?.dentists]);
 
   // Absent / on-leave dentists (hidden from columns) for the toolbar "N away" summary
   const awayList = useMemo(() => {
@@ -216,17 +227,6 @@ const OperationalCalendar = ({ branchId }) => {
     [calendarData, attendanceMap]
   );
 
-  // ── Error state ────────────────────────────────────────────
-
-  if (viewState === 'error') {
-    return (
-      <CalendarError
-        onRetry={() => fetchData(currentDate, currentDate)}
-        onOpenList={isPractitioner ? undefined : () => setSearchParams({ view: 'bookings' })}
-      />
-    );
-  }
-
   return (
     <>
       <DndContext
@@ -238,7 +238,9 @@ const OperationalCalendar = ({ branchId }) => {
         onDragEnd={handleDragEnd}
         onDragCancel={handleDragCancel}
       >
-        <div className="bg-surface overflow-clip flex flex-col h-full pb-2">
+        <div className="bg-[#f1f1f1] overflow-clip flex flex-col h-full">
+          {agentsPaused && <AgentsPausedBanner />}
+          <div className="flex flex-col flex-1 min-h-0 px-4 md:px-8 pt-6 pb-8 gap-6">
           <CalendarToolbar
             staffLabel={staffLabel}
             staffLabelPlural={staffLabelPlural}
@@ -261,18 +263,39 @@ const OperationalCalendar = ({ branchId }) => {
             selectedPositions={selectedPositions}
             setSelectedPositions={setSelectedPositions}
             calendarPositionOptions={calendarPositionOptions}
+            practitioners={practitioners}
+            selectedDentistIds={selectedDentistIds}
+            setSelectedDentistIds={setSelectedDentistIds}
+            futureViews={demoOn}
+            onFutureView={(label) => showToast(`${label} view is coming soon.`, 'info')}
             onNewBooking={canCreate ? handleNewBooking : undefined}
             branchId={branchId}
           />
 
-          <AttentionStrip counts={attention} dayLabel={todayVisible ? 'today' : 'this day'} checking={viewState === 'loading'} onAssign={openBookingById} onSeeWho={handleSeeWho} />
+          <AttentionStrip
+            counts={attention}
+            late={calendarData?.demo?.late || null}
+            askedTwice={!!calendarData?.demo?.askedTwice}
+            agentsPaused={agentsPaused}
+            dayLabel={todayVisible ? 'today' : 'this day'}
+            checking={viewState === 'loading'}
+            onAssign={openBookingById}
+            onSeeWho={handleSeeWho}
+            onLateAction={() => showToast('Demo only: the running-late message is not built yet.', 'info')}
+          />
           {viewState === 'empty' && <EmptyDayNote label={viewMode === '4day' ? 'in these 4 days' : currentDate === today ? 'today' : 'on this day'} />}
 
           {/* Main content area: Grid */}
           <div className="flex flex-1 min-h-0 overflow-clip">
             {/* Calendar grid */}
-            <div className="flex-1 min-w-0 overflow-x-auto md:overflow-clip">
-              {calendarData ? (
+            <div className={`flex-1 min-w-0 overflow-x-auto md:overflow-clip ${viewState === 'ready' || viewState === 'empty' ? 'rounded-xl border border-black/[0.08] bg-surface' : ''}`}>
+              {viewState === 'error' ? (
+                <CalendarError
+                  dayLabel={todayVisible ? 'today' : 'this day'}
+                  onRetry={() => fetchData(currentDate, currentDate)}
+                  onOpenList={isPractitioner ? undefined : () => setSearchParams({ view: 'bookings' })}
+                />
+              ) : calendarData ? (
                 <CalendarGrid
                   pickMode={!!rebookSource}
                   dentists={filteredDentists}
@@ -331,7 +354,8 @@ const OperationalCalendar = ({ branchId }) => {
             />
           </div>
 
-          <CalendarLegend canCreate={canCreate} />
+          <CalendarLegend canCreate={canCreate} agentEntry={demoOn} />
+          </div>
         </div>
 
         <DragPreviewOverlay activeDragBlock={activeDragBlock} activeDragBooking={activeDragBooking} overSlotData={overSlotData} />

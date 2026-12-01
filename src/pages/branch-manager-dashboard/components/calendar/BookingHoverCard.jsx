@@ -211,6 +211,12 @@ export function BookingHoverContent({ booking, draggable }) {
       )}
       <AlertsBlock patientNotes={booking.patientNotes} specialRequests={booking.specialRequests} className="mt-3!" />
       {booking.referredBy && <div className="text-xs text-text-secondary">Referred by {booking.referredBy}</div>}
+      {booking.agentMark && (
+        <div className="flex items-center gap-1.5 text-[13px]">
+          <span className="inline-flex items-center gap-1 h-5 px-2 rounded-full text-xs font-medium" style={{ background: '#F1EAFF', color: '#5A1FCF' }}><Icon name="Sparkle" size={12} />Follow-up agent</span>
+          <span className="text-text-secondary">Confirmed by SMS reply yesterday</span>
+        </div>
+      )}
 
       <div className="border-t border-border pt-2 mt-3! space-y-2">
         <div className="flex items-center flex-wrap gap-x-2 gap-y-1">
