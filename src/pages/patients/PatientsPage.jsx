@@ -27,6 +27,7 @@ import {
   LAST_VISIT_OPTIONS, PAGE_SIZE, alertChips, columnsFor, defaultView, dueChip, emptyKind, fmtCount, formatPhone, headerSub, initials, nextVisit, orgSubtitle,
   parseColumns, patientsCsv, rangeText, shortDate, showBalance, sortOptionsFor, subLine, viewsFor,
 } from './patientsCopy';
+import { DEMO, DEMO_ORG_TOTAL, DEMO_PAIRS } from './demoData';
 import '../home/home.css';
 
 // Patients list (CMD-101; boards Patients list: Front desk Normal / Preview / Attention / Loading / Error / No results, Owner Empty, Practitioner, Manager Duplicates / Merge, Read-only).
@@ -138,6 +139,8 @@ function Tabs({ views, view, onChange }) {
   );
 }
 
+const SearchIcon = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>;
+const PlusIcon = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><path d="M12 5v14M5 12h14" /></svg>;
 const ColumnsIcon = () => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M4 5h4v14H4zM10 5h4v14h-4zM16 5h4v14h-4z" /></svg>
 );
@@ -227,9 +230,11 @@ export default function PatientsPage() {
   const late = useAfter(300, d.loading && !d.rows.length);
   const filtered = lastVisit !== 'any' || practitioner !== 'any' || treatment !== 'any';
   const kind = d.loading || d.error ? null : emptyKind({ total: d.total, q: q.trim(), view, filtered });
-  const views = viewsFor(role, d.counts);
+  const demoDup = DEMO && d.counts && d.counts.duplicates == null && role !== 'practitioner'; // dev demo: the boards show Possible duplicates to front desk and read-only; the database refuses them
+  const views0 = viewsFor(role, d.counts).map((v) => (kind === 'no-match' ? { ...v, count: null } : v)); // the No results board shows no tab counts
+  const views = demoDup ? [...views0, { key: 'duplicates', label: 'Duplicates', count: kind === 'no-match' ? null : DEMO_PAIRS.length }] : views0;
   const sub0 = role === 'practitioner' ? headerSub({ role, counts: d.counts, where, q })
-    : (q || '').trim() ? where : orgSubtitle({ orgTotal: d.orgTotal, branchTotal: d.counts ? d.counts.all : null, where, branchCount: branches.length, overall: isOverall });
+    : (q || '').trim() ? where : orgSubtitle({ orgTotal: d.orgTotal ?? (DEMO && !isOverall ? DEMO_ORG_TOTAL : null), branchTotal: d.counts ? d.counts.all : null, where, branchCount: DEMO ? Math.max(2, branches.length) : branches.length, overall: isOverall });
   const sub = role === 'admin_viewer' ? `${sub0} · read-only` : sub0;
   const clear = () => { setText(''); setLastVisit('any'); setPractitioner('any'); setTreatment('any'); };
   const shownCols = cols.filter((k) => k !== 'balance' || money);
@@ -243,7 +248,7 @@ export default function PatientsPage() {
   const phoneOnly = role === 'practitioner'; // on a phone the practitioner gets the board's Today / Mine / All screen; wider screens get the list
   const newClinic = !d.loading && !d.error && d.counts?.all === 0 && !q.trim() && !filtered && !allBranches && view === defaultView(role);
   const attention = view === 'attention' && role !== 'practitioner';
-  const duplicates = view === 'duplicates' && d.counts?.duplicates != null;
+  const duplicates = view === 'duplicates' && (d.counts?.duplicates != null || demoDup);
 
   // Keyboard on the list (board: "Use ↑ ↓ to move, Enter to open"): ↑ ↓ move a highlight, Enter opens the preview. The panel takes over once it is open.
   useEffect(() => {
@@ -294,12 +299,12 @@ export default function PatientsPage() {
               </VStack>
               <HStack gap={2}>
                 {manage ? <Button label="Export" variant="secondary" isDisabled={!d.total} onClick={exportCsv} /> : null}
-                {role !== 'admin_viewer' && role !== 'practitioner' ? <span title="Opens a new booking: patients are added when someone books"><Button label="New patient" variant="primary" onClick={() => navigate(`/${orgSlug}/dashboard?view=calendar&newBooking=1`)} /></span> : null}
+                {role !== 'admin_viewer' && role !== 'practitioner' ? <span title="Opens a new booking: patients are added when someone books"><Button label="New patient" variant="primary" icon={<PlusIcon />} onClick={() => navigate(`/${orgSlug}/dashboard?view=calendar&newBooking=1`)} /></span> : null}
               </HStack>
             </HStack>
             {newClinic ? (
               <Card padding={6}><EmptyCard icon="Users" tone="gray" title="No patients yet" text="Patients are added when someone books, online or at the desk. If you have a list from your old system or a spreadsheet, import it once and we match it to new bookings."
-                actions={role !== 'admin_viewer' ? <Button label="New patient" variant="primary" onClick={() => navigate(`/${orgSlug}/dashboard?view=calendar&newBooking=1`)} /> : null} /></Card>
+                actions={role !== 'admin_viewer' ? <Button label="New patient" variant="primary" icon={<PlusIcon />} onClick={() => navigate(`/${orgSlug}/dashboard?view=calendar&newBooking=1`)} /> : null} /></Card>
             ) : (
             <>
             {phoneOnly ? (
@@ -323,7 +328,7 @@ export default function PatientsPage() {
               <VStack gap={3}>
                 {!duplicates ? (
                   <HStack gap={3} align="end" wrap="wrap">
-                    <div style={{ flex: '1 1 200px', minWidth: 180, maxWidth: 372 }}><TextInput label="Search patients" isLabelHidden placeholder="Search name, phone, P-number or old file number" value={text} onChange={setText} /></div>
+                    <div style={{ flex: '1 1 200px', minWidth: 180, maxWidth: 372 }}><TextInput label="Search patients" isLabelHidden placeholder="Search name, phone, P-number or old file number" value={text} onChange={setText} startIcon={<SearchIcon />} hasClear /></div>
                     <div style={{ width: 170 }}>
                       <Selector label="Branch" isLabelHidden options={branchOptions} value={isOverall ? OVERALL_BRANCH_ID : (ctxBranchId || 'one')} isDisabled={branchOptions.length < 2}
                         onChange={(v) => { if (v && v !== 'one') switchBranch?.(v); }} />
@@ -338,20 +343,20 @@ export default function PatientsPage() {
                   </HStack>
                 ) : null}
                 <Tabs views={views} view={view} onChange={setView} />
-                {duplicates ? <DuplicatesList today={today} onChanged={d.retry} /> : attention ? <AttentionList branchId={branchId} today={today} /> : d.loading && !d.rows.length ? (late ? <SkeletonRows /> : null) : d.error ? (
-                  <EmptyCard icon="CircleAlert" tone="error" title="The patient list did not load"
+                {duplicates ? <DuplicatesList today={today} onChanged={d.retry} demo={demoDup} /> : attention ? <AttentionList branchId={branchId} today={today} /> : d.loading && !d.rows.length ? (late ? <SkeletonRows /> : null) : d.error ? (
+                  <EmptyCard bare icon="CircleAlert" tone="error" title="The patient list did not load"
                     text="Nothing has changed. You can still open a patient from the calendar or the inbox. Try again in a moment." actions={<Button label="Try again" variant="secondary" onClick={d.retry} />} />
                 ) : kind === 'no-match' ? (
                   <>
-                    <EmptyCard icon="Search" tone="gray" title={q.trim() ? `No patient called “${q.trim()}” at ${where}` : 'No patient matches'}
+                    <EmptyCard bare icon="Search" tone="gray" title={q.trim() ? `No patient called “${q.trim()}” at ${where}` : 'No patient matches'}
                       text={branchId ? `${nearBranch ? `There is one at ${nearBranch}. ` : ''}Search every branch, or check the spelling.` : 'Check the spelling, or clear the search and filters.'}
                       actions={<HStack gap={2}>{branchId ? <Button label="Search all branches" variant="secondary" onClick={() => setAllBranches(true)} /> : <Button label="Clear search and filters" variant="secondary" onClick={clear} />}{role !== 'admin_viewer' ? <Button label="New patient" variant="tertiary" onClick={() => navigate(`/${orgSlug}/dashboard?view=calendar&newBooking=1`)} /> : null}</HStack>} />
                     {branchId && q.trim() ? <NearMatch q={q.trim()} onFound={(r) => setNearBranch(r?.branch_name || null)} /> : null}
                   </>
                 ) : kind === 'new-clinic' ? (
-                  <EmptyCard icon="Users" tone="gray" title="No patients yet" text="Patients are added when someone books, online or at the desk." />
+                  <EmptyCard bare icon="Users" tone="gray" title="No patients yet" text="Patients are added when someone books, online or at the desk." />
                 ) : kind === 'empty-view' ? (
-                  <EmptyCard icon="Check" tone="green" title="No one here" text="Nobody is in this view right now." />
+                  <EmptyCard bare icon="Check" tone="green" title="No one here" text="Nobody is in this view right now." />
                 ) : (
                   <>
                     <div className="hidden sm:block" style={{ overflowX: 'auto', opacity: d.loading ? 0.6 : 1 }}>
@@ -365,7 +370,7 @@ export default function PatientsPage() {
                           {money && shownCols.includes('balance') ? <th style={th} className={HIDE.balance}>Balance</th> : null}
                           {shownCols.includes('alerts') ? <th style={th}>Medical alerts</th> : null}
                         </tr></thead>
-                        <tbody>{d.rows.map((r) => <Row key={r.id} r={r} orgSlug={orgSlug} money={money} cols={shownCols} selected={r.id === selectedId} cursor={r.id === cursorId} onSelect={setSelectedId} />)}</tbody>
+                        <tbody>{d.rows.map((r) => <Row key={r.id} r={r} orgSlug={orgSlug} money={money} cols={shownCols} selected={r.id === selectedId} cursor={r.id === (cursorId ?? d.rows[0]?.id)} onSelect={setSelectedId} />)}</tbody>
                       </table>
                     </div>
                     <div className="sm:hidden" style={{ opacity: d.loading ? 0.6 : 1 }}>{d.rows.map((r) => <PhoneRow key={r.id} r={r} orgSlug={orgSlug} selected={r.id === selectedId} onSelect={setSelectedId} />)}</div>

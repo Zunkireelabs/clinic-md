@@ -5,6 +5,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { fetchPatientList } from '../../services/api';
 import { initials, nearMatchLine } from './patientsCopy';
+import { DEMO, demoNearMatch } from './demoData';
 
 // No result at this branch (board "No results (other branch)"): the same search over every branch, and the first match as a card with Open record.
 export default function NearMatch({ q, onFound }) {
@@ -12,7 +13,7 @@ export default function NearMatch({ q, onFound }) {
   const [row, setRow] = useState(null);
   useEffect(() => {
     let live = true; setRow(null);
-    fetchPatientList({ branchId: null, view: 'all', q, limit: 1 }).then(({ data }) => { const r = data?.rows?.[0] || null; if (live) { setRow(r); onFound?.(r); } });
+    fetchPatientList({ branchId: null, view: 'all', q, limit: 1 }).then(({ data }) => { const r = data?.rows?.[0] || (DEMO ? demoNearMatch() : null); if (live) { setRow(r); onFound?.(r); } });
     return () => { live = false; };
   }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!row) return null;

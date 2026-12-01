@@ -8,6 +8,7 @@ import { VStack } from '@astryxdesign/core/Stack';
 import { EmptyCard, useAfter } from '../home/components/SectionState';
 import { fetchPatientNeedsAttention, fetchOpenAlertsFor, fetchAttentionDetails } from '../../services/api';
 import { attentionItem, attentionNext, sortAttention } from './patientsCopy';
+import { DEMO, demoAttention } from './demoData';
 
 const th = { textAlign: 'left', padding: '8px 12px', fontSize: 12, fontWeight: 500, color: 'var(--color-text-secondary)', whiteSpace: 'nowrap' };
 const td = { padding: '10px 12px', borderTop: '1px solid var(--color-border)', verticalAlign: 'middle' };
@@ -35,7 +36,8 @@ export default function AttentionList({ branchId, today }) {
     return () => { live = false; };
   }, [branchId, tick, today]);
   const late = useAfter(300, state.loading);
-  const items = useMemo(() => state.items, [state.items]);
+  // dev demo: the boards' shared-phone, bounced-number and intake-form rows, only when the real data has no row of that kind
+  const items = useMemo(() => (DEMO ? sortAttention([...state.items, ...demoAttention(today).filter((d) => !state.items.some((i) => i.what.startsWith(d.what.slice(0, 12))))]) : state.items), [state.items, today]);
 
   if (state.loading) return late ? <VStack gap={0} aria-busy="true" aria-label="Loading">{Array.from({ length: 6 }, (_, i) => <div key={i} style={{ padding: 12, borderTop: '1px solid var(--color-border)' }}><Skeleton height={32} index={i} /></div>)}</VStack> : null;
   if (state.error) return <EmptyCard icon="CircleAlert" tone="error" title="The list did not load" text="Nothing has changed. Try again in a moment." actions={<Button label="Try again" variant="secondary" size="sm" onClick={() => setTick((t) => t + 1)} />} />;

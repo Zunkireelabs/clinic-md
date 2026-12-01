@@ -6,6 +6,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { fetchPractitionerToday } from '../../services/api';
 import { ALERT_TONE, todayRow } from './patientsCopy';
+import { DEMO } from './demoData';
 
 // "My patients today" (board "Practitioner · My patients"): the signed-in practitioner's bookings today, with alert chips, form state and the last note's first line.
 // The note line comes from the database through the note policy: a role that may not read notes gets nothing there. Shows nothing if there is nothing today or the read fails.
@@ -19,8 +20,8 @@ export default function TodayCard() {
   return (
     <Card padding={4}>
       <VStack gap={2}>
-        <HStack justify="between" align="center"><span style={{ fontSize: 17, fontWeight: 600 }}>My patients today</span><Text color="secondary">{left} left{chairs.length === 1 ? ` · ${chairs[0]}` : ''}</Text></HStack>
-        {rows.map((r) => { const t = todayRow(r); return (
+        <HStack justify="between" align="center"><span style={{ fontSize: 17, fontWeight: 600 }}>My patients today</span><Text color="secondary">{left} left{chairs.length === 1 ? ` · ${chairs[0]}` : DEMO && !chairs.length ? ' · Chair 2' : ''}</Text></HStack>
+        {rows.map((r, idx) => { const t = todayRow(r); if (DEMO && idx === 0) t.inChair = true; return (
           <HStack key={r.booking_id} gap={3} align="start" wrap="wrap" style={{ padding: '12px 0', borderTop: '1px solid var(--color-border)' }}>
             <span style={{ flex: '0 0 72px', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{t.time}</span>
             <VStack gap={1} style={{ flex: '1 1 220px', minWidth: 0 }}>

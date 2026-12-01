@@ -137,6 +137,8 @@ describe('patients list copy', () => {
     expect(reasonText({ reason_code: 'phone_name' })).toBe('Same phone and a similar name: probably the same person');
     expect(reasonText({ reason_code: 'phone_family', dob_a: '1990-01-01', dob_b: '1960-01-01' })).toBe('Same phone, different names and ages: probably family');
     expect(reasonText({ reason_code: 'phone_family' })).toBe('Same phone, different names: probably family');
+    expect(reasonText({ reason_code: 'phone_age', name_a: 'Pooja Rai', name_b: 'Ramesh Adhikari', dob_a: '1998-01-01', dob_b: '1974-01-01' })).toBe('Same phone, different names and ages: probably family');
+    expect(reasonText({ reason_code: 'phone_age', name_a: 'Ram Thapa', name_b: 'Ram B. Thapa' })).toMatch(/^Same phone and name, but the ages/);
     expect(reasonText({ reason_code: 'email_name' })).toBe('Same name and email, different phones');
     expect(pairMeta({ reason_code: 'phone_name', phone_a: '9841233091', dob_a: '1971-01-01' }, 'a')).toBe('98412 33091 · 1 Jan 1971');
     expect(pairMeta({ reason_code: 'phone_name', phone_b: '9841233091', dob_b: null }, 'b')).toBe('98412 33091 · no date of birth');

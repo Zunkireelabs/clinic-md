@@ -69,7 +69,7 @@ export default function PreviewPanel({ row, today, onClose, onStep, onOpen }) {
               <IconButton label="Close" variant="ghost" icon={<Icon d="M6 6l12 12M18 6L6 18" />} onClick={onClose} />
             </HStack>
             <HStack gap={2} wrap="wrap" style={{ padding: '0 24px 16px' }}>
-              {profile?.role !== 'admin_viewer' ? <Link to={`/${orgSlug}/dashboard?view=calendar&newBooking=1`} title="Opens a new booking (the patient is picked there)"><Button label="New booking" variant="primary" size="sm" /></Link> : null}
+              {profile?.role !== 'admin_viewer' ? <Link to={`/${orgSlug}/dashboard?view=calendar&newBooking=1`} title="Opens a new booking (the patient is picked there)"><Button label="New booking" variant="primary" size="sm" icon={<Icon d="M12 5v14M5 12h14" />} /></Link> : null}
               <span title="Coming with the Inbox"><Button label="Message" variant="secondary" size="sm" isDisabled /></span>
               {due ? <Button label={`Collect NPR ${Number(row.balance).toLocaleString('en-US')}`} variant="secondary" size="sm" onClick={() => startCollect(null, id)} /> : null}
             </HStack>
@@ -98,7 +98,7 @@ export default function PreviewPanel({ row, today, onClose, onStep, onOpen }) {
                   </VStack>
                   <VStack gap={2}><H>{nx?.today ? 'Forms for today' : 'Forms'}</H>
                     {forms.length ? forms.map((f) => <HStack key={f.id} gap={2} align="center"><span style={{ flex: '1 1 auto' }}>{f.title}</span><Badge variant={f.tone} label={f.text} /></HStack>) : <Text color="secondary">No required forms</Text>}
-                    {forms.some((f) => f.state !== 'done') ? <span title="Coming with desk signing" style={{ alignSelf: 'flex-start' }}><Button label="Sign at the desk" variant="secondary" size="sm" isDisabled /></span> : null}
+                    {forms.some((f) => f.state !== 'done') ? <span title="Coming with desk signing" style={{ alignSelf: 'flex-start' }}><Button label="Sign at the desk" variant="secondary" size="sm" icon={<Icon d="M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2" />} isDisabled /></span> : null}
                   </VStack>
                   <VStack gap={2}><H extra={d.visitCount ? `${d.visitCount} in all` : null}>Recent visits</H>
                     {d.visits.length ? d.visits.map((b) => { const v = previewVisit(b); return (

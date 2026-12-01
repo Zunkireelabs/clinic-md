@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchPatientList, fetchPatientViewCounts } from '../../services/api';
 import { toApiQuery } from './patientsCopy';
+import { demoRow } from './demoData';
 
 // The list and the tab counts for one screen state. A newer request wins: a slow answer to an older search never overwrites a newer one.
 // The counts follow the branch and the search only (migration 040), so they are asked for again only when those change.
@@ -39,7 +40,7 @@ export function usePatientsData({ branchId, view, q, sort, lastVisit, practition
   }, [withOrgTotal, tick]);
 
   const retry = useCallback(() => setTick((t) => t + 1), []);
-  return { ...list, counts, orgTotal, retry };
+  return { ...list, rows: list.rows.map(demoRow), counts, orgTotal, retry };
 }
 
 /** A value that follows `value` after `ms` of quiet (the search box asks the database once the typing pauses). */
