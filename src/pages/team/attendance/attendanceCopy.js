@@ -32,7 +32,7 @@ export const leaveText = (r) => `${r.leave_kind ? kindLabel(r.leave_kind) : 'Lea
 export function statusChip(r) {
   switch (r.state) {
     case 'on_time': case 'checked_in': return { variant: 'green', label: 'In' };
-    case 'late': return { variant: 'yellow', label: `Late ${r.late_minutes} min` };
+    case 'late': return { variant: 'yellow', label: lateLabel(r.late_minutes) };
     case 'on_leave': return { variant: 'neutral', label: leaveText(r) };
     case 'day_off': return { variant: 'neutral', label: 'Day off' };
     case 'absent': return { variant: 'red', label: 'Absent' };
@@ -43,6 +43,9 @@ export function statusChip(r) {
 }
 
 /** Who can be marked present on a row: nobody who is in already or on leave. A manager can still add a note to every row. */
+/** 'Late 45 min' up to 59, then 'Late 4 h 56 min' (whole hours: 'Late 2 h'). */
+export const lateLabel = (m) => (m < 60 ? `Late ${m} min` : `Late ${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`);
+
 export const canMarkPresent = (r) => !['on_time', 'late', 'checked_in', 'on_leave'].includes(r.state);
 
 const esc = (v) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };

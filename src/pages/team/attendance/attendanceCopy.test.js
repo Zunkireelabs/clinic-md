@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { canMarkPresent, checkedInText, dayCsv, dayTitle, inWindow, monthCell, monthRange, shiftMonth, statusChip, workingDaysSoFar, attErr } from './attendanceCopy';
+import { canMarkPresent, checkedInText, dayCsv, dayTitle, inWindow, monthCell, monthRange, shiftMonth, statusChip, workingDaysSoFar, attErr, lateLabel } from './attendanceCopy';
 
 const at = (hh, mm) => new Date(Date.UTC(2026, 10, 24, hh, mm) - (5 * 60 + 45) * 60000).toISOString(); // Kathmandu clock time on 24 Nov 2026
 
@@ -63,5 +63,12 @@ describe('attendanceCopy', () => {
     expect(attErr({ code: 'OUT_OF_WINDOW' })).toMatch(/past 7 days/);
     expect(attErr({ code: 'X', message: 'boom' })).toBe('boom');
     expect(attErr(null)).toMatch(/Nothing was changed/);
+  });
+});
+
+describe('lateLabel', () => {
+  it('shows minutes up to 59, then hours and minutes', () => {
+    expect(lateLabel(45)).toBe('Late 45 min'); expect(lateLabel(59)).toBe('Late 59 min');
+    expect(lateLabel(60)).toBe('Late 1 h'); expect(lateLabel(296)).toBe('Late 4 h 56 min');
   });
 });
