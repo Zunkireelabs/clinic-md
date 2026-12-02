@@ -7,9 +7,10 @@ import { TextArea } from '@astryxdesign/core/TextArea';
 import { ToggleButton } from '@astryxdesign/core/ToggleButton';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { useToast } from '@astryxdesign/core/Toast';
+import { useParams } from 'react-router-dom';
 import { useAuth } from '../../../contexts/AuthContext';
 import { runAction } from '../../../services/actions';
-import { agentLabel, blockedReason, REJECT_REASONS } from '../homeCopy';
+import { agentLabel, blockedReason, whyLine, REJECT_REASONS } from '../homeCopy';
 import { NeedsCard, WhoActed, MainButton, SmallButton, timeOf } from './cards';
 
 const quote = { background: 'var(--color-background-muted)', borderRadius: 12, padding: '12px 16px' };
@@ -22,7 +23,7 @@ const oneLine = { display: 'flex', alignItems: 'center', justifyContent: 'space-
  * blocked: the approve was refused by a rule (NO_CONSENT only); one line, nothing to approve. The board's "Ask for consent" link is left out: no such feature yet.
  */
 export default function ApprovalCard({ item, onChanged }) {
-  const p = item.payload; const toast = useToast(); const { profile } = useAuth();
+  const p = item.payload; const toast = useToast(); const { profile } = useAuth(); const { orgSlug } = useParams(); const why = whyLine(p.why);
   const original = p.proposed_inputs?.text ?? p.summary ?? '';
   const [mode, setMode] = useState('idle'); // idle | editing | rejecting | approved | failed | blocked
   const [text, setText] = useState(original);
@@ -97,6 +98,7 @@ export default function ApprovalCard({ item, onChanged }) {
     <NeedsCard chips={chips} time={timeOf(item.created_at)} title={p.title || 'A draft needs your approval'}
       actions={<><MainButton label="Approve and send" isLoading={busy} onClick={() => approve(null)} /><SmallButton label="Edit" onClick={() => setMode('editing')} /><Button size="sm" variant="ghost" label="Reject" onClick={() => setMode('rejecting')} /></>}>
       {original ? <div style={quote}><Text>{original}</Text></div> : null}
+      {why || item.ref.customer_id ? <div style={oneLine}>{why ? <Text type="caption" color="secondary">{why}</Text> : <span />}{item.ref.customer_id ? <a className="home-link" href={`/${orgSlug}/patients/${item.ref.customer_id}`}><Text weight="semibold">View record</Text></a> : null}</div> : null}
     </NeedsCard>
   );
 }

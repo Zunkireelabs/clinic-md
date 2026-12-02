@@ -4252,6 +4252,7 @@ BEGIN
   PERFORM pg_temp.h_chk('today, manager tiles: bookings 6, confirmed 4, chairs in use 33 %, 2 chairs, not confirmed 1, collected 2500 of 6000 expected',
     r ->> 'view' = 'manager' AND (r #>> '{tiles,bookings}') = '6' AND (r #>> '{tiles,confirmed}') = '4' AND (r #>> '{tiles,chairs_in_use_pct}') = '33' AND (r #>> '{tiles,chairs}') = '2'
     AND (r #>> '{tiles,not_confirmed}') = '1' AND (r #>> '{tiles,collected}')::numeric = 2500 AND (r #>> '{tiles,expected}')::numeric = 6000, r::text);
+  PERFORM pg_temp.h_chk('today, manager tiles, CMD-181: the branch hours 09:00 to 18:00 (one branch, real hours)', (r #>> '{tiles,open_time}') = '09:00:00' AND (r #>> '{tiles,close_time}') = '18:00:00', r::text);
   PERFORM pg_temp.h_chk('today, manager staff list: 2 dentists (3 bookings each, chair of the first booking) + front desk and manager; dh1 checked in; no due time or lateness',
     jsonb_array_length(r -> 'staff') = 4 AND (SELECT (e ->> 'bookings_today') FROM jsonb_array_elements(r -> 'staff') e WHERE e ->> 'name' = 'Dr Home 1') = '3'
     AND (SELECT (e ->> 'bookings_today') FROM jsonb_array_elements(r -> 'staff') e WHERE e ->> 'name' = 'Dr Home 2') = '3'
@@ -4300,7 +4301,11 @@ BEGIN
   END LOOP;
   INSERT INTO action_log (org_id, branch_id, action, actor_kind, actor_agent, ok, target_table, target_id, created_at) VALUES (oa, h1, 'conversation.handoff', 'agent', 'front_desk', true, 'conversations', n1, now() - interval '3 days');
   -- agent drafts: w1 open (counts), expired, already approved, and one in h2
-  INSERT INTO agent_work_items (org_id, branch_id, agent, kind, title, summary, proposed_action, customer_id) VALUES (oa, h1, 'follow_up', 'approval', 'Recall draft', 'I drafted a recall message', 'act_message_send', k4);
+  INSERT INTO agent_work_items (org_id, branch_id, agent, kind, title, summary, proposed_action, customer_id, proposed_inputs) VALUES (oa, h1, 'follow_up', 'approval', 'Recall draft', 'I drafted a recall message', 'act_message_send', k4, '{"channel": "whatsapp"}');
+  -- CMD-181 Why facts for k4: a Completed visit 200 days ago (last_visit), the Confirmed one tomorrow (t3: has_upcoming), WhatsApp service consent agreed
+  INSERT INTO bookings (branch_id, treatment_id, customer_id, customer_name, date, start_time, end_time, status, base_amount, final_amount, dentist_id, chair_id)
+    VALUES (h1, tr60, k4, 'Kiran Four', v_today - 200, '09:00', '10:00', 'Completed', 1000, 1000, dh1, ch_a);
+  INSERT INTO patient_channels (org_id, customer_id, channel, address, purpose, status, source) VALUES (oa, k4, 'whatsapp', 'why-' || sfx, 'service', 'agreed', 'front_desk');
   INSERT INTO agent_work_items (org_id, branch_id, agent, kind, title, summary, proposed_action, expires_at) VALUES (oa, h1, 'follow_up', 'approval', 'Expired draft', 'too late', 'act_message_send', now() - interval '1 hour');
   INSERT INTO agent_work_items (org_id, branch_id, agent, kind, title, summary, proposed_action, status, decided_by, decided_at) VALUES (oa, h1, 'follow_up', 'approval', 'Done draft', 'approved', 'act_message_send', 'approved', u_hm, now());
   INSERT INTO agent_work_items (org_id, branch_id, agent, kind, title, summary, proposed_action) VALUES (oa, h2, 'follow_up', 'approval', 'H2 draft', 'other branch', 'act_message_send');
@@ -4319,6 +4324,19 @@ BEGIN
     (SELECT count(*) FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'approval') = 1
     AND (SELECT e #>> '{payload,title}' FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'approval') = 'Recall draft'
     AND (SELECT e #>> '{payload,patient_name}' FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'approval') = 'Kiran Four', r::text);
+  PERFORM pg_temp.h_chk('needs you, front desk: the draft carries its Why facts: last visit 200 days ago, an upcoming booking, WhatsApp, consent agreed',
+    (SELECT e #>> '{payload,why,last_visit}' FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'approval') = (v_today - 200)::text
+    AND (SELECT e #>> '{payload,why,has_upcoming}' FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'approval') = 'true'
+    AND (SELECT e #>> '{payload,why,channel}' FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'approval') = 'whatsapp'
+    AND (SELECT e #>> '{payload,why,consent}' FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'approval') = 'agreed', r::text);
+  UPDATE bookings SET status = 'Cancelled' WHERE id = t3;
+  PERFORM pg_temp.h_chk('needs you, front desk: with that upcoming booking cancelled, has_upcoming is false (a missing fact is false, not an error)',
+    (SELECT e #>> '{payload,why,has_upcoming}' FROM jsonb_array_elements(pg_temp.act_run('h_staff', 'SELECT coalesce(jsonb_agg(to_jsonb(n)), ''[]''::jsonb) FROM public.home_needs_you() n', 0)) e WHERE e ->> 'kind' = 'approval') = 'false', 'x');
+  UPDATE bookings SET status = 'Confirmed' WHERE id = t3;
+  UPDATE patient_channels SET status = 'stopped' WHERE customer_id = k4 AND address = 'why-' || sfx;
+  PERFORM pg_temp.h_chk('needs you, front desk: a STOP shows as consent stopped (the screen then leaves the "allowed" part out)',
+    (SELECT e #>> '{payload,why,consent}' FROM jsonb_array_elements(pg_temp.act_run('h_staff', 'SELECT coalesce(jsonb_agg(to_jsonb(n)), ''[]''::jsonb) FROM public.home_needs_you() n', 0)) e WHERE e ->> 'kind' = 'approval') = 'stopped', 'x');
+  UPDATE patient_channels SET status = 'agreed' WHERE customer_id = k4 AND address = 'why-' || sfx;
   PERFORM pg_temp.h_chk('needs you, front desk: not confirmed = one row per date: today 1 (X2), tomorrow 2 (T1, T2), +2 days 1 (T4); not the cleared, cancelled or h2 flags',
     (SELECT count(*) FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'not_confirmed') = 3
     AND (SELECT (e #>> '{payload,count}') FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'not_confirmed' AND e #>> '{payload,date}' = v_today::text) = '1'
@@ -4356,6 +4374,9 @@ BEGIN
   PERFORM pg_temp.h_chk('needs you: staff of h1 asking for h2 gets 42501', pg_temp.act_code(r) = 'raised:42501', r::text);
   r := pg_temp.act_run('admin_of_OTHER_org', 'SELECT coalesce(jsonb_agg(to_jsonb(n)), ''[]''::jsonb) FROM public.home_needs_you() n', 0);
   PERFORM pg_temp.h_chk('needs you: the admin of another clinic sees nothing of this clinic', NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e::text LIKE '%' || h1::text || '%' OR e::text LIKE '%' || h2::text || '%' OR e::text LIKE '%' || oa::text || '%'), left(r::text, 300));
+  PERFORM pg_temp.h_chk('needs you, CMD-181: another organization''s admin gets no draft and no Why facts (k4''s visits and consent stay private)', NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'approval' OR e #> '{payload,why}' IS NOT NULL), r::text);
+  r := pg_temp.act_run('h_p1', 'SELECT coalesce(jsonb_agg(to_jsonb(n)), ''[]''::jsonb) FROM public.home_needs_you() n', 0);
+  PERFORM pg_temp.h_chk('needs you, CMD-181: a practitioner gets no draft, so no Why facts about any patient, own or not', NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'kind' = 'approval' OR e #> '{payload,why}' IS NOT NULL), r::text);
   r := pg_temp.act_run('anon', 'SELECT coalesce(jsonb_agg(to_jsonb(n)), ''[]''::jsonb) FROM public.home_needs_you() n', 0);
   PERFORM pg_temp.h_chk('needs you: anon denied', pg_temp.act_code(r) = 'raised:42501', r::text);
 
