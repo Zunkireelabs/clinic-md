@@ -62,6 +62,14 @@ BEGIN
   v_start := (p_date + p_time) AT TIME ZONE 'Asia/Kathmandu';
   v_end := v_start + tr.duration_minutes * interval '1 minute';
 
+  -- A dentist can't really be double-booked (migration-042's exclusion constraint forbids it) -- same
+  -- fallback as the chair check below: drop to Unassigned instead of colliding.
+  IF p_dentist IS NOT NULL AND EXISTS (
+    SELECT 1 FROM public.bookings b WHERE b.dentist_id = p_dentist AND b.status NOT IN ('Cancelled', 'No Show')
+      AND tstzrange(b.start_datetime, b.end_datetime) && tstzrange(v_start, v_end)) THEN
+    p_dentist := NULL;
+  END IF;
+
   IF v_end <= now() THEN
     v_status := CASE WHEN p_dentist IS NULL THEN 'No Show' WHEN r < 0.05 THEN 'No Show' WHEN r < 0.09 THEN 'Cancelled' ELSE 'Completed' END;
   ELSIF v_start <= now() THEN
