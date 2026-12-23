@@ -173,7 +173,7 @@ const DentistAvailability = ({ dentists, pendingBookings = [], onAssignDentist }
                       </div>
                       <div className="text-xs text-gray-500">
                         {dentist.gender}
-                        {dentist.chair && ` · Chair ${dentist.chair}`}
+                        {dentist.chair && ` · ${dentist.chair}`}
                       </div>
                     </div>
                   </div>

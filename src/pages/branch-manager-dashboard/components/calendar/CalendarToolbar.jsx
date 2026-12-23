@@ -1,9 +1,10 @@
 import React, { useState, useRef, useEffect } from 'react';
 import Icon from '../../../../components/AppIcon';
+import { FOCUS_RING } from '../../../../components/ui/PanelFormKit';
 import MiniMonthCalendar from './MiniMonthCalendar';
 
 const LINE = 'rgba(0,0,0,0.16)';
-const ctl = 'h-9 rounded-[10px] font-medium text-[14px] spa-transition-fast';
+const ctl = `h-9 rounded-[10px] font-medium text-[14px] spa-transition-fast ${FOCUS_RING}`;
 
 // Board title: "Tuesday 1 December" for a day, "1 – 4 December" / "28 Nov – 1 Dec" for 4 days. No year.
 function formatDateTitle(dateStr, viewMode) {
@@ -85,7 +86,7 @@ const CalendarToolbar = ({
         <div className="relative min-w-0" ref={dateRef}>
           <button
             onClick={() => setDateOpen(prev => !prev)}
-            className="h-9 max-w-full flex items-center gap-1.5 px-2 text-[17px] font-semibold text-text-primary rounded-[10px] hover:bg-black/5 spa-transition-fast"
+            className={`h-9 max-w-full flex items-center gap-1.5 px-2 text-[17px] font-semibold text-text-primary rounded-[10px] hover:bg-black/5 spa-transition-fast ${FOCUS_RING}`}
             aria-haspopup="dialog"
             aria-expanded={dateOpen}
           >
@@ -177,7 +178,7 @@ const CalendarToolbar = ({
                 aria-pressed={on}
                 title={v.key === 'day' ? 'Day view (D)' : v.key === '4day' ? '4-Day view (F)' : `${v.label} view: coming soon`}
                 aria-keyshortcuts={v.key === 'day' ? 'd' : v.key === '4day' ? 'f' : undefined}
-                className="h-8 px-3 rounded-[8px] text-[14px] font-medium whitespace-nowrap spa-transition-fast"
+                className={`h-8 px-3 rounded-[8px] text-[14px] font-medium whitespace-nowrap spa-transition-fast ${FOCUS_RING}`}
                 style={{ background: on ? '#fff' : 'transparent', boxShadow: on ? '0 1px 2px rgba(0,0,0,0.12)' : 'none', color: on ? '#000' : '#474747' }}
               >
                 {v.label}

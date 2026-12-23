@@ -213,6 +213,8 @@ const DentistManagementPanel = ({ branchId, readOnly = false }) => {
   const isSearching = hasActiveFilters;
 
   const loadDentists = useCallback(async () => {
+    // The branch resolves a beat after mount; a call without it fails late and overwrites the good result with an error banner.
+    if (!branchId) return;
     setLoading(true);
     setError(null);
     const result = await fetchDentistsForManagement(branchId);
