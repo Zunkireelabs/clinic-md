@@ -5,7 +5,7 @@ vi.mock('../lib/featureFlags', async (orig) => ({ ...(await orig()), NEW_SHELL_E
 
 const { getNav } = await import('./navRegistry');
 const { AREAS, getVisibleTabs } = await import('../pages/branch-manager-dashboard/components/Area/areaTabsRegistry');
-const { getNewNav, getPhoneNav } = await import('./newShellRegistry');
+const { getNewNav, getPhoneNav, itemHref } = await import('./newShellRegistry');
 const { getVisibleSettings } = await import('../pages/branch-manager-dashboard/components/Settings/settingsRegistry');
 
 const ROLES = ['staff', 'manager', 'admin', 'admin_viewer', 'practitioner'];
@@ -45,6 +45,14 @@ describe('new shell sidebar', () => {
   it('practitioner keeps Calendar and Patients and gains Home (the one exception); every role gets Team (CMD-185)', () => {
     expect(ids('practitioner')).toEqual({ items: ['home', 'calendar', 'patients', 'team'], footer: [] });
   });
+  it('every role gets Patients, which opens /patients (its own page), including front desk that has no old CRM page', () => {
+    ROLES.forEach((r) => {
+      const p = getNewNav(ctx(r)).items.find((i) => i.id === 'patients');
+      expect(p).toBeTruthy();
+      expect(itemHref(p, 'bright-smile', '/bright-smile/dashboard')).toBe('/bright-smile/patients');
+    });
+    expect(ids('staff')).toEqual({ items: ['home', 'calendar', 'patients', 'team'], footer: [] });
+  });
   it('never shows Inbox or Agents', () => {
     expect(ids('admin').items).not.toContain('inbox');
     expect(ids('admin').items).not.toContain('agents');
@@ -77,8 +85,8 @@ describe('phone bottom bar', () => {
   it('view-only admin has no Money page today, so only three tabs', () => {
     expect(phone('admin_viewer')).toEqual({ tabs: ['home', 'calendar', 'patients'], more: ['team', 'reports', 'settings'] });
   });
-  it('front desk: Home, Calendar, Team under More; practitioner: Home, Calendar, Patients, Team under More', () => {
-    expect(phone('staff')).toEqual({ tabs: ['home', 'calendar'], more: ['team'] });
+  it('front desk: Home, Calendar, Patients, Team under More (CMD-101: Patients has its own page); practitioner: Home, Calendar, Patients, Team under More', () => {
+    expect(phone('staff')).toEqual({ tabs: ['home', 'calendar', 'patients'], more: ['team'] });
     expect(phone('practitioner')).toEqual({ tabs: ['home', 'calendar', 'patients'], more: ['team'] });
   });
   it.each(ROLES)('no page is lost: tabs + More open what the sidebar opens (%s)', (role) => {

@@ -3061,7 +3061,7 @@ BEGIN
                AND p.proname NOT IN ('patient_clinical_index', 'act_patient_erase', 'act_undo', 'consultation_remote_topic_ok',
                                     'consultation_record_consent', 'consultation_sign', 'consultation_unsign',
                                     'consultation_add_transcript_piece', 'consultation_delete_recording',
-                                    'consultation_file_locked') LOOP   -- 026: a boolean about the caller's own org only; 020/023: gated by _consult_gate (front desk = FORBIDDEN, see sections 3j and 3m)
+                                    'consultation_file_locked', 'patient_merge_preview') LOOP   -- 040: patient_merge_preview returns COUNTS of notes only, manager / owner gated (section 3v); 026: a boolean about the caller's own org only; 020/023: gated by _consult_gate (front desk = FORBIDDEN, see sections 3j and 3m)
     PERFORM pg_temp.act_chk('WALL (RPC): ' || rr.proname || ' touches clinical tables and is not on the reviewed list', false, 'review it and add it to the list, or remove access');
   END LOOP;
   PERFORM pg_temp.act_chk('WALL (views): no public view reads the clinical tables', NOT EXISTS (SELECT 1 FROM information_schema.views WHERE table_schema = 'public' AND view_definition ~* '(treatment_notes|consultations)'), 'views');
@@ -6408,6 +6408,359 @@ BEGIN
     (SELECT count(*) FROM pg_proc WHERE oid IN ('public.act_booking_check_in(uuid,jsonb)'::regprocedure, 'public.act_booking_check_in_undo(uuid,jsonb)'::regprocedure) AND prosecdef AND proconfig::text LIKE '%search_path=public%') = 2, NULL);
   EXECUTE 'RESET ROLE';
 END $ci$;
+
+-- ───────────────────────────── 3v. PATIENTS LIST (migration 040, CMD-101) ─────────────────────────────
+-- patient_list / patient_view_counts / patient_duplicate_pairs / patient_merge_preview / act_duplicates_merge(picks) / practitioner_today.
+-- The balance port is checked against supabase/tests/fixtures/patient-balance.json, the file src/utils/patientBalanceFixture.test.js checks
+-- against the browser's summarizeMoney (run this from the repo root: npm run test:rls does). Needs 011-019, 025 and 040, otherwise skipped.
+\set pl_fixture `cat supabase/tests/fixtures/patient-balance.json`
+SELECT set_config('cmd101.fixture', :'pl_fixture', false) AS _ \gset
+CREATE FUNCTION pg_temp.pl_chk(p_label text, p_ok boolean, p_detail text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO t_res VALUES ('PL', '-', p_label, CASE WHEN COALESCE(p_ok, false) THEN 'PASS' ELSE 'FAIL' END, p_detail);
+  IF NOT COALESCE(p_ok, false) THEN RAISE NOTICE 'FAILED CHECK: % -- %', p_label, left(p_detail, 300); END IF;
+END $$;
+-- patient_list as an actor: a jsonb array of rows (or {"raised": sqlstate}); p_args is the text after "public.patient_list("
+CREATE FUNCTION pg_temp.pl_l(p_actor text, p_args text) RETURNS jsonb LANGUAGE sql AS
+$$ SELECT pg_temp.act_run(p_actor, 'SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public.patient_list(' || p_args || ') t', 0) $$;
+CREATE FUNCTION pg_temp.pl_names(p_rows jsonb) RETURNS text LANGUAGE sql AS
+$$ SELECT coalesce(string_agg(e ->> 'full_name', ',' ORDER BY ord), '') FROM jsonb_array_elements(CASE WHEN jsonb_typeof(p_rows) = 'array' THEN p_rows ELSE '[]'::jsonb END) WITH ORDINALITY x(e, ord) $$;
+CREATE FUNCTION pg_temp.pl_bk(p_branch uuid, p_tr uuid, p_cust uuid, p_date date, p_start time, p_status text, p_amount numeric, p_dentist uuid DEFAULT NULL) RETURNS uuid LANGUAGE plpgsql AS $$
+DECLARE v uuid;
+BEGIN
+  INSERT INTO bookings (branch_id, treatment_id, customer_id, customer_name, date, start_time, end_time, start_datetime, end_datetime, base_amount, final_amount, status, dentist_id)
+  VALUES (p_branch, p_tr, p_cust, 'PL', p_date, p_start, p_start + interval '10 minutes', (p_date + p_start) AT TIME ZONE 'Asia/Kathmandu', (p_date + p_start + interval '10 minutes') AT TIME ZONE 'Asia/Kathmandu',
+          p_amount, p_amount, p_status::booking_status,
+          COALESCE(p_dentist, CASE WHEN p_status IN ('Completed', 'In-Progress') THEN NULLIF(current_setting('cmd101.d_other', true), '')::uuid END)) RETURNING id INTO v;   -- a rendered visit needs a dentist
+  RETURN v;
+END $$;
+DO $pl$
+DECLARE
+  oa uuid; ob uuid; a1 uuid; a2 uuid; a3 uuid; b1 uuid; tr uuid; u_adm uuid; sfx text := substr(replace(gen_random_uuid()::text, '-', ''), 1, 6);
+  u_m3 uuid := gen_random_uuid(); u_pr uuid := gen_random_uuid(); d_pl uuid; d_other uuid; fx jsonb; pr record; bk record; k int; pid uuid; bid uuid; amt text;
+  today date := (now() AT TIME ZONE 'Asia/Kathmandu')::date; six date := ((now() AT TIME ZONE 'Asia/Kathmandu')::date - interval '6 months')::date;
+  r jsonb; r2 jsonb; n int; bad int; nm text; v text; fixture_n int; owes_n int; roles text[] := ARRAY['staff', 'pl_prac', 'manager_2_branches', 'admin'];
+  c_arch uuid; c_erased uuid; c_l_exact uuid; c_l_over uuid; c_l_over_up uuid; c_never uuid; c_kt uuid; c_mine uuid; c_alerts uuid; c_old uuid;
+  m1 uuid; m2 uuid; m3 uuid; m4 uuid; m5 uuid; m6 uuid; m7 uuid; m8 uuid; m9 uuid; m10 uuid; m11 uuid; m12 uuid; m13 uuid; m14 uuid; m15 uuid; m16 uuid; fam uuid; fam0 uuid; no_drop int; note_body text := 'PL SECRET note ' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 6);
+  t_intake uuid; t_consent uuid; f_done uuid; f_sent uuid; f_due uuid; f_other uuid; bkx uuid; rr record; q text := quote_literal(sfx);
+BEGIN
+  IF to_regprocedure('public.patient_list(uuid,text,text,uuid,text,text,text,text,integer,integer,boolean)') IS NULL THEN
+    INSERT INTO t_res VALUES ('PL', '-', 'migration-040 checks', 'INFO', 'skipped: migration-040 not applied');
+    RETURN;
+  END IF;
+  fx := NULLIF(current_setting('cmd101.fixture', true), '')::jsonb;
+  SELECT org, uid INTO oa, u_adm FROM t_actor WHERE name = 'admin'; SELECT org INTO ob FROM t_actor WHERE name = 'admin_of_OTHER_org';
+  SELECT s.pk::uuid INTO a1 FROM t_seed s JOIN branches b ON b.id = s.pk::uuid WHERE s.tbl = 'branches' AND s.org = oa AND b.name = 'A1';
+  SELECT s.pk::uuid INTO a2 FROM t_seed s JOIN branches b ON b.id = s.pk::uuid WHERE s.tbl = 'branches' AND s.org = oa AND b.name = 'A2';
+  SELECT s.pk::uuid INTO b1 FROM t_seed s WHERE s.tbl = 'branches' AND s.org = ob LIMIT 1;
+  SELECT s.pk::uuid INTO tr FROM t_seed s WHERE s.tbl = 'treatments' AND s.org = oa LIMIT 1;
+  INSERT INTO branches (name, org_id) VALUES ('A3 ' || sfx, oa) RETURNING id INTO a3;
+  INSERT INTO dentists (branch_id, name, gender, org_id) VALUES (a1, 'PL Dr ' || sfx, 'Female', oa) RETURNING id INTO d_pl;
+  INSERT INTO dentists (branch_id, name, gender, org_id) VALUES (a1, 'PL Other ' || sfx, 'Male', oa) RETURNING id INTO d_other;
+  PERFORM set_config('cmd101.d_other', d_other::text, true);
+  INSERT INTO auth.users (id, instance_id, aud, role, email, created_at, updated_at) VALUES
+    (u_m3, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'pl-m3-' || sfx || '@test.invalid', now(), now()),
+    (u_pr, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'pl-pr-' || sfx || '@test.invalid', now(), now());
+  INSERT INTO public.users (id, email, full_name, role, branch_id, org_id, is_active, dentist_id) VALUES
+    (u_m3, 'pl-m3-' || sfx || '@test.invalid', 'PL manager A3', 'manager', a3, oa, true, NULL),
+    (u_pr, 'pl-pr-' || sfx || '@test.invalid', 'PL practitioner', 'practitioner', a1, oa, true, d_pl);
+  INSERT INTO t_actor VALUES ('pl_mgr_a3', u_m3, oa, 'authenticated'), ('pl_prac', u_pr, oa, 'authenticated');
+
+  -- ── seed A: the shared balance fixture (customers FX <key> <sfx> in A1) ─────────────────────────────────────────────────
+  IF fx IS NULL THEN INSERT INTO t_res VALUES ('PL', '-', 'balance fixture', 'FAIL', 'supabase/tests/fixtures/patient-balance.json not read (run from the repo root)'); END IF;
+  FOR pr IN SELECT e AS p, ord FROM jsonb_array_elements(COALESCE(fx -> 'patients', '[]'::jsonb)) WITH ORDINALITY x(e, ord) LOOP
+    INSERT INTO customers (branch_id, org_id, full_name, phone) VALUES (a1, oa, 'FX ' || (pr.p ->> 'key') || ' ' || sfx, '9760' || lpad(pr.ord::text, 6, '0')) RETURNING id INTO pid;
+    k := 0;
+    FOR bk IN SELECT e AS b FROM jsonb_array_elements(pr.p -> 'bookings') x(e) LOOP
+      k := k + 1;
+      bid := pg_temp.pl_bk(a1, tr, pid, today + (bk.b ->> 'day_offset')::int, time '07:00' + (k * interval '20 minutes') + (pr.ord * interval '1 minute'), bk.b ->> 'status', (bk.b ->> 'final_amount')::numeric);
+      FOR amt IN SELECT jsonb_array_elements_text(COALESCE(bk.b -> 'payments', '[]'::jsonb)) LOOP
+        INSERT INTO payments (booking_id, amount, payment_mode, recorded_by) VALUES (bid, amt::numeric, 'Cash', u_adm);
+      END LOOP;
+      FOR amt IN SELECT jsonb_array_elements_text(COALESCE(bk.b -> 'payment_refunds', '[]'::jsonb)) LOOP
+        INSERT INTO payment_refunds (booking_id, org_id, amount) VALUES (bid, oa, amt::numeric);
+      END LOOP;
+    END LOOP;
+  END LOOP;
+  SELECT count(*), count(*) FILTER (WHERE (e ->> 'expected_due')::numeric > 0) INTO fixture_n, owes_n FROM jsonb_array_elements(COALESCE(fx -> 'patients', '[]'::jsonb)) e;
+
+  -- seed B: lapsed boundary, Kathmandu midnight, mine, alerts, archived, erased, a patient of the other org
+  INSERT INTO customers (branch_id, org_id, full_name, phone) VALUES (a1, oa, 'PL LapsedExact ' || sfx, '9761000001') RETURNING id INTO c_l_exact;
+  INSERT INTO customers (branch_id, org_id, full_name, phone) VALUES (a1, oa, 'PL LapsedOver ' || sfx, '9761000002') RETURNING id INTO c_l_over;
+  INSERT INTO customers (branch_id, org_id, full_name, phone) VALUES (a1, oa, 'PL LapsedOverUp ' || sfx, '9761000003') RETURNING id INTO c_l_over_up;
+  INSERT INTO customers (branch_id, org_id, full_name, phone) VALUES (a1, oa, 'PL NeverVisited ' || sfx, '9761000004') RETURNING id INTO c_never;
+  INSERT INTO customers (branch_id, org_id, full_name, phone) VALUES (a1, oa, 'PL Midnight ' || sfx, '9761000005') RETURNING id INTO c_kt;
+  INSERT INTO customers (branch_id, org_id, full_name, phone) VALUES (a1, oa, 'PL Mine ' || sfx, '9761000006') RETURNING id INTO c_mine;
+  INSERT INTO customers (branch_id, org_id, full_name, phone) VALUES (a1, oa, 'PL Alerts ' || sfx, '9761000007') RETURNING id INTO c_alerts;
+  INSERT INTO customers (branch_id, org_id, full_name, phone, archived_at) VALUES (a1, oa, 'PL Archived ' || sfx, '9761000008', now()) RETURNING id INTO c_arch;
+  INSERT INTO customers (branch_id, org_id, full_name, phone, erased_at) VALUES (a1, oa, 'PL Erased ' || sfx, '9761000009', now()) RETURNING id INTO c_erased;
+  INSERT INTO customers (branch_id, org_id, full_name, phone, created_at) VALUES (a1, oa, 'PL OldRecord ' || sfx, '9761000010', now() - interval '3 months') RETURNING id INTO c_old;
+  INSERT INTO customers (branch_id, org_id, full_name, phone) VALUES (b1, ob, 'PL OtherOrg FX ' || sfx, '9761000011');
+  PERFORM pg_temp.pl_bk(a1, tr, c_l_exact, six, '09:00', 'Completed', 100);
+  PERFORM pg_temp.pl_bk(a1, tr, c_l_over, six - 1, '09:00', 'Completed', 100);
+  PERFORM pg_temp.pl_bk(a1, tr, c_l_over_up, six - 1, '09:00', 'Completed', 100);
+  PERFORM pg_temp.pl_bk(a1, tr, c_l_over_up, today + 40, '09:00', 'Pending', 100);
+  PERFORM pg_temp.pl_bk(a1, tr, c_kt, today, '23:30', 'Confirmed', 100);
+  PERFORM pg_temp.pl_bk(a1, tr, c_mine, today + 3, '10:00', 'Confirmed', 100, d_pl);
+  INSERT INTO patient_alerts (org_id, customer_id, type, text, severity, source, created_at) VALUES
+    (oa, c_alerts, 'allergy', 'Penicillin', 'danger', 'front_desk', now() - interval '4 minutes'), (oa, c_alerts, 'condition', 'Diabetes', 'caution', 'front_desk', now() - interval '3 minutes'),
+    (oa, c_alerts, 'other', 'Anxious', 'note', 'front_desk', now() - interval '2 minutes'), (oa, c_alerts, 'medication', 'Aspirin', 'note', 'front_desk', now() - interval '1 minutes');
+  UPDATE patient_alerts SET confirmed_at = now() WHERE customer_id = c_alerts AND text = 'Penicillin';
+
+  -- ── 1. balance: the database equals the browser (the fixture), for every role that may see money ────────────────────────
+  FOREACH v IN ARRAY ARRAY['staff', 'manager_2_branches', 'admin', 'admin_viewer'] LOOP
+    r := pg_temp.pl_l(v, format('NULL, ''all'', %L, NULL, NULL, NULL, ''name'', ''asc'', 200, 0', sfx));
+    SELECT count(*) INTO bad FROM jsonb_array_elements(COALESCE(fx -> 'patients', '[]'::jsonb)) e
+      WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) x WHERE x ->> 'full_name' = 'FX ' || (e ->> 'key') || ' ' || sfx AND (x ->> 'balance')::numeric = (e ->> 'expected_due')::numeric);
+    PERFORM pg_temp.pl_chk('BALANCE (' || v || '): every fixture patient''s SQL balance equals the JS expected_due (' || fixture_n || ' patients)', jsonb_typeof(r) = 'array' AND bad = 0 AND fixture_n > 0, 'mismatches: ' || bad || ' ' || left(r::text, 200));
+  END LOOP;
+  r := pg_temp.pl_l('staff', format('NULL, ''owes'', %L, NULL, NULL, NULL, ''balance'', ''desc'', 200, 0', sfx));
+  PERFORM pg_temp.pl_chk('OWES: the view lists exactly the patients that owe, biggest first', jsonb_array_length(r) = owes_n + 3 AND (r -> 0 ->> 'balance')::numeric = (SELECT max((e ->> 'expected_due')::numeric) FROM jsonb_array_elements(fx -> 'patients') e), pg_temp.pl_names(r));
+  r := pg_temp.pl_l('pl_prac', format('NULL, ''all'', %L, NULL, NULL, NULL, ''name'', ''asc'', 200, 0', sfx));
+  PERFORM pg_temp.pl_chk('MONEY: a practitioner gets the list with balance NULL on every row', jsonb_array_length(r) > fixture_n AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) x WHERE x -> 'balance' <> 'null'::jsonb), left(r::text, 200));
+  PERFORM pg_temp.pl_chk('MONEY: a practitioner is refused the owes view and the balance sort (42501)',
+    pg_temp.pl_l('pl_prac', 'NULL, ''owes''') = '{"raised":"42501"}'::jsonb AND pg_temp.pl_l('pl_prac', 'NULL, ''all'', NULL, NULL, NULL, NULL, ''balance''') = '{"raised":"42501"}'::jsonb, 'practitioner');
+  r := pg_temp.act_run('pl_prac', format('SELECT to_jsonb(c) FROM public.patient_view_counts(NULL, %L) c', sfx), 0);
+  PERFORM pg_temp.pl_chk('MONEY: a practitioner''s counts have owes NULL and duplicates NULL', r -> 'owes' = 'null'::jsonb AND r -> 'duplicates' = 'null'::jsonb AND (r ->> 'all')::int > 0, r::text);
+
+  -- ── 1b. sort by next visit: on one day the earlier time comes first (migration 040 orders by next_visit, next_visit_time) ──────────────
+  DECLARE so_a uuid; so_b uuid; so_c uuid;
+  BEGIN
+    INSERT INTO customers (branch_id, org_id, full_name, phone) VALUES (a1, oa, 'SortOrder A ' || sfx, '9769100001') RETURNING id INTO so_a;   -- lowest patient number, latest time
+    INSERT INTO customers (branch_id, org_id, full_name, phone) VALUES (a1, oa, 'SortOrder B ' || sfx, '9769100002') RETURNING id INTO so_b;
+    INSERT INTO customers (branch_id, org_id, full_name, phone) VALUES (a1, oa, 'SortOrder C ' || sfx, '9769100003') RETURNING id INTO so_c;
+    PERFORM pg_temp.pl_bk(a1, tr, so_a, today, time '15:00', 'Pending',1);
+    PERFORM pg_temp.pl_bk(a1, tr, so_b, today, time '09:00', 'Pending',1);
+    PERFORM pg_temp.pl_bk(a1, tr, so_c, today + 1, time '08:00', 'Pending',1);
+    PERFORM pg_temp.pl_chk('SORT: next visit ascending is date, then time (B 09:00 today, A 15:00 today, C tomorrow)',
+      regexp_replace(pg_temp.pl_names(pg_temp.pl_l('admin', 'NULL, ''all'', ''SortOrder'', NULL, NULL, NULL, ''next_visit'', ''asc'', 200, 0')), ' ' || sfx, '', 'g') = 'SortOrder B,SortOrder A,SortOrder C',
+      pg_temp.pl_names(pg_temp.pl_l('admin', 'NULL, ''all'', ''SortOrder'', NULL, NULL, NULL, ''next_visit'', ''asc'', 200, 0')));
+    PERFORM pg_temp.pl_chk('SORT: next visit descending reverses date and time (C, A, B)',
+      regexp_replace(pg_temp.pl_names(pg_temp.pl_l('admin', 'NULL, ''all'', ''SortOrder'', NULL, NULL, NULL, ''next_visit'', ''desc'', 200, 0')), ' ' || sfx, '', 'g') = 'SortOrder C,SortOrder A,SortOrder B',
+      pg_temp.pl_names(pg_temp.pl_l('admin', 'NULL, ''all'', ''SortOrder'', NULL, NULL, NULL, ''next_visit'', ''desc'', 200, 0')));
+  END;
+
+  -- ── 2. who may call, other org, archived, erased ───────────────────────────────────────────────────────────────────────
+  PERFORM pg_temp.pl_chk('ACCESS: anon and a patient login are refused everywhere',
+    pg_temp.fn_try('anon', 'SELECT * FROM public.patient_list()') = 'denied' AND pg_temp.fn_try('customer_no_staff_row', 'SELECT * FROM public.patient_list()') = 'denied'
+    AND pg_temp.fn_try('anon', 'SELECT * FROM public.patient_view_counts()') = 'denied' AND pg_temp.fn_try('customer_no_staff_row', 'SELECT * FROM public.patient_view_counts()') = 'denied'
+    AND pg_temp.fn_try('anon', 'SELECT * FROM public.practitioner_today()') = 'denied', 'anon / patient');
+  r := pg_temp.pl_l('admin_of_OTHER_org', format('NULL, ''all'', %L, NULL, NULL, NULL, ''name'', ''asc'', 200, 0', sfx));
+  PERFORM pg_temp.pl_chk('CROSS-ORG: the other organisation sees none of org A''s patients (only its own FX one)', pg_temp.pl_names(r) = 'PL OtherOrg FX ' || sfx, pg_temp.pl_names(r));
+  r := pg_temp.act_run('admin_of_OTHER_org', format('SELECT to_jsonb(c) FROM public.patient_view_counts(NULL, %L) c', sfx), 0);
+  PERFORM pg_temp.pl_chk('CROSS-ORG: and its counts see only that one', (r ->> 'all')::int = 1, r::text);
+  r := pg_temp.pl_l('staff', format('NULL, ''all'', %L, NULL, NULL, NULL, ''name'', ''asc'', 200, 0', sfx));
+  PERFORM pg_temp.pl_chk('ARCHIVED / ERASED: not in the normal list for anyone', pg_temp.pl_names(r) NOT LIKE '%Archived%' AND pg_temp.pl_names(r) NOT LIKE '%Erased%', pg_temp.pl_names(r));
+  PERFORM pg_temp.pl_chk('ARCHIVED: staff and practitioner cannot ask for archived ones (42501)', pg_temp.pl_l('staff', 'NULL, ''all'', NULL, NULL, NULL, NULL, ''name'', ''asc'', 5, 0, true') = '{"raised":"42501"}'::jsonb
+    AND pg_temp.pl_l('pl_prac', 'NULL, ''all'', NULL, NULL, NULL, NULL, ''name'', ''asc'', 5, 0, true') = '{"raised":"42501"}'::jsonb, 'staff / practitioner');
+  r := pg_temp.pl_l('manager_2_branches', format('NULL, ''all'', %L, NULL, NULL, NULL, ''name'', ''asc'', 200, 0, true', sfx));
+  PERFORM pg_temp.pl_chk('ARCHIVED: a manager sees the archived patient, still never the erased one', pg_temp.pl_names(r) = 'PL Archived ' || sfx, pg_temp.pl_names(r));
+  PERFORM pg_temp.pl_chk('INPUT: an unknown view, sort, direction or last-visit filter is refused (22023), never put into SQL',
+    pg_temp.pl_l('staff', 'NULL, ''bogus''') = '{"raised":"22023"}'::jsonb AND pg_temp.pl_l('staff', 'NULL, ''all'', NULL, NULL, NULL, NULL, ''name; drop table customers'', ''asc''') = '{"raised":"22023"}'::jsonb
+    AND pg_temp.pl_l('staff', 'NULL, ''all'', NULL, NULL, NULL, NULL, ''name'', ''up''') = '{"raised":"22023"}'::jsonb AND pg_temp.pl_l('staff', 'NULL, ''all'', NULL, NULL, NULL, ''yesterday''') = '{"raised":"22023"}'::jsonb
+    AND to_regclass('public.customers') IS NOT NULL, 'bad input');
+
+  -- ── 3. views, lapsed boundary, Kathmandu day ───────────────────────────────────────────────────────────────────────────
+  r := pg_temp.pl_l('staff', format('NULL, ''lapsed'', %L, NULL, NULL, NULL, ''name'', ''asc'', 200, 0', sfx));
+  PERFORM pg_temp.pl_chk('LAPSED: exactly 6 months is not lapsed; a day more is; a day more WITH an upcoming booking is not; never visited is not',
+    pg_temp.pl_names(r) = 'PL LapsedOver ' || sfx, pg_temp.pl_names(r));
+  r := pg_temp.pl_l('staff', format('NULL, ''all'', %L, NULL, NULL, NULL, ''name'', ''asc'', 200, 0', 'PL Midnight ' || sfx));
+  PERFORM pg_temp.pl_chk('KATHMANDU: a 23:30 booking on the Kathmandu date is "today" (next_visit_today, today view) and not "upcoming"',
+    (r -> 0 ->> 'next_visit_today')::boolean AND (r -> 0 ->> 'next_visit_time') = '23:30:00' AND pg_temp.pl_names(pg_temp.pl_l('staff', format('NULL, ''today'', %L, NULL, NULL, NULL, ''name'', ''asc'', 200, 0', 'PL Midnight ' || sfx))) <> ''
+    AND pg_temp.pl_names(pg_temp.pl_l('staff', format('NULL, ''upcoming'', %L, NULL, NULL, NULL, ''name'', ''asc'', 200, 0', 'PL Midnight ' || sfx))) = '', left(r::text, 200));
+  PERFORM pg_temp.pl_chk('KATHMANDU: none of the new functions uses current_date (UTC on the server)',
+    NOT EXISTS (SELECT 1 FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname IN ('patient_list', '_patient_facts', 'patient_view_counts', 'practitioner_today', 'patient_duplicate_pairs', 'patient_merge_preview')
+                  AND prosrc ILIKE '%current_date%'), 'prosrc');
+  r := pg_temp.pl_l('staff', format('NULL, ''new'', %L, NULL, NULL, NULL, ''name'', ''asc'', 200, 0', sfx));
+  PERFORM pg_temp.pl_chk('NEW: created this Kathmandu month; a 3-month-old record is not new', pg_temp.pl_names(r) NOT LIKE '%OldRecord%' AND pg_temp.pl_names(r) LIKE '%PL Mine%', pg_temp.pl_names(r));
+  r := pg_temp.pl_l('staff', format('NULL, ''alerts_to_confirm'', %L, NULL, NULL, NULL, ''name'', ''asc'', 200, 0', sfx));
+  PERFORM pg_temp.pl_chk('ALERTS TO CONFIRM: the patient with unconfirmed alerts only', pg_temp.pl_names(r) = 'PL Alerts ' || sfx, pg_temp.pl_names(r));
+  r := pg_temp.pl_l('staff', format('NULL, ''all'', %L, NULL, NULL, NULL, ''name'', ''asc'', 200, 0', 'PL Alerts ' || sfx));
+  PERFORM pg_temp.pl_chk('ALERTS: at most 3 chips, danger first, with the confirmed flag; the count column counts all unconfirmed',
+    jsonb_array_length(r -> 0 -> 'alerts') = 3 AND r -> 0 -> 'alerts' -> 0 ->> 'text' = 'Penicillin' AND (r -> 0 -> 'alerts' -> 0 ->> 'confirmed')::boolean AND (r -> 0 -> 'alerts' -> 1 ->> 'confirmed')::boolean = false
+    AND (r -> 0 ->> 'unconfirmed_alerts')::int = 3, left((r -> 0 -> 'alerts')::text, 250));
+  r := pg_temp.pl_l('pl_prac', format('NULL, ''mine'', %L, NULL, NULL, NULL, ''name'', ''asc'', 200, 0', sfx));
+  PERFORM pg_temp.pl_chk('MINE: a practitioner''s patients are those with a booking of theirs; front desk has none', pg_temp.pl_names(r) = 'PL Mine ' || sfx
+    AND pg_temp.pl_names(pg_temp.pl_l('staff', format('NULL, ''mine'', %L, NULL, NULL, NULL, ''name'', ''asc'', 200, 0', sfx))) = '', pg_temp.pl_names(r));
+  r := pg_temp.pl_l('staff', format('NULL, ''all'', %L, %L, NULL, NULL, ''name'', ''asc'', 200, 0', sfx, d_pl));
+  PERFORM pg_temp.pl_chk('FILTER practitioner: the patient whose next booking is with that practitioner; the row names them', pg_temp.pl_names(r) = 'PL Mine ' || sfx AND r -> 0 ->> 'practitioner_name' = 'PL Dr ' || sfx, left(r::text, 200));
+  PERFORM pg_temp.pl_chk('FILTER last visit: older = the lapsed pair; never = no completed visit; 30d finds none of them',
+    pg_temp.pl_names(pg_temp.pl_l('staff', format('NULL, ''all'', %L, NULL, NULL, ''older'', ''name'', ''asc'', 200, 0', sfx))) = 'PL LapsedOver ' || sfx || ',PL LapsedOverUp ' || sfx
+    AND pg_temp.pl_names(pg_temp.pl_l('staff', format('NULL, ''all'', %L, NULL, NULL, ''never'', ''name'', ''asc'', 200, 0', 'PL NeverVisited ' || sfx))) = 'PL NeverVisited ' || sfx
+    AND pg_temp.pl_names(pg_temp.pl_l('staff', format('NULL, ''all'', %L, NULL, NULL, ''30d'', ''name'', ''asc'', 200, 0', 'PL Lapsed'))) = '', 'last visit');
+  PERFORM pg_temp.pl_chk('FILTER treatment: by treatment id; an unknown id finds nothing',
+    pg_temp.pl_names(pg_temp.pl_l('staff', format('NULL, ''all'', %L, NULL, %L, NULL, ''name'', ''asc'', 200, 0', 'PL Midnight ' || sfx, tr::text))) = 'PL Midnight ' || sfx
+    AND pg_temp.pl_names(pg_temp.pl_l('staff', format('NULL, ''all'', %L, NULL, %L, NULL, ''name'', ''asc'', 200, 0', 'PL Midnight ' || sfx, gen_random_uuid()::text))) = '', 'treatment');
+  PERFORM pg_temp.pl_chk('SEARCH: by phone and by P-number, as in 019',
+    pg_temp.pl_names(pg_temp.pl_l('staff', 'NULL, ''all'', ''9761000001''')) = 'PL LapsedExact ' || sfx
+    AND pg_temp.pl_names(pg_temp.pl_l('staff', format('NULL, ''all'', %L', 'P-' || lpad((SELECT patient_no FROM customers WHERE id = c_mine)::text, 5, '0')))) = 'PL Mine ' || sfx, 'search');
+  -- sort and paging
+  r := pg_temp.pl_l('staff', format('NULL, ''all'', %L, NULL, NULL, NULL, ''name'', ''desc'', 200, 0', sfx));
+  PERFORM pg_temp.pl_chk('SORT: name desc is the reverse of name asc', pg_temp.pl_names(r) = (SELECT string_agg(x, ',' ORDER BY x DESC) FROM unnest(string_to_array(pg_temp.pl_names(pg_temp.pl_l('staff', format('NULL, ''all'', %L, NULL, NULL, NULL, ''name'', ''asc'', 200, 0', sfx))), ',')) x)
+    OR pg_temp.pl_names(r) = (SELECT string_agg(e ->> 'full_name', ',' ORDER BY lower(e ->> 'full_name') DESC) FROM jsonb_array_elements(r) e), pg_temp.pl_names(r));
+  FOREACH v IN ARRAY ARRAY['asc', 'desc'] LOOP
+    r := pg_temp.pl_l('staff', format('NULL, ''all'', %L, NULL, NULL, NULL, ''next_visit'', %L, 200, 0', sfx, v));
+    PERFORM pg_temp.pl_chk('SORT: next visit ' || v || ' puts patients with no next visit last',
+      NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) WITH ORDINALITY a(e, i) WHERE a.e -> 'next_visit' = 'null'::jsonb
+                    AND EXISTS (SELECT 1 FROM jsonb_array_elements(r) WITH ORDINALITY b(e, j) WHERE j > a.i AND b.e -> 'next_visit' <> 'null'::jsonb)), pg_temp.pl_names(r));
+  END LOOP;
+  r := pg_temp.pl_l('staff', format('NULL, ''all'', %L, NULL, NULL, NULL, ''name'', ''asc'', 200, 0', sfx));
+  r2 := pg_temp.pl_l('staff', format('NULL, ''all'', %L, NULL, NULL, NULL, ''name'', ''asc'', 4, 4', sfx));
+  PERFORM pg_temp.pl_chk('PAGING: limit 4 offset 4 is rows 5-8 of the full order, and total_count is the full count',
+    pg_temp.pl_names(r2) = (SELECT string_agg(e ->> 'full_name', ',' ORDER BY i) FROM jsonb_array_elements(r) WITH ORDINALITY x(e, i) WHERE i BETWEEN 5 AND 8)
+    AND (r2 -> 0 ->> 'total_count')::int = jsonb_array_length(r), pg_temp.pl_names(r2));
+
+  -- ── 4. counts are the lengths of the lists, per view and role ─────────────────────────────────────────────────────────
+  FOREACH v IN ARRAY roles LOOP
+    r := pg_temp.act_run(v, format('SELECT to_jsonb(c) FROM public.patient_view_counts(NULL, %L) c', sfx), 0);
+    bad := 0;
+    FOREACH nm IN ARRAY ARRAY['all', 'today', 'upcoming', 'attention', 'owes', 'lapsed', 'new', 'mine', 'alerts_to_confirm'] LOOP
+      CONTINUE WHEN nm = 'owes' AND r -> 'owes' = 'null'::jsonb;
+      r2 := pg_temp.pl_l(v, format('NULL, %L, %L, NULL, NULL, NULL, ''name'', ''asc'', 200, 0', CASE nm WHEN 'all' THEN 'all' ELSE nm END, sfx));
+      IF jsonb_typeof(r2) <> 'array' OR jsonb_array_length(r2) <> (r ->> nm)::int OR (jsonb_array_length(r2) > 0 AND (r2 -> 0 ->> 'total_count')::int <> (r ->> nm)::int) THEN
+        bad := bad + 1; RAISE NOTICE 'count mismatch % %: count % list %', v, nm, r ->> nm, left(r2::text, 80);
+      END IF;
+    END LOOP;
+    PERFORM pg_temp.pl_chk('COUNTS (' || v || '): every tab count equals the length (and total_count) of its list', bad = 0 AND (r ->> 'all')::int > 0, r::text);
+  END LOOP;
+
+  -- ── 5. duplicates: reasons, scope, exclusions ────────────────────────────────────────────────────────────────────────────
+  -- Legacy duplicates: a trigger now writes every phone as +977..., so two patients can no longer share a number. A pre-019 row still holds the number as typed.
+  -- So the twin is inserted with a throwaway number and then given the raw form ('9762000001' next to '+9779762000001') with triggers off
+  -- (session_replication_role = replica: no DDL, nothing locked). Same e164, different digits: exactly what the unique index lets through.
+  INSERT INTO customers (branch_id, org_id, full_name, phone) VALUES (a1, oa, 'Sita Rai ' || sfx, '9762000001') RETURNING id INTO m1;
+  INSERT INTO customers (branch_id, org_id, full_name, phone, address, email) VALUES (a1, oa, 'Sita Rai ' || sfx, '9769000001', 'Dropped St 5', 'dropped-' || sfx || '@test.invalid') RETURNING id INTO m2;
+  INSERT INTO customers (branch_id, org_id, full_name, phone, date_of_birth) VALUES (a1, oa, 'Hari Rai ' || sfx, '9762000002', NULL) RETURNING id INTO m3;
+  INSERT INTO customers (branch_id, org_id, full_name, phone) VALUES (a1, oa, 'Gita Rai ' || sfx, '9769000002') RETURNING id INTO m4;
+  INSERT INTO customers (branch_id, org_id, full_name, phone, date_of_birth) VALUES (a2, oa, 'Ram Thapa ' || sfx, '9762000003', '1960-01-01') RETURNING id INTO m5;
+  INSERT INTO customers (branch_id, org_id, full_name, phone, date_of_birth) VALUES (a2, oa, 'Ram Thapa ' || sfx, '9769000003', '1992-05-05') RETURNING id INTO m6;
+  INSERT INTO customers (branch_id, org_id, full_name, phone, email) VALUES (a1, oa, 'Mina Gurung ' || sfx, '9762000004', 'Mina.G-' || sfx || '@test.invalid') RETURNING id INTO m7;
+  INSERT INTO customers (branch_id, org_id, full_name, phone, email) VALUES (a1, oa, 'Mina Gurung ' || sfx, '9762000005', 'mina.g-' || sfx || '@test.invalid') RETURNING id INTO m8;
+  INSERT INTO families (org_id, name) VALUES (oa, 'PL family ' || sfx) RETURNING id INTO fam;
+  INSERT INTO customers (branch_id, org_id, full_name, phone, family_id) VALUES (a1, oa, 'Fam One ' || sfx, '9762000006', fam) RETURNING id INTO m9;
+  INSERT INTO customers (branch_id, org_id, full_name, phone, family_id) VALUES (a1, oa, 'Fam Two ' || sfx, '+9779762000006', fam) RETURNING id INTO m10;
+  INSERT INTO customers (branch_id, org_id, full_name, phone) VALUES (a1, oa, 'Dis One ' || sfx, '9762000007') RETURNING id INTO m11;
+  INSERT INTO customers (branch_id, org_id, full_name, phone) VALUES (a1, oa, 'Dis One ' || sfx, '9769000007') RETURNING id INTO m12;
+  INSERT INTO customer_duplicate_dismissals (org_id, customer_id_a, customer_id_b, dismissed_by) VALUES (oa, m11, m12, u_adm);
+  INSERT INTO customers (branch_id, org_id, full_name, phone) VALUES (a3, oa, 'Only Three ' || sfx, '9762000008') RETURNING id INTO m13;
+  INSERT INTO customers (branch_id, org_id, full_name, phone) VALUES (a3, oa, 'Only Three ' || sfx, '9769000008') RETURNING id INTO m14;
+  INSERT INTO customers (branch_id, org_id, full_name, phone) VALUES (b1, ob, 'Sita Rai ' || sfx, '9762000001');
+  INSERT INTO customers (branch_id, org_id, full_name, phone) VALUES (a1, oa, 'Sita K Rai ' || sfx, '9762000009') RETURNING id INTO m15;
+  INSERT INTO customers (branch_id, org_id, full_name, phone) VALUES (a1, oa, 'Sita Kumari Rai ' || sfx, '9769000009') RETURNING id INTO m16;
+  EXECUTE 'SET LOCAL session_replication_role = replica';
+  UPDATE customers c SET phone = v.p FROM (VALUES (m2, '9762000001'), (m4, '9762000002'), (m6, '9762000003'), (m12, '9762000007'), (m14, '9762000008'), (m16, '9762000009')) v(i, p) WHERE c.id = v.i;
+  EXECUTE 'SET LOCAL session_replication_role = origin';
+  r := pg_temp.act_run('admin', format('SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public.patient_duplicate_pairs() t WHERE t.name_a LIKE ''%%'' || %L OR t.name_b LIKE ''%%'' || %L', sfx, sfx), 0);
+  PERFORM pg_temp.pl_chk('DUPLICATES: same phone + same name -> same / phone_name', EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'name_a' = 'Sita Rai ' || sfx AND e ->> 'name_b' = 'Sita Rai ' || sfx AND e ->> 'kind' = 'same' AND e ->> 'reason_code' = 'phone_name'), left(r::text, 300));
+  PERFORM pg_temp.pl_chk('DUPLICATES: an initial is the same name (Sita K Rai / Sita Kumari Rai)', EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE (e ->> 'name_a' LIKE 'Sita K Rai%' OR e ->> 'name_a' LIKE 'Sita Kumari%') AND e ->> 'kind' = 'same'), left(r::text, 300));
+  PERFORM pg_temp.pl_chk('DUPLICATES: same phone, different names -> family / phone_family', EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE (e ->> 'name_a' || '|' || (e ->> 'name_b')) IN ('Hari Rai ' || sfx || '|Gita Rai ' || sfx, 'Gita Rai ' || sfx || '|Hari Rai ' || sfx) AND e ->> 'kind' = 'family' AND e ->> 'reason_code' = 'phone_family'), left(r::text, 300));
+  PERFORM pg_temp.pl_chk('DUPLICATES: same phone and name but 30 years apart -> family / phone_age', EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'name_a' = 'Ram Thapa ' || sfx AND e ->> 'kind' = 'family' AND e ->> 'reason_code' = 'phone_age'), left(r::text, 300));
+  PERFORM pg_temp.pl_chk('DUPLICATES: same name and email (case-folded), different phones -> same / email_name', EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'name_a' = 'Mina Gurung ' || sfx AND e ->> 'kind' = 'same' AND e ->> 'reason_code' = 'email_name'), left(r::text, 300));
+  PERFORM pg_temp.pl_chk('DUPLICATES: a family pair, a dismissed pair and another organisation''s same number are not listed',
+    NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'name_a' LIKE 'Fam %' OR e ->> 'name_a' LIKE 'Dis One%') AND (SELECT count(*) FROM jsonb_array_elements(r) e WHERE e ->> 'name_a' = 'Sita Rai ' || sfx) = 1, left(r::text, 300));
+  PERFORM pg_temp.pl_chk('DUPLICATES: the owner sees the A3-only pair; the A1+A2 manager does not; the A3 manager does; a manager still sees a pair that touches one of their branches',
+    EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'name_a' = 'Only Three ' || sfx)
+    AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(pg_temp.act_run('manager_2_branches', format('SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public.patient_duplicate_pairs() t WHERE t.name_a LIKE ''%%'' || %L', sfx), 0)) e WHERE e ->> 'name_a' = 'Only Three ' || sfx)
+    AND EXISTS (SELECT 1 FROM jsonb_array_elements(pg_temp.act_run('pl_mgr_a3', format('SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public.patient_duplicate_pairs() t WHERE t.name_a LIKE ''%%'' || %L', sfx), 0)) e WHERE e ->> 'name_a' = 'Only Three ' || sfx)
+    AND EXISTS (SELECT 1 FROM jsonb_array_elements(pg_temp.act_run('manager_2_branches', format('SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public.patient_duplicate_pairs() t WHERE t.name_a LIKE ''%%'' || %L', sfx), 0)) e WHERE e ->> 'name_a' = 'Sita Rai ' || sfx), 'scope');
+  PERFORM pg_temp.pl_chk('DUPLICATES: front desk, practitioner, viewer and anon are refused (42501); the org-B owner sees none of A''s pairs',
+    pg_temp.fn_try('staff', 'SELECT * FROM public.patient_duplicate_pairs()') = 'denied' AND pg_temp.fn_try('pl_prac', 'SELECT * FROM public.patient_duplicate_pairs()') = 'denied'
+    AND pg_temp.fn_try('admin_viewer', 'SELECT * FROM public.patient_duplicate_pairs()') = 'denied' AND pg_temp.fn_try('anon', 'SELECT * FROM public.patient_duplicate_pairs()') = 'denied'
+    AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(pg_temp.act_run('admin_of_OTHER_org', format('SELECT coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) FROM public.patient_duplicate_pairs() t WHERE t.name_a LIKE ''%%'' || %L', sfx), 0)) e WHERE e ->> 'name_a' <> 'x'), 'refused');
+  r := pg_temp.act_run('admin', 'SELECT to_jsonb(c) FROM public.patient_view_counts() c', 0);
+  PERFORM pg_temp.pl_chk('COUNTS: duplicates is a number for the owner and NULL for front desk', (r ->> 'duplicates')::int >= 5
+    AND pg_temp.act_run('staff', 'SELECT to_jsonb(c) FROM public.patient_view_counts() c', 0) -> 'duplicates' = 'null'::jsonb, r::text);
+
+  -- ── 6. merge preview ───────────────────────────────────────────────────────────────────────────────────────────────────
+  PERFORM pg_temp.pl_bk(a1, tr, m2, today + 2, '11:00', 'Confirmed', 100);
+  PERFORM pg_temp.pl_bk(a1, tr, m2, today - 20, '11:00', 'Completed', 100);
+  INSERT INTO treatment_notes (customer_id, note) VALUES (m2, note_body);
+  INSERT INTO patient_alerts (org_id, customer_id, type, text, source) VALUES (oa, m2, 'other', 'dropped alert', 'import');
+  INSERT INTO conversations (org_id, branch_id, channel, address, customer_id) VALUES (oa, a1, 'sms', '9762000001', m2);
+  r := pg_temp.act_run('manager_2_branches', format('SELECT public.patient_merge_preview(%L, %L)', m1, m2), 0);
+  PERFORM pg_temp.pl_chk('PREVIEW: both values of each field, differs flag, and counts of what moves',
+    (r #>> '{moves,bookings}')::int = 2 AND (r #>> '{moves,next_booking}')::date = today + 2 AND (r #>> '{moves,alerts}')::int = 1 AND (r #>> '{moves,message_threads}')::int = 1 AND (r #>> '{moves,notes}')::int = 1
+    AND (SELECT (e ->> 'differs')::boolean FROM jsonb_array_elements(r -> 'fields') e WHERE e ->> 'field' = 'address') AND NOT (SELECT (e ->> 'differs')::boolean FROM jsonb_array_elements(r -> 'fields') e WHERE e ->> 'field' = 'full_name')
+    AND (SELECT e ->> 'drop' FROM jsonb_array_elements(r -> 'fields') e WHERE e ->> 'field' = 'address') = 'Dropped St 5', left(r::text, 400));
+  PERFORM pg_temp.pl_chk('PREVIEW: counts only: no note text', r::text NOT LIKE '%SECRET%', left(r::text, 100));
+  PERFORM pg_temp.pl_chk('PREVIEW: front desk, practitioner and anon refused; the other org cannot read A''s patients; a manager outside the pair''s branches is refused',
+    pg_temp.fn_try('staff', format('SELECT public.patient_merge_preview(%L, %L)', m1, m2)) = 'denied' AND pg_temp.fn_try('pl_prac', format('SELECT public.patient_merge_preview(%L, %L)', m1, m2)) = 'denied'
+    AND pg_temp.fn_try('anon', format('SELECT public.patient_merge_preview(%L, %L)', m1, m2)) = 'denied'
+    AND pg_temp.fn_try('admin_of_OTHER_org', format('SELECT public.patient_merge_preview(%L, %L)', m1, m2)) = 'raised:22023'
+    AND pg_temp.fn_try('manager_2_branches', format('SELECT public.patient_merge_preview(%L, %L)', m13, m14)) = 'denied'
+    AND pg_temp.fn_try('pl_mgr_a3', format('SELECT public.patient_merge_preview(%L, %L)', m13, m14)) = 'ok:1', 'refused');
+
+  -- ── 7. merge with picks ─────────────────────────────────────────────────────────────────────────────────────────────────
+  SELECT patient_no INTO no_drop FROM customers WHERE id = m2;
+  r := pg_temp.pt_a('manager_2_branches', format('SELECT public.act_duplicates_merge(%L, %L, NULL, %L::jsonb)', m1, m2, '{"phone":"drop"}'));
+  PERFORM pg_temp.pl_chk('MERGE: a pick outside the whitelist (phone) -> INVALID_INPUT, nothing merged', pg_temp.act_code(r) = 'INVALID_INPUT' AND EXISTS (SELECT 1 FROM customers WHERE id = m2), r::text);
+  r := pg_temp.pt_a('manager_2_branches', format('SELECT public.act_duplicates_merge(%L, %L, NULL, %L::jsonb)', m1, m2, '{"email":"mine"}'));
+  PERFORM pg_temp.pl_chk('MERGE: a pick that is not "keep" or "drop" -> INVALID_INPUT', pg_temp.act_code(r) = 'INVALID_INPUT' AND EXISTS (SELECT 1 FROM customers WHERE id = m2), r::text);
+  r := pg_temp.pt_a('manager_2_branches', format('SELECT public.act_duplicates_merge(%L, %L, NULL, %L::jsonb)', m1, m2, '["email"]'));
+  PERFORM pg_temp.pl_chk('MERGE: picks that are not an object -> INVALID_INPUT', pg_temp.act_code(r) = 'INVALID_INPUT', r::text);
+  r := pg_temp.pt_a('staff', format('SELECT public.act_duplicates_merge(%L, %L, NULL, %L::jsonb)', m1, m2, '{"email":"drop"}'));
+  PERFORM pg_temp.pl_chk('MERGE: front desk -> FORBIDDEN', pg_temp.act_code(r) = 'FORBIDDEN' AND EXISTS (SELECT 1 FROM customers WHERE id = m2), r::text);
+  r := pg_temp.pt_a('manager_2_branches', format('SELECT public.act_duplicates_merge(%L, %L)', m13, m14));
+  PERFORM pg_temp.pl_chk('MERGE: a manager outside both patients'' branches -> FORBIDDEN, nothing merged', pg_temp.act_code(r) = 'FORBIDDEN' AND EXISTS (SELECT 1 FROM customers WHERE id = m14), r::text);
+  r := pg_temp.pt_a('pl_mgr_a3', format('SELECT public.act_duplicates_merge(%L, %L)', m13, m14));
+  PERFORM pg_temp.pl_chk('MERGE: the A3 manager merges their own pair', pg_temp.pt_ok(r) AND NOT EXISTS (SELECT 1 FROM customers WHERE id = m14), r::text);
+  r := pg_temp.pt_a('manager_2_branches', format('SELECT public.act_duplicates_merge(%L, %L, NULL, %L::jsonb)', m1, m2, '{"email":"drop","address":"drop","full_name":"keep"}'));
+  PERFORM pg_temp.pl_chk('MERGE: picked fields take the dropped record''s value; an unpicked blank is still filled; the kept name stays',
+    pg_temp.pt_ok(r) AND NOT EXISTS (SELECT 1 FROM customers WHERE id = m2) AND (SELECT email FROM customers WHERE id = m1) = 'dropped-' || sfx || '@test.invalid'
+    AND (SELECT address FROM customers WHERE id = m1) = 'Dropped St 5' AND (SELECT full_name FROM customers WHERE id = m1) = 'Sita Rai ' || sfx, r::text);
+  PERFORM pg_temp.pl_chk('MERGE: everything else moves as in 019 (bookings, notes, alerts, conversation)',
+    (SELECT count(*) FROM bookings WHERE customer_id = m1) = 2 AND (SELECT count(*) FROM treatment_notes WHERE customer_id = m1 AND note = note_body) = 1
+    AND (SELECT count(*) FROM patient_alerts WHERE customer_id = m1 AND text = 'dropped alert') = 1 AND (SELECT count(*) FROM conversations WHERE customer_id = m1 AND address = '9762000001') = 1, 'moved');
+  PERFORM pg_temp.pl_chk('MERGE: the old P-number opens the kept record', (SELECT id FROM public.patient_lookup(no_drop) LIMIT 1) = m1, 'redirect');
+  PERFORM pg_temp.pl_chk('MERGE: the audit row holds field NAMES, never values',
+    (SELECT inputs -> 'picked_from_drop' FROM action_log WHERE action = 'duplicates.merge' AND ok AND target_id = m1 ORDER BY created_at DESC LIMIT 1) = '["address", "email"]'::jsonb
+    AND NOT EXISTS (SELECT 1 FROM action_log WHERE action = 'duplicates.merge' AND target_id = m1 AND (inputs::text LIKE '%Dropped St%' OR inputs::text LIKE '%dropped-' || sfx || '%' OR result::text LIKE '%Dropped St%')), 'audit');
+  PERFORM pg_temp.pl_chk('MERGE: 019''s 3-argument function is gone; there is exactly one act_duplicates_merge',
+    (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'act_duplicates_merge') = 1, 'overloads');
+
+  -- ── 8. practitioner today ────────────────────────────────────────────────────────────────────────────────────────────────
+  SELECT id INTO t_intake FROM form_templates WHERE key = 'intake' AND org_id IS NULL; SELECT id INTO t_consent FROM form_templates WHERE key = 'consent_treatment' AND org_id IS NULL;
+  INSERT INTO customers (branch_id, org_id, full_name, phone) VALUES (a1, oa, 'PT Done ' || sfx, '9763000001') RETURNING id INTO f_done;
+  INSERT INTO customers (branch_id, org_id, full_name, phone) VALUES (a1, oa, 'PT Sent ' || sfx, '9763000002') RETURNING id INTO f_sent;
+  INSERT INTO customers (branch_id, org_id, full_name, phone) VALUES (a1, oa, 'PT Due ' || sfx, '9763000003') RETURNING id INTO f_due;
+  INSERT INTO customers (branch_id, org_id, full_name, phone) VALUES (a1, oa, 'PT NotMine ' || sfx, '9763000004') RETURNING id INTO f_other;
+  INSERT INTO form_submissions (org_id, customer_id, template_id, channel, status, signed_at) VALUES (oa, f_done, t_intake, 'typed', 'signed', now()), (oa, f_done, t_consent, 'typed', 'signed', now());
+  INSERT INTO form_submissions (org_id, customer_id, template_id, channel, status, expires_at) VALUES (oa, f_sent, t_intake, 'link', 'sent', now() + interval '2 days');
+  PERFORM pg_temp.pl_bk(a1, tr, f_done, today, '08:00', 'Confirmed', 100, d_pl);
+  bkx := pg_temp.pl_bk(a1, tr, f_sent, today, '08:30', 'In-Progress', 100, NULL);
+  INSERT INTO booking_dentists (booking_id, dentist_id) VALUES (bkx, d_pl);
+  PERFORM pg_temp.pl_bk(a1, tr, f_due, today, '09:00', 'Cancelled', 100, d_pl);
+  PERFORM pg_temp.pl_bk(a1, tr, f_due, today + 1, '09:00', 'Confirmed', 100, d_pl);
+  PERFORM pg_temp.pl_bk(a1, tr, f_other, today, '09:30', 'Confirmed', 100, d_other);
+  INSERT INTO patient_alerts (org_id, customer_id, type, text, severity, source) VALUES (oa, f_done, 'allergy', 'Latex', 'danger', 'front_desk');
+  INSERT INTO treatment_notes (customer_id, dentist_id, note, created_at) VALUES (f_done, d_pl, E'Scaled lower left.\nReview in 6 weeks.', now());
+  r := pg_temp.act_run('pl_prac', 'SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY t.start_time), ''[]''::jsonb) FROM public.practitioner_today() t', 0);
+  PERFORM pg_temp.pl_chk('TODAY: a practitioner sees only their own live bookings today (dentist_id or booking_dentists; not cancelled, not tomorrow, not another dentist''s)',
+    jsonb_array_length(r) = 2 AND r -> 0 ->> 'patient_name' = 'PT Done ' || sfx AND r -> 1 ->> 'patient_name' = 'PT Sent ' || sfx, left(r::text, 300));
+  PERFORM pg_temp.pl_chk('TODAY: in_chair follows In-Progress; form_state done / not_signed',
+    NOT (r -> 0 ->> 'in_chair')::boolean AND (r -> 1 ->> 'in_chair')::boolean AND r -> 0 ->> 'form_state' = 'done' AND r -> 1 ->> 'form_state' = 'not_signed', left(r::text, 300));
+  PERFORM pg_temp.pl_chk('TODAY: alert chips with the confirmed flag; last note date and first line only',
+    r -> 0 -> 'alerts' -> 0 ->> 'text' = 'Latex' AND NOT (r -> 0 -> 'alerts' -> 0 ->> 'confirmed')::boolean AND r -> 0 ->> 'last_note_excerpt' = 'Scaled lower left.' AND (r -> 0 ->> 'last_note_on')::date = today, left(r::text, 300));
+  PERFORM pg_temp.pl_bk(a1, tr, f_due, today, '10:00', 'Confirmed', 100, d_pl);
+  r := pg_temp.act_run('pl_prac', 'SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY t.start_time), ''[]''::jsonb) FROM public.practitioner_today() t', 0);
+  PERFORM pg_temp.pl_chk('TODAY: a patient with no form sent is due', EXISTS (SELECT 1 FROM jsonb_array_elements(r) e WHERE e ->> 'patient_name' = 'PT Due ' || sfx AND e ->> 'form_state' = 'due'), left(r::text, 300));
+  PERFORM pg_temp.pl_chk('TODAY: front desk, viewer and anon are refused (42501)', pg_temp.fn_try('staff', 'SELECT * FROM public.practitioner_today()') = 'denied'
+    AND pg_temp.fn_try('admin_viewer', 'SELECT * FROM public.practitioner_today()') = 'denied' AND pg_temp.fn_try('anon', 'SELECT * FROM public.practitioner_today()') = 'denied', 'refused');
+  PERFORM pg_temp.pl_chk('TODAY: a manager or the owner with no practitioner profile gets no rows, not an error',
+    pg_temp.fn_try('manager_2_branches', 'SELECT * FROM public.practitioner_today()') = 'ok:0' AND pg_temp.fn_try('admin', 'SELECT * FROM public.practitioner_today()') = 'ok:0', 'no profile');
+  -- the excerpt follows the note policy: a note by someone else that the practitioner cannot read directly is NULL here, one they can read is shown
+  INSERT INTO treatment_notes (customer_id, dentist_id, note, created_at) VALUES (f_sent, d_other, 'Other dentist note', now());
+  r := pg_temp.act_run('pl_prac', format('SELECT to_jsonb(t) FROM public.practitioner_today() t WHERE t.customer_id = %L', f_sent), 0);
+  PERFORM pg_temp.pl_chk('TODAY: the excerpt is exactly what the note policy lets this caller read (NULL when a direct SELECT sees no note)',
+    (r ->> 'last_note_excerpt' IS NOT NULL) = (pg_temp.fn_try('pl_prac', format('SELECT * FROM treatment_notes WHERE customer_id = %L', f_sent)) <> 'ok:0'), r::text || ' / ' || pg_temp.fn_try('pl_prac', format('SELECT * FROM treatment_notes WHERE customer_id = %L', f_sent)));
+
+  -- ── 9. grants ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  PERFORM pg_temp.pl_chk('GRANTS: anon cannot execute any new function; authenticated cannot execute the name helper',
+    NOT EXISTS (SELECT 1 FROM unnest(ARRAY['public.patient_list(uuid,text,text,uuid,text,text,text,text,integer,integer,boolean)', 'public.patient_view_counts(uuid,text)', 'public.patient_duplicate_pairs()', 'public.patient_merge_preview(uuid,uuid)',
+        'public.act_duplicates_merge(uuid,uuid,jsonb,jsonb)', 'public.practitioner_today()', 'public._patient_facts(uuid,text,boolean,boolean)', 'public._pt_name_alike(text,text)']) fn WHERE has_function_privilege('anon', fn, 'EXECUTE'))
+    AND NOT has_function_privilege('authenticated', 'public._pt_name_alike(text,text)', 'EXECUTE'), NULL);
+  EXECUTE 'RESET ROLE';
+END $pl$;
 
 -- ───────────────────────────── 4. REPORT ─────────────────────────────
 SELECT status || '|' || kind || '|' || caller || '|' || subject || '|' || detail

@@ -20,16 +20,17 @@ export const useAfter = (ms, on) => {
 // The board's empty card: a round icon (green check / moon / purple sparkle), a bold title, one body line.
 const TONES = {
   error: ['var(--color-background-red)', 'var(--color-text-primary)'], green: ['var(--color-background-green)', 'var(--color-text-primary)'], gray: ['var(--color-background-muted)', 'var(--color-text-primary)'], agent: ['var(--color-agent-muted)', 'var(--color-on-agent-muted)'] };
-export function EmptyCard({ icon, tone = 'gray', title, text, actions }) {
+export function EmptyCard({ icon, tone = 'gray', title, text, actions, bare = false }) {
   const [bg, fg] = TONES[tone];
+  const Wrap = bare ? ({ children }) => <div style={{ padding: 24 }}>{children}</div> : ({ children }) => <Card padding={6}>{children}</Card>; // bare: Patients draws it without its own border
   return (
-    <Card padding={6}>
+    <Wrap>
       <VStack gap={4} align="center">
         <span aria-hidden style={{ width: 40, height: 40, borderRadius: 999, background: bg, color: fg, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Icon name={icon} size={18} /></span>
         <VStack gap={1} align="center"><h3 className="home-empty-title">{title}</h3>{text ? <p className="home-empty-text">{text}</p> : null}</VStack>
         {actions}
       </VStack>
-    </Card>
+    </Wrap>
   );
 }
 

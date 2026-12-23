@@ -19,6 +19,7 @@ const TeamSchedulePage = React.lazy(() => import("pages/team/schedule/SchedulePa
 const TeamMyWorkPage = React.lazy(() => import("pages/team/MyWorkPage"));
 const TeamAttendancePage = React.lazy(() => import("pages/team/attendance/AttendancePage"));
 const TeamAttendanceMonthPage = React.lazy(() => import("pages/team/attendance/MonthPage"));
+const PatientsPage = React.lazy(() => import("pages/patients/PatientsPage"));
 const TeamShell = React.lazy(() => import("pages/team/TeamShell"));
 const TeamEntry = React.lazy(() => import("pages/team/TeamEntry"));
 import { AGENTS_ROLES, TEAM_MANAGE_ROLES, TEAM_ME_ROLES } from "navigation/teamRoutes";
@@ -39,7 +40,7 @@ import ProtectedPlatformRoute from 'components/ProtectedPlatformRoute';
 import PlatformLogin from 'pages/platform/PlatformLogin';
 import PlatformDashboard from 'pages/platform/PlatformDashboard';
 import PlatformOrgDetail from 'pages/platform/PlatformOrgDetail';
-import { PLATFORM_ADMIN_ENABLED, CONSULTATION_ENABLED } from 'lib/featureFlags';
+import { PLATFORM_ADMIN_ENABLED, CONSULTATION_ENABLED, NEW_SHELL_ENABLED } from 'lib/featureFlags';
 import BrandWordmark from 'components/ui/BrandWordmark';
 
 // Wrapper component that provides tenant context
@@ -148,6 +149,13 @@ const AppRoutes = () => {
             </ProtectedRoute>
           </TenantWrapper>
         } />
+
+        {/* Patients list (CMD-101): the new shell only; without the flag Patients is still the old CRM view (?view=customers). */}
+        {NEW_SHELL_ENABLED && (
+          <Route path="/:orgSlug/patients" element={
+            <TenantWrapper><ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer', 'practitioner']}><React.Suspense fallback={null}><TeamShell><PatientsPage /></TeamShell></React.Suspense></ProtectedRoute></TenantWrapper>
+          } />
+        )}
 
         {/* Patient chart: full record (visits, treatments, notes, billing) for one patient. */}
         <Route path="/:orgSlug/patients/:customerId" element={
