@@ -23,7 +23,7 @@ import SetupChecklist from './components/SetupChecklist';
 import AutonomyCard from './components/AutonomyCard';
 import { NeedsCard, WhoActed, SmallButton, MainButton, useRun, timeOf } from './components/cards';
 import './home.css';
-import { PAUSE, homeRole, notConfirmedSub, pausedAtLabel, tomorrowLine, greetingWord, greetingName, countLine, numberLabel, activitySentence, sinceLabel, shortClock, agentLabel, dayWord, reasonLabel, channelLabel, attendanceBadge, dueText, notCheckedIn, teamRowFor } from './homeCopy';
+import { PAUSE, homeRole, notConfirmedSub, pausedAtLabel, tomorrowLine, greetingWord, greetingName, countLine, numberLabel, groupActivity, groupSentence, groupUndoable, sinceLabel, shortClock, agentLabel, dayWord, reasonLabel, channelLabel, attendanceBadge, dueText, notCheckedIn, teamRowFor } from './homeCopy';
 import { to12hShort } from '../../services/bookingTransformers';
 
 
@@ -183,7 +183,7 @@ function DoneByAgents({ section, onChanged, agentsNotOn, pausedSince, showAll })
     <VStack gap={3}>
       <SectionHead title="Done by agents" right={pausedSince ? <Text type="caption" color="secondary">{pausedAtLabel(pausedSince)}</Text> : section.data?.since ? <Text type="caption" color="secondary">{sinceLabel(section.data.since)}</Text> : null} />
       <SectionState skeleton={<DoneSkeleton />} section={section} isEmpty={!!section.data && rows.length === 0} errorTitle="Agent activity did not load" errorText="Agents are still working. Only this list is affected." emptyTitle={agentsNotOn ? 'Agents are not on yet' : `Nothing new ${sinceLabel(section.data?.since)?.toLowerCase() || 'since you last looked'}`} emptyText={agentsNotOn ? 'They start with the last setup step, once a channel is connected.' : undefined} emptyIcon="Sparkles" emptyTone="agent" skeletonRows={2}>
-        <Card padding={4}><VStack gap={0}>{rows.map((r, i) => { const s = activitySentence(r); return <ActivityRow key={r.action_id} first={i === 0} what={s.what} meta={`${s.who} · ${timeOf(r.created_at)}`} onUndo={r.undo_available ? () => undo(r.action_id) : null} />; })}</VStack></Card>
+        <Card padding={4}><VStack gap={0}>{groupActivity(rows).map((g, i) => { const s = groupSentence(g); const r = g.row; return <ActivityRow key={g.key} first={i === 0} what={s.what} meta={`${s.who} · ${timeOf(r.created_at)}`} onUndo={groupUndoable(g) ? () => undo(r.action_id) : null} />; })}</VStack></Card>
       </SectionState>
       {showAll ? <a className="home-link" href={`/${orgSlug}/agents/activity`}><Text weight="semibold">See all agent activity</Text></a> : null}
     </VStack>
