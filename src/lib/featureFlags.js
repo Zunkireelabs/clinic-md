@@ -36,9 +36,9 @@ export const PLATFORM_ADMIN_ENABLED = import.meta.env.VITE_ENABLE_PLATFORM_ADMIN
 export const CONSULTATION_ENABLED = import.meta.env.VITE_ENABLE_CONSULTATION === 'true';
 
 // New app shell (Astryx sidebar + frame) replacing StaffSidebar + AppHeader inside
-// components/ui/AppShell.jsx (CMD-149). OFF in production: not set in deploy.yml or any
-// env file. With it off, no Astryx code or CSS is in the build. Run locally with
-// VITE_ENABLE_NEW_SHELL=true npm run start:local.
+// components/ui/AppShell.jsx (CMD-149). ON in production: set in deploy.yml and declared as
+// an ARG in the Dockerfile (CMD-178). With it off, no Astryx code or CSS is in the build.
+// Run locally with VITE_ENABLE_NEW_SHELL=true npm run start:local.
 export const NEW_SHELL_ENABLED = import.meta.env.VITE_ENABLE_NEW_SHELL === 'true';
 
 // Patients list demo data (CMD-101): shows the board's lines that no real data feeds yet (the follow-up agent's note in the preview panel) so the screen can be checked against its board.
