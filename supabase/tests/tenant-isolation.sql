@@ -6041,7 +6041,7 @@ BEGIN
     ('tu_ob', x_ob, ob, 'authenticated');
   SELECT id INTO tr FROM treatments WHERE org_id = oa LIMIT 1;
 
-  -- ================= 1. a deactivated login has no access ==========
+  -- ================= 1. a deactivated login has no access =================
   -- while active: a role, an org, branches, and rows to see
   r := pg_temp.act_run('tu_dm', 'SELECT jsonb_build_object(''role'', public.get_user_role()::text, ''org'', public.get_user_org_id(), ''branches'', to_jsonb(public.get_user_branch_ids()), ''branch'', public.get_user_branch_id())', 0);
   PERFORM pg_temp.tu_chk('active manager: helpers return role manager, the org, the branch', r ->> 'role' = 'manager' AND r ->> 'org' = oa::text AND r -> 'branches' = to_jsonb(ARRAY[u1]) AND r ->> 'branch' = u1::text, r::text);
@@ -6761,7 +6761,6 @@ BEGIN
     AND NOT has_function_privilege('authenticated', 'public._pt_name_alike(text,text)', 'EXECUTE'), NULL);
   EXECUTE 'RESET ROLE';
 END $pl$;
-=======
 -- ───────────────────────────── 3u. RLS INITPLAN: SAME ACCESS (migration 039, CMD-200) ─────────────────────────────
 -- 039 wraps the session helpers in (SELECT ...) so they run once per query. Who sees / changes which row must not have changed. For every caller and every seeded table this
 -- takes a snapshot (which seeded rows are visible; what UPDATE and DELETE reach, then undone; what an INSERT of an own-org and of an other-org row ends in), FLIPS every public policy to the
